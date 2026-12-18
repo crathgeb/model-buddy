@@ -1,0 +1,1771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>model-buddy — Setup Wizard</title>
+  <style>
+    :root {
+      --bg: #0e1116;
+      --surface: #151a24;
+      --surface-2: #1c2332;
+      --surface-3: #232c3f;
+      --border: #273044;
+      --border-hover: #3e4d6c;
+      --text: #eef2f9;
+      --muted: #8f9db6;
+      --accent: #6c8cff;
+      --accent-soft: rgba(108, 140, 255, 0.14);
+      --claude: #f59e6c;
+      --claude-bg: rgba(245, 158, 108, 0.14);
+      --agy: #60a5fa;
+      --agy-bg: rgba(96, 165, 250, 0.14);
+      --ok: #34d399;
+      --ok-bg: rgba(52, 211, 153, 0.14);
+      --warn: #fbbf24;
+      --warn-bg: rgba(251, 191, 36, 0.14);
+      --danger: #f87171;
+      --danger-bg: rgba(248, 113, 113, 0.14);
+      --purple: #c084fc;
+      --purple-bg: rgba(192, 132, 252, 0.14);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Sticky Top Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(14, 17, 22, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--claude), var(--agy));
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      color: #0b0e14;
+      font-size: 14px;
+    }
+    .brand h1 { margin: 0; font-size: 17px; letter-spacing: -0.02em; }
+    .brand span { font-size: 12px; color: var(--muted); }
+
+    .save-area { display: flex; align-items: center; gap: 12px; }
+    .dirty-indicator {
+      font-size: 12px;
+      color: var(--warn);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .dirty-indicator.show { opacity: 1; }
+    .dirty-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+    .save-btn {
+      background: var(--accent);
+      color: #0b0e14;
+      border: none;
+      border-radius: 9px;
+      padding: 9px 16px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .save-btn:hover { opacity: 0.92; }
+
+    /* Stepper */
+    .stepper-wrap {
+      border-top: 1px solid rgba(39, 48, 68, 0.6);
+      background: rgba(21, 26, 36, 0.72);
+    }
+    .stepper {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .step-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 7px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .step-tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
+    .step-tab.active {
+      background: var(--accent-soft);
+      border-color: rgba(108, 140, 255, 0.45);
+      color: #fff;
+    }
+    .step-num {
+      width: 20px; height: 20px; border-radius: 999px;
+      background: var(--surface-2); color: var(--muted);
+      font-size: 11px; font-weight: 800; display: grid; place-items: center;
+    }
+    .step-tab.active .step-num { background: var(--accent); color: #0b0e14; }
+
+    /* Main Container */
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 28px 20px 70px;
+    }
+    .page-header { margin-bottom: 22px; }
+    .page-header h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+    .page-header p { margin: 0; font-size: 14px; color: var(--muted); max-width: 720px; }
+
+    /* Footer */
+    .wizard-footer {
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .nav-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 16px;
+      border-radius: 9px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .nav-btn:hover { border-color: var(--border-hover); }
+    .nav-btn.primary { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+    .nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    /* Primitives */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 760px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .pill.ok { background: var(--ok-bg); color: var(--ok); }
+    .pill.warn { background: var(--warn-bg); color: var(--warn); }
+    .pill.danger { background: var(--danger-bg); color: var(--danger); }
+    .pill.claude { background: var(--claude-bg); color: var(--claude); }
+    .pill.agy { background: var(--agy-bg); color: var(--agy); }
+    .pill.muted { background: var(--surface-2); color: var(--muted); }
+    .pill.accent { background: var(--accent-soft); color: var(--accent); }
+    .pill.purple { background: var(--purple-bg); color: var(--purple); }
+
+    .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .dot.claude { background: var(--claude); }
+    .dot.agy { background: var(--agy); }
+
+    .switch { position: relative; width: 40px; height: 22px; display: inline-block; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider-toggle {
+      position: absolute; inset: 0; background: #2b3449; border-radius: 999px;
+      cursor: pointer; transition: background 0.15s ease;
+    }
+    .slider-toggle::before {
+      content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px;
+      border-radius: 50%; background: #fff; transition: transform 0.15s ease;
+    }
+    .switch input:checked + .slider-toggle { background: var(--ok); }
+    .switch input:checked + .slider-toggle::before { transform: translateX(18px); }
+
+    .sub-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* ==================== PAGE 1: HARNESSES ==================== */
+    .harness-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: opacity 0.15s ease;
+    }
+    .harness-card.off { opacity: 0.45; }
+    .harness-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .harness-name {
+      display: flex; align-items: center; gap: 9px;
+      font-size: 16px; font-weight: 700;
+    }
+    .pool-block {
+      background: #10141d;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+    .quota-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .meter {
+      height: 7px;
+      background: #090b10;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 7px 0;
+      position: relative;
+    }
+    .meter-fill { height: 100%; border-radius: 999px; transition: width 0.2s ease; }
+    .meter-tick {
+      position: absolute; top: 0; bottom: 0; width: 2px;
+      background: rgba(255, 255, 255, 0.72);
+    }
+    .discovered-box {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    .discovered-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .refresh-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .refresh-btn:hover { border-color: var(--accent); }
+    .model-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .model-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: var(--surface-2);
+    }
+    .effort-list {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .add-harness-card {
+      margin-top: 14px;
+      border: 1.5px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    /* ==================== PAGE 2: MASTER / DETAIL ROUTING LANES ==================== */
+    .md-layout {
+      display: grid;
+      grid-template-columns: 245px minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 780px) {
+      .md-layout { grid-template-columns: 1fr; }
+    }
+
+    .master-pane {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .master-item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      padding: 11px 12px;
+      cursor: pointer;
+      color: var(--text);
+      transition: all 0.12s ease;
+    }
+    .master-item:hover { background: var(--surface-2); }
+    .master-item.active {
+      background: var(--accent-soft);
+      border-color: rgba(108, 140, 255, 0.5);
+    }
+    .master-name {
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .master-meta {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .detail-pane {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .detail-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .lane-name-input {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text);
+      font-size: 18px;
+      font-weight: 800;
+      padding: 4px 8px;
+      margin-left: -8px;
+      border-radius: 8px;
+      outline: none;
+      width: 100%;
+      max-width: 340px;
+    }
+    .lane-name-input:hover, .lane-name-input:focus {
+      background: #10141d;
+      border-color: var(--border-hover);
+    }
+
+    /* Tags */
+    .tags-box {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+      padding: 10px 12px;
+      background: #10141d;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 20px;
+    }
+    .tag-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(108, 140, 255, 0.35);
+      color: #dbe5ff;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .tag-chip button {
+      background: transparent;
+      border: none;
+      color: #9cb2f0;
+      cursor: pointer;
+      padding: 0;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .tag-chip button:hover { color: #fff; }
+    .tag-input {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-size: 12.5px;
+      outline: none;
+      min-width: 130px;
+      padding: 4px 2px;
+    }
+    .tag-input::placeholder { color: #637089; }
+
+    /* Vertical Draggable Fallback Stack */
+    .fallback-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .fb-row {
+      display: grid;
+      grid-template-columns: 22px 44px 140px minmax(150px, 1fr) 115px 28px;
+      align-items: center;
+      gap: 9px;
+      background: var(--surface-2);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      cursor: grab;
+      transition: border-color 0.12s ease, background 0.12s ease, transform 0.12s ease, opacity 0.12s ease;
+    }
+    @media (max-width: 680px) {
+      .fb-row {
+        grid-template-columns: 20px 38px 1fr 28px;
+      }
+    }
+    .fb-row:hover { border-color: var(--border-hover); }
+    .fb-row.dragging { opacity: 0.42; cursor: grabbing; }
+    .fb-row.drag-over {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      transform: translateY(-1px);
+    }
+    .drag-handle {
+      color: #63718c;
+      font-size: 15px;
+      letter-spacing: -1px;
+      text-align: center;
+      user-select: none;
+    }
+    .rank-pill {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 800;
+      text-align: center;
+      padding: 3px 0;
+      border-radius: 6px;
+      background: #10141d;
+      color: var(--accent);
+    }
+    .fb-select {
+      width: 100%;
+      background: #10141d;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 8px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      outline: none;
+    }
+    .fb-select:focus { border-color: var(--accent); }
+    .fb-select:disabled { opacity: 0.45; cursor: not-allowed; }
+    .del-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      padding: 4px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+    }
+    .del-btn:hover { background: var(--danger-bg); color: var(--danger); }
+
+    .ghost-btn {
+      background: transparent;
+      border: 1.5px dashed var(--border-hover);
+      color: var(--muted);
+      border-radius: 9px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+    }
+    .ghost-btn:hover { border-color: var(--accent); color: var(--text); }
+
+    /* Page 3 & 4 Choice Cards */
+    .choice-card {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .choice-card:hover { border-color: var(--border-hover); }
+    .choice-card.selected {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, rgba(108, 140, 255, 0.13), rgba(108, 140, 255, 0.04));
+    }
+    .choice-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .choice-title { font-size: 15px; font-weight: 700; }
+    .choice-desc { font-size: 13px; color: var(--muted); margin: 0; }
+    .choice-example {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid rgba(39, 48, 68, 0.8);
+      font-size: 12px;
+      color: #c7d3eb;
+    }
+    .info-panel {
+      margin-top: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px 18px;
+      font-size: 13px;
+      color: #ced8eb;
+    }
+    .info-panel ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+    .info-panel li { margin: 4px 0; }
+    .sysone-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .sysone-item {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .sysone-item.active-installed {
+      border-color: rgba(52, 211, 153, 0.55);
+      background: rgba(52, 211, 153, 0.06);
+    }
+    .sysone-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    .mini-action-btn {
+      background: var(--accent-soft);
+      border: 1px solid var(--accent);
+      color: #fff;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .mini-action-btn:hover { background: var(--accent); color: #0b0e14; }
+    .mini-action-btn.secondary {
+      background: transparent;
+      border-color: var(--border-hover);
+      color: var(--muted);
+    }
+    .mini-action-btn.secondary:hover { color: var(--text); border-color: var(--text); }
+    .mini-action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .config-inline {
+      margin-top: 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+    }
+    .config-inline input[type="text"], .config-inline select {
+      background: #0e1116;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      min-width: 260px;
+    }
+
+    /* Page 5: Try It Out */
+    .prompt-input {
+      width: 100%;
+      background: #0e1116;
+      border: 1.5px solid var(--border);
+      color: var(--text);
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      outline: none;
+      margin-bottom: 10px;
+    }
+    .prompt-input:focus { border-color: var(--accent); }
+    .sample-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+    .chip-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .chip-btn:hover { border-color: var(--accent); }
+    .chip-btn.active { background: var(--accent-soft); border-color: var(--accent); }
+
+    .sim-slider-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .sim-slider-box label {
+      display: flex; justify-content: space-between;
+      font-size: 12px; color: var(--muted); margin-bottom: 6px;
+    }
+    .sim-slider-box label b { color: var(--text); font-family: var(--mono); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+    .result-box {
+      margin-top: 16px;
+      background: linear-gradient(135deg, rgba(52, 211, 153, 0.11), rgba(96, 165, 250, 0.08));
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .result-step {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      font-size: 13px; color: #d6e1f5;
+      margin-bottom: 10px; padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .result-main {
+      font-size: 20px; font-weight: 800;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 9px;
+      margin: 4px 0 6px;
+    }
+    .result-why { font-size: 13.5px; color: #dbe5f7; margin: 0; }
+
+    details { margin-top: 14px; font-size: 12.5px; color: var(--muted); }
+    summary { cursor: pointer; font-weight: 600; }
+    pre {
+      background: #0b0d12;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: #cbd6ec;
+      overflow-x: auto;
+      margin: 10px 0 0;
+    }
+
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px;
+      background: #1b2434; border: 1px solid var(--ok); color: #fff;
+      padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      opacity: 0; pointer-events: none; transform: translateY(8px); transition: all 0.2s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+
+  <!-- PERSISTENT TOP BAR + STEP NAV -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="logo">MB</div>
+        <div>
+          <h1>model-buddy</h1>
+          <span>Quota-aware harness &amp; model router</span>
+        </div>
+      </div>
+      <div class="save-area">
+        <span class="dirty-indicator" id="dirtyIndicator"><span class="dirty-dot"></span> Unsaved changes</span>
+        <button class="save-btn" id="saveBtn">Save Configuration</button>
+      </div>
+    </div>
+    <nav class="stepper-wrap">
+      <div class="stepper" id="stepper">
+        <button class="step-tab active" data-step="0"><span class="step-num">1</span> Harnesses</button>
+        <button class="step-tab" data-step="1"><span class="step-num">2</span> Routing Lanes</button>
+        <button class="step-tab" data-step="2"><span class="step-num">3</span> Quota Policy</button>
+        <button class="step-tab" data-step="3"><span class="step-num">4</span> Decision Making</button>
+        <button class="step-tab" data-step="4"><span class="step-num">5</span> Try It Out</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="wrap">
+
+    <!-- ==================== PAGE 1: HARNESSES ==================== -->
+    <section class="wizard-page" data-page="0">
+      <div class="page-header">
+        <h2>1. Your Harnesses</h2>
+        <p>Enable your harnesses. Each harness automatically pulls its live model catalog, supported effort levels, and quota pools directly from the harness CLI/telemetry.</p>
+      </div>
+
+      <div class="grid-2" id="harnessGrid"></div>
+
+      <div class="add-harness-card">
+        <span><b>More harnesses:</b> Codex CLI, OpenRouter, or custom adapters plug into the same discovery interface.</span>
+        <span class="pill muted">Codex coming next</span>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 2: ROUTING LANES (MASTER / DETAIL) ==================== -->
+    <section class="wizard-page hidden" data-page="1">
+      <div class="page-header">
+        <h2>2. Routing Lanes</h2>
+        <p>Select a lane on the left to configure its <b>classification tags</b> and <b>vertical fallback order</b>. Drag rows up or down to set your 1st, 2nd, and 3rd choices.</p>
+      </div>
+
+      <div class="md-layout">
+        <!-- Master list -->
+        <aside class="master-pane" id="laneMaster"></aside>
+
+        <!-- Detail editor -->
+        <div class="detail-pane" id="laneDetail"></div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 3: QUOTA POLICY ==================== -->
+    <section class="wizard-page hidden" data-page="2">
+      <div class="page-header">
+        <h2>3. Quota Policy</h2>
+        <p>Tell <code>model-buddy</code> when to step down your vertical fallback list based on each harness quota pool's usage and time left before reset.</p>
+      </div>
+
+      <div class="grid-3" id="policyCards">
+        <div class="choice-card" data-policy="spread">
+          <div class="choice-top"><span class="choice-title">Spread Load</span></div>
+          <p class="choice-desc">Balance work across harnesses early so you rarely get close to hitting limits.</p>
+          <div class="choice-example"><b>Example:</b> If Claude is ahead of pace at 60% on day 3, normal tasks automatically spill to your next fallback.</div>
+        </div>
+
+        <div class="choice-card selected" data-policy="smart">
+          <div class="choice-top">
+            <span class="choice-title">Smart Pace</span>
+            <span class="pill ok">Recommended</span>
+          </div>
+          <p class="choice-desc">Use #1 freely while on pace. When a pool runs hot for the week, shift normal work to #2 and reserve the last ~20% for Critical work.</p>
+          <div class="choice-example"><b>Example:</b> At 80% used with 3.5 days left, routine tasks shift to Antigravity—while Critical tasks still use #1.</div>
+        </div>
+
+        <div class="choice-card" data-policy="quality">
+          <div class="choice-top"><span class="choice-title">Quality First</span></div>
+          <p class="choice-desc">Stick with your #1 model until that quota pool is nearly maxed out (~90%), then fall back.</p>
+          <div class="choice-example"><b>Example:</b> Keeps using #1 even at 80% mid-week; only steps down near ~90% or a 5h burst cap.</div>
+        </div>
+      </div>
+
+      <div class="info-panel">
+        <b>Handled automatically under the hood (no knobs to tune):</b>
+        <ul>
+          <li><b>Per-pool tracking:</b> Antigravity's Gemini models and third-party Claude models are tracked in their own quota pools automatically.</li>
+          <li><b>5-hour burst protection:</b> A nearly full 5-hour window steps to the next fallback even if weekly usage is low.</li>
+          <li><b>Use-it-or-lose-it:</b> If a pool is at 80% but resets in a few hours, it won't hold back unnecessarily.</li>
+          <li><b>Parallel sub-agent smoothing:</b> Counts in-flight dispatches so parallel sub-agents don't all stampede one pool.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 4: DECISION MAKING ==================== -->
+    <section class="wizard-page hidden" data-page="3">
+      <div class="page-header">
+        <h2>4. Decision Making (Task Classification)</h2>
+        <p>When a caller passes a free-text task description (instead of naming a lane), choose how <code>model-buddy</code> matches it against your <b>Lane Tags</b> from Step 2.</p>
+      </div>
+
+      <div class="grid-3" id="classifierCards">
+        <div class="choice-card selected" data-cls="deterministic">
+          <div class="choice-top">
+            <span class="choice-title">Fast Rules</span>
+            <span class="pill ok">~1ms · $0</span>
+          </div>
+          <p class="choice-desc">Matches incoming text directly against your lane tags and explicit flags. Pure Go, instant, zero cost.</p>
+          <div class="choice-example">Best for deterministic tools and agents passing clear keywords or tags.</div>
+        </div>
+
+        <div class="choice-card" data-cls="system_one">
+          <div class="choice-top">
+            <span class="choice-title">System One</span>
+            <span class="pill agy">~80ms · $0</span>
+          </div>
+          <p class="choice-desc">Sends the prompt + your lanes &amp; tags to a non-autoregressive decision model (e.g. local OpenJev / Laya, or hosted Jev API) for calibrated choices.</p>
+          <div class="choice-example">Understands intent &amp; synonyms in milliseconds—zero cloud quota when run locally.</div>
+        </div>
+
+        <div class="choice-card" data-cls="llm">
+          <div class="choice-top">
+            <span class="choice-title">Harness LLM</span>
+            <span class="pill claude">~1-2s · quota</span>
+          </div>
+          <p class="choice-desc">Asks a fast model from one of your enabled harnesses to classify messy, ambiguous task descriptions.</p>
+          <div class="choice-example">Zero extra local setup—uses a fast model already discovered in Step 1.</div>
+        </div>
+      </div>
+
+      <div id="clsPanelDet" class="info-panel">
+        <b>Active Tag Index (built automatically from your Routing Lanes):</b>
+        <div id="tagSummaryList" style="margin-top:8px; display:flex; flex-direction:column; gap:6px; font-size:12.5px;"></div>
+      </div>
+
+      <div id="clsPanelSysOne" class="info-panel hidden" style="margin-top:14px;">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+          <div>
+            <b>System One Models</b>
+            <span id="sysOneStatusPill" class="pill warn" style="margin-left:8px;">None installed</span>
+          </div>
+          <span style="font-size:12px; color:var(--muted);">Auto-falls back to Fast Rules if unreachable</span>
+        </div>
+        <div id="sysOneInstallList" class="sysone-list"></div>
+      </div>
+
+      <div id="clsPanelLlm" class="config-inline hidden">
+        <span><b>Fast classifier model:</b></span>
+        <select id="llmClsModel"></select>
+        <span style="color:var(--muted); font-size:12px;">Auto-falls back to Fast Rules if unavailable.</span>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 5: TRY IT OUT ==================== -->
+    <section class="wizard-page hidden" data-page="4">
+      <div class="page-header">
+        <h2>5. Try It Out</h2>
+        <p>Type a real sub-agent prompt and adjust simulated quota pools to verify your lanes, tags, vertical fallback order, and quota policy work end-to-end.</p>
+      </div>
+
+      <div class="card">
+        <div class="sub-label"><span>What is the sub-agent trying to accomplish?</span></div>
+        <input type="text" class="prompt-input" id="testPrompt" value="Debug race condition in OAuth token refresh and redesign architecture" placeholder="Type any task description..." />
+        <div class="sample-row" id="samplePrompts">
+          <button class="chip-btn" data-prompt="Debug race condition in OAuth token refresh and redesign architecture">Hard: Debug &amp; architecture</button>
+          <button class="chip-btn" data-prompt="Write unit tests and refactor the billing checkout handler">Everyday: Tests &amp; refactor</button>
+          <button class="chip-btn" data-prompt="Quick file search to summarize where config.yaml is loaded">Quick: Search &amp; summary</button>
+        </div>
+
+        <div class="sub-label" style="margin-top:6px;">
+          <span>Simulated Quota Pools</span>
+          <label style="text-transform:none; letter-spacing:0; font-weight:600; color:var(--text); cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+            <input type="checkbox" id="simCritical" /> Mark task as <b>Critical</b>
+          </label>
+        </div>
+
+        <div class="sample-row" id="scenarioRow">
+          <button class="chip-btn" data-scen="fresh">Normal day (all cool)</button>
+          <button class="chip-btn active" data-scen="hot">Claude Code 80% · 3.5d left</button>
+          <button class="chip-btn" data-scen="resetting">Claude Code 80% · resets tonight</button>
+          <button class="chip-btn" data-scen="burst">Claude Code 5h burst full (92%)</button>
+        </div>
+
+        <div class="grid-3">
+          <div class="sim-slider-box">
+            <label><span>Claude Code</span><b id="lblSimClaude">80% · 3.5d left</b></label>
+            <input type="range" id="simClaudeUsed" min="0" max="100" value="80" />
+          </div>
+          <div class="sim-slider-box">
+            <label><span>Antigravity · Gemini Pool</span><b id="lblSimAgyGemini">30% · 3.5d left</b></label>
+            <input type="range" id="simAgyGeminiUsed" min="0" max="100" value="30" />
+          </div>
+          <div class="sim-slider-box">
+            <label><span>Antigravity · Claude Pool</span><b id="lblSimAgyClaude">45% · 3.5d left</b></label>
+            <input type="range" id="simAgyClaudeUsed" min="0" max="100" value="45" />
+          </div>
+        </div>
+
+        <div class="result-box" id="resultBox"></div>
+
+        <details>
+          <summary>Peek under the hood (CLI JSON response &amp; config.yaml)</summary>
+          <pre id="underHood"></pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- WIZARD FOOTER -->
+    <footer class="wizard-footer">
+      <button class="nav-btn" id="prevBtn">← Back</button>
+      <span style="font-size:12.5px; color:var(--muted);" id="stepCounter">Step 1 of 5</span>
+      <button class="nav-btn primary" id="nextBtn">Next: Routing Lanes →</button>
+    </footer>
+  </main>
+
+  <div class="toast" id="toast">Configuration saved to ~/.config/model-buddy/config.yaml</div>
+
+  <script>
+    const STEPS = ['Harnesses', 'Routing Lanes', 'Quota Policy', 'Decision Making', 'Try It Out'];
+
+    // Dynamically discovered harness catalogs (mirrors actual CLI output!)
+    const HARNESS_CATALOG = {
+      'claude-code': {
+        id: 'claude-code',
+        name: 'Claude Code',
+        dotClass: 'claude',
+        sourceLabel: 'Aliases + ~/.claude telemetry & statusline hook',
+        discoveryCmd: 'claude telemetry + aliases',
+        pools: [
+          { id: 'claude-main', label: 'Subscription Quota' }
+        ],
+        models: [
+          { id: 'opus',   label: 'Claude Opus (alias)',   pool: 'claude-main', efforts: ['low', 'medium', 'high', 'max'] },
+          { id: 'sonnet', label: 'Claude Sonnet (alias)', pool: 'claude-main', efforts: ['low', 'medium', 'high'] },
+          { id: 'haiku',  label: 'Claude Haiku (alias)',  pool: 'claude-main', efforts: [] }
+        ]
+      },
+      'antigravity': {
+        id: 'antigravity',
+        name: 'Antigravity',
+        dotClass: 'agy',
+        sourceLabel: 'agy models & agy usage --json',
+        discoveryCmd: 'agy models',
+        pools: [
+          { id: 'agy-gemini', label: 'Gemini Models Pool' },
+          { id: 'agy-claude', label: '3rd-Party (Claude) Pool' }
+        ],
+        models: [
+          { id: 'gemini-4-neon',     label: 'Gemini 4 Neon',     pool: 'agy-gemini', efforts: ['low', 'medium', 'high', 'xhigh'] },
+          { id: 'gemini-4-carbon',   label: 'Gemini 4 Carbon',   pool: 'agy-gemini', efforts: ['low', 'medium', 'high'] },
+          { id: 'gemini-helium',     label: 'Gemini Helium',     pool: 'agy-gemini', efforts: ['low', 'medium', 'high'] },
+          { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', pool: 'agy-gemini', efforts: ['low', 'medium'] },
+          { id: 'orchestrator',      label: 'Orchestrator',      pool: 'agy-gemini', efforts: ['low', 'medium', 'high'] },
+          { id: 'claude-opus-5.5',   label: 'Claude Opus 5.5',   pool: 'agy-claude', efforts: ['low', 'medium', 'high', 'xhigh'] },
+          { id: 'claude-sonnet-5.5', label: 'Claude Sonnet 5.5', pool: 'agy-claude', efforts: ['low', 'medium', 'high'] }
+        ]
+      }
+    };
+
+    const SYSTEM_ONE_MODELS = [
+      {
+        id: 'laya-onnx',
+        name: 'Laya (ONNX)',
+        badge: 'Recommended',
+        badgeCls: 'ok',
+        runtime: 'receptron/laya-onnx · Local ONNX (no Python)',
+        size: '~180 MB',
+        latency: '~60ms · $0',
+        endpoint: 'local://laya-onnx'
+      },
+      {
+        id: 'kev',
+        name: 'Kev (Qwen3.5 System One)',
+        badge: 'High accuracy',
+        badgeCls: 'agy',
+        runtime: 'jaredpalmer/kev · Local /v1/systemone server',
+        size: '~450 MB',
+        latency: '~90ms · $0',
+        endpoint: 'http://localhost:8787/v1/systemone'
+      },
+      {
+        id: 'openjev',
+        name: 'OpenJev',
+        badge: 'Open weights',
+        badgeCls: 'muted',
+        runtime: 'ejhshen/OpenJev · Cross-encoder decision weights',
+        size: '~600 MB',
+        latency: '~110ms · $0',
+        endpoint: 'http://localhost:8788/v1/systemone'
+      },
+      {
+        id: 'jev-api',
+        name: 'Hosted Jev API (TypeSafe AI / OpenRouter)',
+        badge: 'No download',
+        badgeCls: 'purple',
+        runtime: 'Cloud API · typesafe/jev-latest',
+        size: '0 MB',
+        latency: '~150ms · API $',
+        endpoint: 'https://openrouter.ai/api/v1/systemone'
+      }
+    ];
+
+    const state = {
+      step: 0,
+      dirty: false,
+      selectedLaneId: 'hard',
+      enabled: { 'claude-code': true, 'antigravity': true },
+      lastSynced: { 'claude-code': 'just now', 'antigravity': 'just now' },
+      policy: 'smart',
+      classifier: 'deterministic',
+      sysOneInstalled: new Set(),
+      sysOneActive: null,
+      sysOneInstalling: null,
+      lanes: [
+        {
+          id: 'hard',
+          name: 'Hard / Deep Work',
+          tags: ['architecture', 'debug', 'race condition', 'planning', 'security', 'root-cause'],
+          fallbacks: [
+            { harness: 'claude-code', model: 'opus',            effort: 'high' },
+            { harness: 'antigravity', model: 'gemini-4-neon',   effort: 'high' },
+            { harness: 'antigravity', model: 'claude-opus-5.5', effort: 'high' }
+          ]
+        },
+        {
+          id: 'everyday',
+          name: 'Everyday Coding',
+          tags: ['feature', 'tests', 'refactor', 'code review', 'bugfix', 'api'],
+          fallbacks: [
+            { harness: 'claude-code', model: 'sonnet',            effort: 'medium' },
+            { harness: 'antigravity', model: 'gemini-4-carbon',   effort: 'medium' },
+            { harness: 'antigravity', model: 'claude-sonnet-5.5', effort: 'medium' }
+          ]
+        },
+        {
+          id: 'quick',
+          name: 'Quick & Light',
+          tags: ['search', 'summarize', 'docs', 'rename', 'quick', 'small edit'],
+          fallbacks: [
+            { harness: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' },
+            { harness: 'claude-code', model: 'haiku',             effort: '' }
+          ]
+        }
+      ],
+      sim: {
+        prompt: 'Debug race condition in OAuth token refresh and redesign architecture',
+        critical: false,
+        pools: {
+          'claude-main': { used: 80, daysLeft: 3.5, burst5h: 30 },
+          'agy-gemini':  { used: 30, daysLeft: 3.5, burst5h: 20 },
+          'agy-claude':  { used: 45, daysLeft: 3.5, burst5h: 15 }
+        }
+      }
+    };
+
+    let dragFromIdx = null;
+
+    function markDirty() {
+      state.dirty = true;
+      document.getElementById('dirtyIndicator').classList.add('show');
+    }
+
+    function getModelMeta(harnessId, modelId) {
+      const h = HARNESS_CATALOG[harnessId];
+      if (!h) return null;
+      return h.models.find(m => m.id === modelId) || h.models[0];
+    }
+
+    function poolState(poolId) {
+      const u = state.sim.pools[poolId];
+      const elapsedFrac = Math.max(0.08, (7 - u.daysLeft) / 7);
+      const pace = (u.used / 100) / elapsedFrac;
+
+      let level = 'cool', label = 'Plenty of room', pillClass = 'ok';
+      if (u.used >= 95 || u.burst5h >= 90) {
+        level = 'blocked';
+        label = u.burst5h >= 90 ? '5h burst full' : 'Almost maxed out';
+        pillClass = 'danger';
+      } else if (u.used >= 75 && pace > 1.15) {
+        level = 'reserve';
+        label = 'Running hot · saving rest';
+        pillClass = 'danger';
+      } else if (pace > 1.15 || u.burst5h >= 75) {
+        level = 'hot';
+        label = 'Ahead of pace';
+        pillClass = 'warn';
+      } else if (u.daysLeft <= 1.0 && pace <= 1.0) {
+        level = 'expiring';
+        label = 'Resets soon · use freely';
+        pillClass = 'ok';
+      }
+      return { ...u, elapsedFrac, pace, level, label, pillClass };
+    }
+
+    function shouldSkip(ps, isCritical) {
+      if (ps.level === 'blocked') {
+        return ps.burst5h >= 90
+          ? `its 5-hour burst window is at ${ps.burst5h}%`
+          : `its quota pool is almost maxed out (${ps.used}% used)`;
+      }
+      if (state.policy === 'quality') {
+        return ps.used >= 90 ? `its quota pool is at ${ps.used}% weekly usage` : null;
+      }
+      if (state.policy === 'spread') {
+        if (!isCritical && (ps.level === 'hot' || ps.level === 'reserve')) {
+          return `its quota pool is ahead of weekly pace (${ps.used}% used with ${ps.daysLeft.toFixed(1)}d left) under Spread Load`;
+        }
+        return null;
+      }
+      if (ps.level === 'reserve' && !isCritical) {
+        return `its quota pool is ${ps.used}% used with ${ps.daysLeft.toFixed(1)} days left—saving the rest for Critical tasks`;
+      }
+      return null;
+    }
+
+    function classifyPrompt(text) {
+      const lower = (text || '').toLowerCase();
+      let bestLane = state.lanes[1] || state.lanes[0];
+      let bestMatches = [];
+      for (const lane of state.lanes) {
+        const matches = lane.tags.filter(t => t && lower.includes(t.toLowerCase()));
+        if (matches.length > bestMatches.length) {
+          bestMatches = matches;
+          bestLane = lane;
+        }
+      }
+      return { lane: bestLane, matches: bestMatches };
+    }
+
+    function decide() {
+      const cls = classifyPrompt(state.sim.prompt);
+      const lane = cls.lane;
+      const skipped = [];
+      for (let i = 0; i < lane.fallbacks.length; i++) {
+        const fb = lane.fallbacks[i];
+        const h = HARNESS_CATALOG[fb.harness];
+        const m = getModelMeta(fb.harness, fb.model);
+        if (!state.enabled[fb.harness]) {
+          skipped.push({ fb, h, m, why: `${h.name} is disabled` });
+          continue;
+        }
+        const ps = poolState(m.pool);
+        const whySkip = shouldSkip(ps, state.sim.critical);
+        if (whySkip) {
+          skipped.push({ fb, h, m, why: whySkip });
+          continue;
+        }
+        return { cls, winner: { fb, h, m, ps }, index: i, skipped };
+      }
+      const firstEnabled = lane.fallbacks.find(fb => state.enabled[fb.harness]);
+      if (firstEnabled) {
+        const h = HARNESS_CATALOG[firstEnabled.harness];
+        const m = getModelMeta(firstEnabled.harness, firstEnabled.model);
+        return { cls, winner: { fb: firstEnabled, h, m, ps: poolState(m.pool) }, index: -1, skipped, forcedFallback: true };
+      }
+      return { cls, winner: null, index: -1, skipped };
+    }
+
+    // --- Renderers ---
+    function renderNavigation() {
+      document.querySelectorAll('.step-tab').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.step) === state.step);
+      });
+      document.querySelectorAll('.wizard-page').forEach(pg => {
+        pg.classList.toggle('hidden', Number(pg.dataset.page) !== state.step);
+      });
+      document.getElementById('prevBtn').disabled = state.step === 0;
+      document.getElementById('stepCounter').textContent = `Step ${state.step + 1} of ${STEPS.length}`;
+      document.getElementById('nextBtn').textContent =
+        state.step === STEPS.length - 1 ? 'Save & Finish ✓' : `Next: ${STEPS[state.step + 1]} →`;
+    }
+
+    function renderHarnesses() {
+      const grid = document.getElementById('harnessGrid');
+      grid.innerHTML = '';
+
+      Object.values(HARNESS_CATALOG).forEach(h => {
+        const enabled = state.enabled[h.id];
+        const card = document.createElement('div');
+        card.className = 'harness-card' + (enabled ? '' : ' off');
+
+        const poolsHtml = h.pools.map(p => {
+          const ps = poolState(p.id);
+          const color = h.id === 'claude-code' ? 'var(--claude)' : (p.id === 'agy-gemini' ? 'var(--agy)' : 'var(--purple)');
+          return `
+            <div class="pool-block">
+              <div class="quota-row">
+                <b style="color:var(--text);">${p.label}</b>
+                <span class="pill ${ps.pillClass}">${ps.label}</span>
+              </div>
+              <div class="meter">
+                <div class="meter-fill" style="width:${ps.used}%; background:${color};"></div>
+                <div class="meter-tick" style="left:${Math.round(ps.elapsedFrac * 100)}%;" title="Elapsed time in 7d window"></div>
+              </div>
+              <div class="quota-row" style="font-size:11.5px;">
+                <span>${ps.used}% used · resets in ${ps.daysLeft.toFixed(1)}d</span>
+                <span>5h burst: ${ps.burst5h}%</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        const modelsHtml = h.models.map(m => `
+          <div class="model-row">
+            <span>${m.label}</span>
+            <span class="effort-list">${m.efforts.length ? m.efforts.join(' · ') : 'fixed'}</span>
+          </div>
+        `).join('');
+
+        card.innerHTML = `
+          <div class="harness-top">
+            <div class="harness-name"><span class="dot ${h.dotClass}"></span> ${h.name}</div>
+            <label class="switch">
+              <input type="checkbox" data-htoggle="${h.id}" ${enabled ? 'checked' : ''} />
+              <span class="slider-toggle"></span>
+            </label>
+          </div>
+          ${poolsHtml}
+          <div class="discovered-box">
+            <div class="discovered-head">
+              <span>Pulled from <code>${h.discoveryCmd}</code> (${h.models.length} models · ${state.lastSynced[h.id]})</span>
+              <button class="refresh-btn" data-refresh="${h.id}">↻ Refresh</button>
+            </div>
+            <div class="model-list">${modelsHtml}</div>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+
+      grid.querySelectorAll('[data-htoggle]').forEach(inp => {
+        inp.onchange = () => {
+          state.enabled[inp.dataset.htoggle] = inp.checked;
+          markDirty(); renderAll();
+        };
+      });
+      grid.querySelectorAll('[data-refresh]').forEach(btn => {
+        btn.onclick = () => {
+          const hid = btn.dataset.refresh;
+          const now = new Date();
+          state.lastSynced[hid] = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          renderHarnesses();
+          showToast(`Refreshed live models from ${HARNESS_CATALOG[hid].discoveryCmd}`);
+        };
+      });
+    }
+
+    function renderLanes() {
+      const master = document.getElementById('laneMaster');
+      const detail = document.getElementById('laneDetail');
+
+      if (!state.lanes.find(l => l.id === state.selectedLaneId)) {
+        state.selectedLaneId = state.lanes[0].id;
+      }
+
+      // Master List
+      master.innerHTML = state.lanes.map(l => `
+        <button class="master-item ${l.id === state.selectedLaneId ? 'active' : ''}" data-selectlane="${l.id}">
+          <div class="master-name">
+            <span>${l.name}</span>
+          </div>
+          <div class="master-meta">${l.tags.length} tags · ${l.fallbacks.length} fallback${l.fallbacks.length === 1 ? '' : 's'}</div>
+        </button>
+      `).join('') + `<button class="ghost-btn" id="addLaneBtn" style="margin-top:6px;">+ Add Custom Lane</button>`;
+
+      master.querySelectorAll('[data-selectlane]').forEach(btn => {
+        btn.onclick = () => { state.selectedLaneId = btn.dataset.selectlane; renderLanes(); };
+      });
+      document.getElementById('addLaneBtn').onclick = () => {
+        const name = prompt('New lane name (e.g. Frontend, Code Review, Migrations):');
+        if (!name || !name.trim()) return;
+        const id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        state.lanes.push({
+          id,
+          name: name.trim(),
+          tags: [id],
+          fallbacks: [
+            { harness: 'claude-code', model: 'sonnet', effort: 'medium' },
+            { harness: 'antigravity', model: 'gemini-4-carbon', effort: 'medium' }
+          ]
+        });
+        state.selectedLaneId = id;
+        markDirty(); renderAll();
+      };
+
+      // Detail Pane for selected lane
+      const lane = state.lanes.find(l => l.id === state.selectedLaneId);
+      const isCustom = state.lanes.indexOf(lane) >= 3;
+
+      const tagsHtml = lane.tags.map((t, ti) =>
+        `<span class="tag-chip">${t}<button title="Remove tag" data-rmtag="${ti}">×</button></span>`
+      ).join('');
+
+      const fbRowsHtml = lane.fallbacks.map((fb, idx) => {
+        const ord = idx === 0 ? '1st' : idx === 1 ? '2nd' : idx === 2 ? '3rd' : (idx + 1) + 'th';
+        const harnessOpts = Object.values(HARNESS_CATALOG).map(h =>
+          `<option value="${h.id}" ${h.id === fb.harness ? 'selected' : ''}>${h.name}</option>`
+        ).join('');
+        const hObj = HARNESS_CATALOG[fb.harness];
+        const modelOpts = hObj.models.map(m =>
+          `<option value="${m.id}" ${m.id === fb.model ? 'selected' : ''}>${m.label}</option>`
+        ).join('');
+        const mObj = getModelMeta(fb.harness, fb.model);
+        const effortOpts = mObj.efforts.length
+          ? mObj.efforts.map(e => `<option value="${e}" ${e === fb.effort ? 'selected' : ''}>Effort: ${e}</option>`).join('')
+          : `<option value="">Effort: fixed</option>`;
+
+        return `
+          <div class="fb-row" draggable="true" data-idx="${idx}">
+            <span class="drag-handle" title="Drag to reorder">⋮⋮</span>
+            <span class="rank-pill">${ord}</span>
+            <select class="fb-select" data-fb-harness="${idx}">${harnessOpts}</select>
+            <select class="fb-select" data-fb-model="${idx}">${modelOpts}</select>
+            <select class="fb-select" data-fb-effort="${idx}" ${mObj.efforts.length ? '' : 'disabled'}>${effortOpts}</select>
+            ${lane.fallbacks.length > 1
+              ? `<button class="del-btn" title="Remove fallback" data-rmfb="${idx}">×</button>`
+              : `<span></span>`}
+          </div>
+        `;
+      }).join('');
+
+      detail.innerHTML = `
+        <div class="detail-head">
+          <input class="lane-name-input" id="laneNameInput" value="${lane.name}" aria-label="Lane name" />
+          ${isCustom ? `<button class="del-btn" id="delLaneBtn" style="font-size:12px; padding:5px 9px;">Delete lane</button>` : `<span class="pill muted">Default lane</span>`}
+        </div>
+
+        <div class="sub-label">
+          <span>Classification Tags</span>
+          <span style="font-weight:500; text-transform:none; letter-spacing:0;">Type keyword + Enter</span>
+        </div>
+        <div class="tags-box">
+          ${tagsHtml}
+          <input class="tag-input" id="addTagInput" type="text" placeholder="+ add tag..." />
+        </div>
+
+        <div class="sub-label">
+          <span>Fallback Order (Top to Bottom)</span>
+          <span style="font-weight:500; text-transform:none; letter-spacing:0;">Drag ⋮⋮ rows up or down to reorder</span>
+        </div>
+        <div class="fallback-stack" id="fbStack">
+          ${fbRowsHtml}
+          <button class="ghost-btn" id="addFbBtn">+ Add fallback option</button>
+        </div>
+      `;
+
+      // Wire detail events
+      document.getElementById('laneNameInput').onchange = e => {
+        if (e.target.value.trim()) { lane.name = e.target.value.trim(); markDirty(); renderAll(); }
+      };
+      const delLaneBtn = document.getElementById('delLaneBtn');
+      if (delLaneBtn) {
+        delLaneBtn.onclick = () => {
+          state.lanes = state.lanes.filter(l => l.id !== lane.id);
+          state.selectedLaneId = state.lanes[0].id;
+          markDirty(); renderAll();
+        };
+      }
+
+      detail.querySelectorAll('[data-rmtag]').forEach(btn => {
+        btn.onclick = () => { lane.tags.splice(Number(btn.dataset.rmtag), 1); markDirty(); renderAll(); };
+      });
+      document.getElementById('addTagInput').onkeydown = e => {
+        if (e.key === 'Enter' && e.target.value.trim()) {
+          e.preventDefault();
+          const val = e.target.value.trim().toLowerCase();
+          if (!lane.tags.includes(val)) lane.tags.push(val);
+          markDirty(); renderAll();
+          setTimeout(() => document.getElementById('addTagInput')?.focus(), 0);
+        }
+      };
+
+      // Cascade Harness -> Model -> Effort
+      detail.querySelectorAll('[data-fb-harness]').forEach(sel => {
+        sel.onchange = () => {
+          const idx = Number(sel.dataset.fbHarness);
+          const newH = sel.value;
+          const firstModel = HARNESS_CATALOG[newH].models[0];
+          lane.fallbacks[idx] = {
+            harness: newH,
+            model: firstModel.id,
+            effort: firstModel.efforts[Math.min(1, firstModel.efforts.length - 1)] || ''
+          };
+          markDirty(); renderAll();
+        };
+      });
+      detail.querySelectorAll('[data-fb-model]').forEach(sel => {
+        sel.onchange = () => {
+          const idx = Number(sel.dataset.fbModel);
+          const fb = lane.fallbacks[idx];
+          const m = getModelMeta(fb.harness, sel.value);
+          fb.model = m.id;
+          if (!m.efforts.includes(fb.effort)) {
+            fb.effort = m.efforts[Math.min(1, m.efforts.length - 1)] || '';
+          }
+          markDirty(); renderAll();
+        };
+      });
+      detail.querySelectorAll('[data-fb-effort]').forEach(sel => {
+        sel.onchange = () => {
+          lane.fallbacks[Number(sel.dataset.fbEffort)].effort = sel.value;
+          markDirty(); renderAll();
+        };
+      });
+      detail.querySelectorAll('[data-rmfb]').forEach(btn => {
+        btn.onclick = () => {
+          lane.fallbacks.splice(Number(btn.dataset.rmfb), 1);
+          markDirty(); renderAll();
+        };
+      });
+      document.getElementById('addFbBtn').onclick = () => {
+        lane.fallbacks.push({ harness: 'antigravity', model: 'gemini-4-carbon', effort: 'medium' });
+        markDirty(); renderAll();
+      };
+
+      // Vertical Drag-and-Drop Reordering
+      const fbStack = document.getElementById('fbStack');
+      fbStack.querySelectorAll('.fb-row').forEach(row => {
+        row.addEventListener('dragstart', e => {
+          dragFromIdx = Number(row.dataset.idx);
+          row.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move';
+        });
+        row.addEventListener('dragend', () => {
+          row.classList.remove('dragging');
+          fbStack.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+          dragFromIdx = null;
+        });
+        row.addEventListener('dragover', e => {
+          if (dragFromIdx === null) return;
+          e.preventDefault();
+          row.classList.add('drag-over');
+        });
+        row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+        row.addEventListener('drop', e => {
+          e.preventDefault();
+          row.classList.remove('drag-over');
+          const toIdx = Number(row.dataset.idx);
+          if (dragFromIdx === null || dragFromIdx === toIdx) return;
+          const [moved] = lane.fallbacks.splice(dragFromIdx, 1);
+          lane.fallbacks.splice(toIdx, 0, moved);
+          markDirty(); renderAll();
+        });
+      });
+    }
+
+    function renderDecisionPage() {
+      const list = document.getElementById('tagSummaryList');
+      list.innerHTML = state.lanes.map(l =>
+        `<div><b>${l.name}:</b> ${l.tags.map(t => `<span class="pill muted" style="margin:2px;">${t}</span>`).join('')}</div>`
+      ).join('');
+
+      const llmSel = document.getElementById('llmClsModel');
+      const cur = llmSel.value;
+      const opts = [];
+      Object.values(HARNESS_CATALOG).forEach(h => {
+        h.models.forEach(m => opts.push(`${h.name} · ${m.label}`));
+      });
+      llmSel.innerHTML = opts.map(o => `<option ${o === cur ? 'selected' : ''}>${o}</option>`).join('');
+
+      // System One installable list
+      const pill = document.getElementById('sysOneStatusPill');
+      if (state.sysOneActive) {
+        const activeObj = SYSTEM_ONE_MODELS.find(m => m.id === state.sysOneActive);
+        pill.className = 'pill ok';
+        pill.textContent = `Active: ${activeObj.name}`;
+      } else {
+        pill.className = 'pill warn';
+        pill.textContent = 'None installed — choose one below';
+      }
+
+      const installList = document.getElementById('sysOneInstallList');
+      installList.innerHTML = SYSTEM_ONE_MODELS.map(m => {
+        const installed = state.sysOneInstalled.has(m.id);
+        const isActive = state.sysOneActive === m.id;
+        const isInstalling = state.sysOneInstalling === m.id;
+
+        let actionHtml = '';
+        if (isInstalling) {
+          actionHtml = `<button class="mini-action-btn" disabled>Installing...</button>`;
+        } else if (isActive) {
+          actionHtml = `
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="pill ok">Active</span>
+              <button class="mini-action-btn secondary" data-sys-uninstall="${m.id}">Remove</button>
+            </div>
+          `;
+        } else if (installed) {
+          actionHtml = `
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button class="mini-action-btn" data-sys-use="${m.id}">Use This</button>
+              <button class="mini-action-btn secondary" data-sys-uninstall="${m.id}">Remove</button>
+            </div>
+          `;
+        } else {
+          const btnLabel = m.id === 'jev-api' ? 'Configure API' : 'Install';
+          actionHtml = `<button class="mini-action-btn" data-sys-install="${m.id}">${btnLabel}</button>`;
+        }
+
+        return `
+          <div class="sysone-item ${isActive ? 'active-installed' : ''}">
+            <div>
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:7px; font-weight:700; font-size:13.5px;">
+                <span>${m.name}</span>
+                <span class="pill ${m.badgeCls}">${m.badge}</span>
+                <span class="pill muted">${m.latency}</span>
+              </div>
+              <div class="sysone-meta">${m.runtime} · Download: <b>${m.size}</b></div>
+            </div>
+            ${actionHtml}
+          </div>
+        `;
+      }).join('');
+
+      installList.querySelectorAll('[data-sys-install]').forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.dataset.sysInstall;
+          const m = SYSTEM_ONE_MODELS.find(x => x.id === id);
+          state.sysOneInstalling = id;
+          renderDecisionPage();
+          setTimeout(() => {
+            state.sysOneInstalling = null;
+            state.sysOneInstalled.add(id);
+            state.sysOneActive = id;
+            markDirty();
+            renderAll();
+            showToast(`${m.name} installed and selected`);
+          }, 750);
+        };
+      });
+      installList.querySelectorAll('[data-sys-use]').forEach(btn => {
+        btn.onclick = () => {
+          state.sysOneActive = btn.dataset.sysUse;
+          markDirty();
+          renderAll();
+        };
+      });
+      installList.querySelectorAll('[data-sys-uninstall]').forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.dataset.sysUninstall;
+          state.sysOneInstalled.delete(id);
+          if (state.sysOneActive === id) {
+            state.sysOneActive = [...state.sysOneInstalled][0] || null;
+          }
+          markDirty();
+          renderAll();
+        };
+      });
+    }
+
+    function renderTryItOut() {
+      const pC = state.sim.pools['claude-main'];
+      const pAG = state.sim.pools['agy-gemini'];
+      const pAC = state.sim.pools['agy-claude'];
+      document.getElementById('lblSimClaude').textContent = `${pC.used}% · ${pC.daysLeft.toFixed(1)}d left`;
+      document.getElementById('lblSimAgyGemini').textContent = `${pAG.used}% · ${pAG.daysLeft.toFixed(1)}d left`;
+      document.getElementById('lblSimAgyClaude').textContent = `${pAC.used}% · ${pAC.daysLeft.toFixed(1)}d left`;
+
+      const res = decide();
+      const box = document.getElementById('resultBox');
+      const clsLabel = { deterministic: 'Fast Rules', system_one: 'System One', llm: 'Harness LLM' }[state.classifier];
+      const matchPills = res.cls.matches.length
+        ? res.cls.matches.map(t => `<span class="pill accent">${t}</span>`).join('')
+        : `<span class="pill muted">default lane</span>`;
+
+      if (!res.winner) {
+        box.innerHTML = `
+          <div class="result-main" style="color:var(--danger);">No harness enabled</div>
+          <p class="result-why">Go back to Step 1 and enable at least one harness.</p>
+        `;
+      } else {
+        const { fb, h, m, ps } = res.winner;
+        const pillCls = h.id === 'claude-code' ? 'claude' : 'agy';
+        let why = '';
+        if (res.index === 0) {
+          if (state.sim.critical && ps.level === 'reserve') {
+            why = `Using your 1st choice (${h.name} · ${m.label}). Its quota pool is in reserve, which is saved for Critical tasks.`;
+          } else if (ps.level === 'expiring') {
+            why = `Using your 1st choice (${h.name} · ${m.label})—quota resets in ${ps.daysLeft.toFixed(1)}d, so use it before it expires!`;
+          } else {
+            why = `Your 1st choice for ${res.cls.lane.name} has healthy quota headroom.`;
+          }
+        } else if (res.forcedFallback) {
+          why = `All pools are under heavy pressure, so falling back to your top enabled option (${h.name} · ${m.label}).`;
+        } else {
+          const skip = res.skipped[0];
+          why = `Stepped to fallback #${res.index + 1} because ${skip.h.name} · ${skip.m.label} was skipped: ${skip.why}.`;
+        }
+
+        box.innerHTML = `
+          <div class="result-step">
+            <span>Classified via <b>${clsLabel}</b> →</span>
+            <span class="pill ok">${res.cls.lane.name}</span>
+            <span>matched tags:</span>
+            ${matchPills}
+          </div>
+          <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--ok);">Recommended Dispatch</div>
+          <div class="result-main">
+            <span class="pill ${pillCls}">${h.name}</span>
+            <span>${m.label}</span>
+            ${fb.effort ? `<span class="pill purple">effort: ${fb.effort}</span>` : ''}
+          </div>
+          <p class="result-why">${why}</p>
+        `;
+      }
+
+      const cliOut = res.winner ? {
+        harness: res.winner.fb.harness,
+        model: res.winner.fb.model,
+        effort: res.winner.fb.effort || null,
+        quota_pool: res.winner.m.pool,
+        lane: res.cls.lane.id,
+        matched_tags: res.cls.matches,
+        classifier: state.classifier,
+        critical: state.sim.critical
+      } : { error: 'no_harness_enabled' };
+
+      const yamlOut = `quota_policy: ${state.policy}
+classifier: ${state.classifier}
+lanes:\n` + state.lanes.map(l =>
+        `  ${l.id}:\n    tags: [${l.tags.join(', ')}]\n    fallbacks:\n` +
+        l.fallbacks.map(f => `      - { harness: ${f.harness}, model: ${f.model}${f.effort ? `, effort: ${f.effort}` : ''} }`).join('\n')
+      ).join('\n');
+
+      document.getElementById('underHood').textContent =
+        `# CLI output (model-buddy pick --prompt "..." --json)\n` +
+        JSON.stringify(cliOut, null, 2) +
+        `\n\n# Saved config (~/.config/model-buddy/config.yaml)\n` +
+        yamlOut;
+    }
+
+    function renderAll() {
+      renderNavigation();
+      renderHarnesses();
+      renderLanes();
+      renderDecisionPage();
+      renderTryItOut();
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2200);
+    }
+
+    function triggerSave() {
+      state.dirty = false;
+      document.getElementById('dirtyIndicator').classList.remove('show');
+      showToast('Configuration saved to ~/.config/model-buddy/config.yaml');
+    }
+
+    // --- Wire Global Controls ---
+    document.querySelectorAll('.step-tab').forEach(btn => {
+      btn.onclick = () => { state.step = Number(btn.dataset.step); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    });
+    document.getElementById('prevBtn').onclick = () => {
+      if (state.step > 0) { state.step--; renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    };
+    document.getElementById('nextBtn').onclick = () => {
+      if (state.step < STEPS.length - 1) { state.step++; renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      else triggerSave();
+    };
+    document.getElementById('saveBtn').onclick = triggerSave;
+
+    document.querySelectorAll('#policyCards .choice-card').forEach(c => {
+      c.onclick = () => {
+        document.querySelectorAll('#policyCards .choice-card').forEach(x => x.classList.remove('selected'));
+        c.classList.add('selected');
+        state.policy = c.dataset.policy;
+        markDirty(); renderAll();
+      };
+    });
+
+    document.querySelectorAll('#classifierCards .choice-card').forEach(c => {
+      c.onclick = () => {
+        document.querySelectorAll('#classifierCards .choice-card').forEach(x => x.classList.remove('selected'));
+        c.classList.add('selected');
+        state.classifier = c.dataset.cls;
+        document.getElementById('clsPanelDet').classList.toggle('hidden', state.classifier !== 'deterministic');
+        document.getElementById('clsPanelSysOne').classList.toggle('hidden', state.classifier !== 'system_one');
+        document.getElementById('clsPanelLlm').classList.toggle('hidden', state.classifier !== 'llm');
+        markDirty(); renderAll();
+      };
+    });
+
+    document.getElementById('testPrompt').oninput = e => { state.sim.prompt = e.target.value; renderTryItOut(); };
+    document.querySelectorAll('#samplePrompts .chip-btn').forEach(btn => {
+      btn.onclick = () => {
+        state.sim.prompt = btn.dataset.prompt;
+        document.getElementById('testPrompt').value = btn.dataset.prompt;
+        renderTryItOut();
+      };
+    });
+
+    const SCENARIOS = {
+      fresh:     { 'claude-main': { used: 30, daysLeft: 4.0, burst5h: 15 }, 'agy-gemini': { used: 35, daysLeft: 4.0, burst5h: 20 }, 'agy-claude': { used: 25, daysLeft: 4.0, burst5h: 10 } },
+      hot:       { 'claude-main': { used: 80, daysLeft: 3.5, burst5h: 30 }, 'agy-gemini': { used: 30, daysLeft: 3.5, burst5h: 20 }, 'agy-claude': { used: 45, daysLeft: 3.5, burst5h: 15 } },
+      resetting: { 'claude-main': { used: 80, daysLeft: 0.3, burst5h: 25 }, 'agy-gemini': { used: 30, daysLeft: 3.5, burst5h: 20 }, 'agy-claude': { used: 45, daysLeft: 3.5, burst5h: 15 } },
+      burst:     { 'claude-main': { used: 40, daysLeft: 4.5, burst5h: 92 }, 'agy-gemini': { used: 30, daysLeft: 4.5, burst5h: 15 }, 'agy-claude': { used: 40, daysLeft: 4.5, burst5h: 10 } }
+    };
+    document.querySelectorAll('#scenarioRow .chip-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('#scenarioRow .chip-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const s = SCENARIOS[btn.dataset.scen];
+        Object.keys(s).forEach(k => Object.assign(state.sim.pools[k], s[k]));
+        document.getElementById('simClaudeUsed').value = s['claude-main'].used;
+        document.getElementById('simAgyGeminiUsed').value = s['agy-gemini'].used;
+        document.getElementById('simAgyClaudeUsed').value = s['agy-claude'].used;
+        renderAll();
+      };
+    });
+
+    document.getElementById('simClaudeUsed').oninput = e => { state.sim.pools['claude-main'].used = Number(e.target.value); renderAll(); };
+    document.getElementById('simAgyGeminiUsed').oninput = e => { state.sim.pools['agy-gemini'].used = Number(e.target.value); renderAll(); };
+    document.getElementById('simAgyClaudeUsed').oninput = e => { state.sim.pools['agy-claude'].used = Number(e.target.value); renderAll(); };
+    document.getElementById('simCritical').onchange = e => { state.sim.critical = e.target.checked; renderTryItOut(); };
+
+    renderAll();
+  </script>
+</body>
+</html>
