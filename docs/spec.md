@@ -20,7 +20,7 @@
 │   ├── quota/                 # Option C pacing evaluator, PoolState calculation, stale-data policy
 │   ├── classifier/            # Classifier interface: fast_rules, system_one, harness_llm
 │   ├── sysone/                # System One registry, artifact installer/remover, health checks
-│   ├── engine/                # Core Pick() pipeline: Classify -> Walk Fallbacks -> Pace -> Reserve -> Explain
+│   ├── engine/                # Core Pick() pipeline: Classify -> Filter/Validate -> Walk Fallbacks -> Pace -> Reserve -> Explain
 │   ├── ui/                    # Localhost net/http API + embed.FS Atelier Press static web UI
 │   └── mcp/                   # Stdio MCP server wrapping internal/engine
 ├── docs/
@@ -55,6 +55,7 @@ All paths respect XDG overrides (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`) and fall b
 | Cached model catalogs | `~/.local/state/model-buddy/models/<harness>.json` | Dir `0700`, File `0600` |
 | In-flight reservations | `~/.local/state/model-buddy/inflight.json` | Dir `0700`, File `0600` |
 | In-flight lockfile | `~/.local/state/model-buddy/inflight.lock` | File `0600` |
+| SWR refresh lockfiles | `~/.local/state/model-buddy/refresh-<harness>.lock` | File `0600` |
 | System One assets (M3) | `~/.local/state/model-buddy/system-one/<model-id>/` | Dir `0700` |
 | Claude statusline shim | `~/.local/state/model-buddy/shims/claude-statusline.sh` | File `0755` |
 
@@ -100,7 +101,8 @@ lanes:
   - id: hard
     name: Hard / Deep Work
     default: true
-    tags: [architecture, debug, "race condition", planning, security, root-cause]
+    reserve_ttl: 15m          # optional per-lane reservation TTL (default: hard=15m, everyday=8m, quick=2m, custom=10m)
+    tags: [architecture, debug, "race condition", planning, security, root-cause, deadlock, concurrency, "system design", migration, performance, profiling, "memory leak", distributed, rfc, "breaking change", incident]
     fallbacks:
       - harness: claude-code
         model: opus
@@ -115,7 +117,8 @@ lanes:
   - id: everyday
     name: Everyday Coding
     default: true
-    tags: [feature, tests, refactor, "code review", bugfix, api]
+    reserve_ttl: 8m
+    tags: [feature, tests, refactor, "code review", bugfix, "bug fix", api, implement, endpoint, component, "unit test", "integration test", schema, cli, middleware, cleanup]
     fallbacks:
       - harness: claude-code
         model: sonnet
@@ -130,7 +133,8 @@ lanes:
   - id: quick
     name: Quick & Light
     default: true
-    tags: [search, summarize, docs, rename, quick, "small edit"]
+    reserve_ttl: 2m
+    tags: [search, summarize, docs, rename, quick, "small edit", typo, comment, readme, format, explain, lookup, changelog, docstring, tldr, grep]
     fallbacks:
       - harness: antigravity
         model: gemini-4-hydrogen
@@ -150,6 +154,7 @@ lanes:
   - At least 1 lane required.
   - Lane `id`: non-empty, unique, lowercase kebab-case matching `^[a-z0-9][a-z0-9-]{0,63}$`.
   - Lane `name`: non-empty trimmed string.
+  - Lane `reserve_ttl`: optional positive Go duration string (e.g. `"15m"`, `"8m"`, `"2m"`). When omitted, defaults by built-in lane ID (`hard`: `15m`, `everyday`: `8m`, `quick`: `2m`) and `10m` for all custom lanes.
   - Lane `tags`: trimmed, lowercased, deduplicated; empty tags stripped.
   - Lane `fallbacks`: at least 1 fallback required; each entry requires non-empty `harness` and `model`; `effort` may be `""` for fixed-effort models.
 - `default_lane`: must reference an existing lane ID; if unset or orphaned, defaults to `everyday` if present, otherwise `lanes[0].id`.
@@ -190,6 +195,7 @@ type PoolSnapshot struct {
 type HarnessAdapter interface {
     ID() string
     DisplayName() string
+    Binary() string // CLI executable name used to construct PickResult.Command (e.g. "agy", "claude")
     SourceLabel() string
     DiscoveryCmd() string
     DiscoverModels(ctx context.Context) ([]ModelSpec, []PoolMeta, error)
@@ -253,10 +259,18 @@ Grounded in live `agy` CLI output (`agy models`, `agy usage --json`, `agy --help
      - Convert remaining fraction to used percentage: `used_pct = clamp((1.0 - remaining_fraction) * 100.0, 0, 100)`.
      - Parse `reset_time` as RFC3339 when present and non-empty. When `remaining_fraction == 1.0` and `reset_time` is omitted, leave `WeeklyResetAt` / `Burst5hResetAt` `nil` (treated by the pacing engine as `0% used`, full `7.0d` headroom).
      - Dynamically assign each discovered model's `PoolID` by matching its display label against `groups[].description` (case-insensitive substring match), falling back to prefix rules (`claude-*` / `gpt-*` → `agy-claude`, all others → `agy-gemini`).
-   - Cache quota snapshot in `~/.local/state/model-buddy/usage/antigravity.json` (TTL `60s`; bypassed on `model-buddy status --refresh` or `POST /api/harnesses/antigravity/refresh`).
+   - **Stale-While-Revalidate (SWR) usage cache (`~/.local/state/model-buddy/usage/antigravity.json`):**
+     - Split into `FreshTTL = 60s` and `SWRWindow = 30m`:
+       - **`age <= 60s` (fresh):** Serve directly from cache (`Stale: false`); do not shell out to `agy usage --json`.
+       - **`60s < age <= 30m` (SWR):** `model-buddy pick` returns immediately (`<5ms`) using the cached snapshot plus active in-flight reservation counts (`Stale: false`), and spawns a detached background process (`model-buddy _refresh --harness antigravity`, new session / closed stdio) to revalidate asynchronously.
+       - **`age > 30m` or cache missing (expired):** Perform a synchronous `agy usage --json` fetch. If the live fetch fails or times out and a cached snapshot exists, fall back to the cached snapshot with `Stale: true` and a warning (or fail open with `Source: "none"` if no cache exists).
+     - **Deduplicated background refresh:** `model-buddy _refresh --harness <id>` acquires a non-blocking exclusive `flock` (`LOCK_EX | LOCK_NB`) on `~/.local/state/model-buddy/refresh-<harness>.lock`. If the lock is already held by another refresh in flight, it exits `0` immediately; otherwise it runs `FetchQuota()`, atomically writes `usage/<harness>.json`, and auto-prunes superseded in-flight reservations (`created_at <= fetched_at`).
+     - **Explicit bypass:** `model-buddy pick --fresh`, `model-buddy status --refresh`, and `POST /api/harnesses/antigravity/refresh` bypass both `FreshTTL` and `SWRWindow` and perform a synchronous refresh.
 
-3. **CLI Flag Formatting (`FormatCLIArgs`):**
+3. **CLI Flag Formatting (`Binary` & `FormatCLIArgs`):**
+   - `Binary()` returns `"agy"`.
    - If `effort != ""` and `catalog` has `RawModelIDs[effort]` for `model`, return `["--model", rawID]` (matches `agy models` directly); otherwise if `effort != ""`, return `["--model", model, "--effort", effort]`; else return `["--model", model]`.
+   - Full argv `command` is `append([]string{"agy"}, cliFlags...)` (e.g. `["agy", "--model", "gemini-4-neon-high"]`).
 
 ### 4.3 Claude Code Adapter (`claude-code`)
 
@@ -298,8 +312,20 @@ Grounded in live `claude --help`, `~/.claude/settings.json`, and Claude Code `st
    - If `resets_at` is in the past (window has already rolled over since the last Claude Code turn), treat that window's `used_pct` as `0.0` and `ResetAt = nil` (do not falsely block a fresh window!).
    - Freshness: mark `Stale = true` if `time.Since(FetchedAt) > 6*time.Hour` (or if the file does not exist yet: `Source: "none"`, `Stale: true`, `WeeklyUsedPct: 0`, `Burst5hPct: 0`).
 
-4. **CLI Flag Formatting (`FormatCLIArgs`):**
+4. **CLI Flag Formatting (`Binary` & `FormatCLIArgs`):**
+   - `Binary()` returns `"claude"`.
    - If `effort != ""`, return `["--model", model, "--effort", effort]`; else return `["--model", model]`.
+   - Full argv `command` is `append([]string{"claude"}, cliFlags...)` (e.g. `["claude", "--model", "opus", "--effort", "high"]`).
+
+### 4.4 Cached Catalog & Live-Catalog Model Drift Validation
+
+- Each harness caches its latest discovered `[]ModelSpec` in `~/.local/state/model-buddy/models/<harness>.json`.
+- Whenever a **non-empty** cached discovered catalog exists for a harness, `engine.Pick()` validates each candidate fallback's `model` against:
+  1. Any `ModelSpec.ID` in the discovered catalog (or any value in `ModelSpec.RawModelIDs`), **OR**
+  2. Any manual ID configured in `config.harnesses[<harness>].extra_models`.
+- If the candidate `model` is missing (e.g., deprecated or renamed upstream), `Pick()` skips that candidate, appends a descriptive entry to `skipped[]`, and emits a non-fatal warning in `PickResult.Warnings` (e.g., `"lane \"hard\" fallback #2 references missing antigravity model \"gemini-4-old\" (not in discovered catalog or extra_models)"`).
+- If no cached discovered catalog exists yet for a harness (or the cached model list is empty), validation **fails open** so dispatch is never blocked before initial discovery.
+- `model-buddy status` (and `GET /api/harnesses`) runs the same drift check across all configured lane fallbacks and surfaces any missing/renamed models in `warnings`.
 
 ---
 
@@ -318,7 +344,9 @@ Grounded in live `claude --help`, `~/.claude/settings.json`, and Claude Code `st
 | `BurstWarnPct` | `75.0` | 5-hour burst warning threshold |
 | `BurstBlockPct` | `90.0` | 5-hour burst hard block across all policies |
 | `ExpiringWindow` | `24h` (`1.0d`) | Use-it-or-lose-it window before weekly reset |
-| `InFlightTTL` | `15m` | Default TTL for an in-flight dispatch reservation |
+| `AgyFreshTTL` | `60s` | Antigravity usage cache fresh window (served without refresh) |
+| `AgySWRWindow` | `30m` | Antigravity usage cache SWR window (served immediately + detached `_refresh`) |
+| `InFlightDefaultTTL` | `10m` | Default reservation TTL for custom lanes / `record` (built-in lane defaults: `hard=15m`, `everyday=8m`, `quick=2m`) |
 | `InFlightWeeklyWeightPct` | `1.5` | Estimated weekly % added per active in-flight dispatch |
 | `InFlightBurstWeightPct` | `4.0` | Estimated 5h burst % added per active in-flight dispatch |
 
@@ -326,7 +354,8 @@ Grounded in live `claude --help`, `~/.claude/settings.json`, and Claude Code `st
 
 Given a `PoolSnapshot` `s`, current time `now`, and active in-flight reservation count `n` for `(s.HarnessID, s.PoolID)`:
 
-1. **Effective usage (with in-flight smoothing):**
+1. **Effective usage (with in-flight smoothing & telemetry deduplication):**
+   - Count only reservations for `(s.HarnessID, s.PoolID)` where `expires_at > now` **and** `created_at > s.FetchedAt` (reservations with `created_at <= s.FetchedAt` are ignored so newer telemetry snapshots never double-count already-observed dispatches; when `s.Source == "none"` or `s.FetchedAt.IsZero()`, all non-expired reservations count).
    - `effWeekly = clamp(s.WeeklyUsedPct + float64(n)*InFlightWeeklyWeightPct, 0, 100)`
    - `effBurst  = clamp(s.Burst5hPct    + float64(n)*InFlightBurstWeightPct, 0, 100)`
    - Note: if `s.WeeklyResetAt != nil && now.After(*s.WeeklyResetAt)`, reset `s.WeeklyUsedPct = 0` before adding in-flight weight; same for `s.Burst5hResetAt`.
@@ -349,7 +378,13 @@ Given a `PoolSnapshot` `s`, current time `now`, and active in-flight reservation
    5. `cool`: otherwise.
       - Label: `"Plenty of room"`.
 
-### 5.3 Skip Decision Truth Table (`ShouldSkip(poolState, policy, isCritical)`)
+### 5.3 Candidate Filtering, Drift Validation & Skip Decision (`ShouldSkip(poolState, policy, isCritical)`)
+
+Before evaluating quota pacing for each fallback in a lane (in rank order), `engine.Pick()` checks candidate eligibility in order:
+1. **Harness enabled:** If `!config.Harnesses[fb.Harness].Enabled`, skip and record in `skipped[]`.
+2. **Caller-side constraints (`--harness`, `--exclude`):** If `--harness` is set and `fb.Harness` is not in the allowlist, or if `--exclude` matches `fb.Harness` or `<fb.Harness>:<fb.Model>`, skip and record in `skipped[]` (e.g., `"excluded by --harness filter"` / `"excluded by --exclude filter"`).
+3. **Live-catalog model drift validation (§4.4):** If a non-empty cached discovered catalog exists for `fb.Harness` and `fb.Model` is in neither the discovered catalog nor `config.Harnesses[fb.Harness].extra_models`, skip, record in `skipped[]`, and append a warning to `PickResult.Warnings`.
+4. **Quota pacing (`ShouldSkip`):** Evaluate the candidate's pool using the truth table below:
 
 | `poolState.Level` | `policy = spread` | `policy = smart` | `policy = quality` |
 |---|---|---|---|
@@ -360,12 +395,12 @@ Given a `PoolSnapshot` `s`, current time `now`, and active in-flight reservation
 | `cool` | **Allow** | **Allow** | **Allow** |
 
 - **Missing / Stale Telemetry Policy:** If `Source == "none"` or `Stale == true`, **fail open** (treat missing quota as `0%` / `cool`) and attach a non-fatal warning string in `PickResult.Warnings` (e.g., `"claude-code quota telemetry missing; run 'model-buddy setup claude-code'"`). Never break dispatch solely because telemetry hasn't been recorded yet.
-- **Forced Fallback:** If *every* enabled fallback in the lane is skipped (all pools blocked or hot), select the **first enabled fallback** in the lane, set `forced_fallback: true`, and explain in `reason` that all pools are under pressure.
-- **No Harness Enabled:** If zero fallbacks in the lane belong to an enabled harness, return structured error `no_harness_enabled` (CLI exit code `3`).
+- **Forced Fallback:** If *every* eligible fallback (candidates passing checks 1–3 above) is skipped due to quota pressure, select the **first eligible fallback** in the lane, set `forced_fallback: true`, and explain in `reason` that all pools are under pressure. Forced fallback never violates disabled harnesses, caller `--harness`/`--exclude` filters, or drifted-model skips.
+- **No Eligible Fallback:** If zero fallbacks pass checks 1–3 (e.g., all disabled, filtered out by `--harness`/`--exclude`, or missing from catalog), return structured error `no_harness_enabled` / `no_eligible_fallback` (CLI exit code `3`).
 
 ### 5.4 In-Flight Reservation Store (`inflight.json`)
 
-- Protected by exclusive `flock` on `~/.local/state/model-buddy/inflight.lock` around read-prune-append-write.
+- Protected by exclusive `flock` on `~/.local/state/model-buddy/inflight.lock` around read-prune-modify-write.
 - Schema:
   ```json
   {
@@ -374,8 +409,14 @@ Given a `PoolSnapshot` `s`, current time `now`, and active in-flight reservation
     ]
   }
   ```
-- Every read prunes entries where `expires_at <= now`.
-- Triggered automatically when `model-buddy pick --reserve` is passed, or explicitly via `model-buddy record --harness <h> --pool <p> [--ttl 15m]`.
+- **TTL precedence:** `pick --reserve` uses explicit `--ttl <dur>` if provided, otherwise the selected lane's `reserve_ttl` (defaults: `hard=15m`, `everyday=8m`, `quick=2m`, custom=`10m`).
+- **Expiration & snapshot auto-pruning:**
+  - Every read/write prunes entries where `expires_at <= now`.
+  - Whenever fresh telemetry is written for a `(harness, pool)` (via `_refresh`, `pick --fresh`, `status --refresh`, or `_shim claude-statusline`), prune any reservations for that `(harness, pool)` with `created_at <= snapshot.fetched_at`.
+  - Additionally, `quota.Evaluate()` ignores any reservation with `created_at <= snapshot.fetched_at` at read time so newer telemetry never double-counts even before the next store write.
+- **Lifecycle commands:**
+  - Created automatically on `model-buddy pick --reserve` (returning `reservation_id`) or explicitly via `model-buddy record --harness <h> --pool <p> [--ttl 10m]`.
+  - Released early upon sub-agent completion via `model-buddy release <reservation_id>` (flock-protected, atomic rewrite, **idempotent** — exiting `0` if already released, expired, or unknown).
 
 ---
 
@@ -450,15 +491,30 @@ type ClassifyResult struct {
 
 | Command | Flags | Behavior |
 |---|---|---|
-| `model-buddy pick` | `--lane <id>`, `--prompt <str>`, `--tags <a,b>`, `--critical`, `--reserve`, `--json`, `--config <path>` | Runs `engine.Pick()`, prints JSON (with `--json`) or concise human summary, optionally records in-flight reservation. |
-| `model-buddy status` | `--refresh`, `--json`, `--config <path>` | Displays enabled harnesses, discovered model counts, per-pool weekly/5h usage, pace level, active in-flight count, and staleness warnings. |
+| `model-buddy pick` | `--lane <id>`, `--prompt <str\|->`, `--tags <a,b>`, `--harness <id>` *(repeatable)*, `--exclude <harness[:model]>` *(repeatable)*, `--critical`, `--reserve`, `--ttl <dur>`, `--fresh`, `--format <json\|text\|env\|flags>`, `--json`, `--config <path>` | Runs `engine.Pick()` with SWR quota caching (or synchronous refresh with `--fresh`), caller-side constraints, and live-catalog drift validation; optionally records an in-flight reservation and outputs in the requested format. |
+| `model-buddy status` | `--refresh`, `--json`, `--config <path>` | Displays enabled harnesses, discovered model counts, per-pool weekly/5h usage, pace level, active in-flight count, staleness warnings, and live-catalog model drift warnings. |
 | `model-buddy ui` | `--port <int>` (default `4317`), `--host <ip>` (default `127.0.0.1`), `--no-open`, `--config <path>` | Serves embedded Atelier Press Web UI + local HTTP API; opens browser unless `--no-open`. |
 | `model-buddy mcp` | `--config <path>` | Runs stdio MCP server (`M4`). |
 | `model-buddy setup <target>` | `claude-code [--uninstall]`, `antigravity`, `system-one <id> [--remove]` | Configures local telemetry shims, verifies CLI adapters, or installs/removes System One models. |
-| `model-buddy record` | `--harness <id>`, `--pool <id>`, `--ttl <dur>` (default `15m`) | Explicitly records an in-flight dispatch reservation in `inflight.json`. |
-| `model-buddy _shim claude-statusline` | *(internal)* | Reads Claude Code statusline JSON from `stdin` and atomically writes `usage/claude-code.json`. |
+| `model-buddy record` | `--harness <id>`, `--pool <id>`, `--ttl <dur>` (default `10m`), `--json` | Explicitly records an in-flight dispatch reservation in `inflight.json` and prints its `reservation_id`. |
+| `model-buddy release <reservation_id>` | `--json` | Removes `<reservation_id>` from `inflight.json` under exclusive `flock`. **Idempotent**: exits `0` if already released, expired, or not found. |
+| `model-buddy _refresh` | `--harness <id>` *(internal)* | Detached background SWR revalidator. Acquires non-blocking `flock` on `~/.local/state/model-buddy/refresh-<harness>.lock` (exiting `0` immediately if locked), runs `FetchQuota()`, atomically writes `usage/<harness>.json`, and auto-prunes superseded reservations (`created_at <= fetched_at`). |
+| `model-buddy _shim claude-statusline` | *(internal)* | Reads Claude Code statusline JSON from `stdin`, atomically writes `usage/claude-code.json`, and auto-prunes superseded reservations (`created_at <= fetched_at`). |
 
-### 7.2 `model-buddy pick --json` Output Schema
+### 7.2 `model-buddy pick` Input Ergonomics, Formats & JSON Schema
+
+- **Stdin prompt (`--prompt -`):** Reads the prompt text from `stdin`, capped at `64 KiB` (`65536` bytes via `io.LimitReader`). If input exceeds `64 KiB`, truncates cleanly at the cap and appends a non-fatal warning to `warnings`.
+- **Caller-side filters:**
+  - `--harness <id>` (repeatable): restrict selection to the specified harness ID(s). Unknown harness IDs fail with exit code `2`.
+  - `--exclude <harness[:model]>` (repeatable): exclude an entire harness (`--exclude claude-code`) or a specific model (`--exclude antigravity:gemini-4-neon`).
+  - Candidates removed by `--harness` or `--exclude` are recorded in `skipped[]` with their filter reason.
+- **Output formats (`--format <json|text|env|flags>`):**
+  - `text` *(default)*: concise human-readable summary of the picked harness/model/effort, lane, and reason.
+  - `json` *(shorthand: `--json`; passing `--json` together with a non-`json` `--format` exits `2`)*: full structured `PickResult` JSON (schema below).
+  - `env`: POSIX shell-safe single-quoted `KEY=VALUE` assignments suitable for `eval "$(model-buddy pick --format env ...)"` (`MODEL_BUDDY_HARNESS`, `MODEL_BUDDY_MODEL`, `MODEL_BUDDY_EFFORT`, `MODEL_BUDDY_LANE`, `MODEL_BUDDY_QUOTA_POOL`, `MODEL_BUDDY_RESERVATION_ID`, `MODEL_BUDDY_CLI_FLAGS`, `MODEL_BUDDY_COMMAND`).
+  - `flags`: shell-safe space-separated `cli_flags` string (e.g. `--model gemini-4-neon-high`) for direct flag interpolation.
+
+**`model-buddy pick --format json` (or `--json`) Output Schema:**
 
 ```json
 {
@@ -473,7 +529,9 @@ type ClassifyResult struct {
   "critical": false,
   "forced_fallback": false,
   "reserved": true,
+  "reservation_id": "res_01jfa9w2k8x7b3q4m5n6p7r8s9",
   "cli_flags": ["--model", "gemini-4-neon-high"],
+  "command": ["agy", "--model", "gemini-4-neon-high"],
   "reason": "Stepped to fallback #2 because Claude Code · Claude Opus (alias) was skipped: its quota pool is 80% used with 3.5 days left—saving the rest for Critical tasks.",
   "skipped": [
     {
@@ -492,12 +550,15 @@ type ClassifyResult struct {
 }
 ```
 
+- `reservation_id` is populated when `reserved: true` (and `""` / omitted when `--reserve` is not set).
+- `command` is the full executable argv slice `[adapter.Binary(), cli_flags...]` (e.g., `["agy", "--model", "gemini-4-neon-high"]` or `["claude", "--model", "opus", "--effort", "high"]`).
+
 ### 7.3 Exit Codes
 
 - `0`: Success.
-- `1`: Runtime / IO / unexpected internal error (message on `stderr`; when `--json` is set, also emits `{"error":"..."}` on `stdout`).
-- `2`: Invalid CLI flags, unknown `--lane`, or invalid `config.yaml`.
-- `3`: `no_harness_enabled` (no enabled harness available in selected lane).
+- `1`: Runtime / IO / unexpected internal error (message on `stderr`; when `--format json` or `--json` is set, also emits `{"error":"..."}` on `stdout`).
+- `2`: Invalid CLI flags (including conflicting `--json` + `--format`, unknown `--harness`, invalid `--ttl`), unknown `--lane`, or invalid `config.yaml`.
+- `3`: `no_harness_enabled` / `no_eligible_fallback` (no enabled, unexcluded, catalog-valid fallback remains in selected lane).
 
 ---
 
@@ -561,7 +622,7 @@ type ClassifyResult struct {
 
 ## 10. Verification Matrix & Milestone Acceptance Criteria
 
-### M1 — Go Core Engine, Adapters & CLI (`pick`, `status`, `setup`, `record`)
+### M1 — Go Core Engine, Adapters & CLI (`pick`, `status`, `setup`, `record`, `release`)
 - `go test ./...` passes with `-race` enabled.
 - Unit tests cover **all Option C pacing edge cases**:
   1. Cool mid-week → selects #1.
@@ -571,12 +632,30 @@ type ClassifyResult struct {
   5. 5h burst cap (`burst5h=92%`, `weekly=40%`, `critical=true`) → hard-blocks #1, picks #2.
   6. `spread` early pace (`60%` on day 3, `pace > 1.15`, `critical=false`) → spills to #2.
   7. `quality` mid-week (`80%` → allows #1; `91%` → skips #1).
-  8. Forced fallback when all enabled pools are blocked → picks #1 enabled with `forced_fallback: true`.
+  8. Forced fallback when all eligible pools are blocked → picks #1 eligible with `forced_fallback: true`.
   9. Expired `resets_at` timestamp in cache → treated as `0%` fresh window.
   10. Parallel race test: 20 concurrent goroutines calling `pick --reserve` serialize cleanly via `flock`, accumulate in-flight counts without corruption, and trigger spill-over once effective usage crosses reserve threshold.
+- **SWR quota caching tests:**
+  - `age <= 60s` (`FreshTTL`) serves cached snapshot without invoking `agy usage --json` or spawning `_refresh`.
+  - `60s < age <= 30m` (`SWRWindow`) returns immediately (`<5ms`) from cache + active in-flight count and triggers detached `model-buddy _refresh --harness <id>`.
+  - Non-blocking `flock` on `refresh-<harness>.lock` deduplicates concurrent `_refresh` invocations cleanly (second instance exits `0` without running `FetchQuota`).
+  - `age > 30m` or `pick --fresh` performs a synchronous refresh (falling back to stale cache with warning on error).
+- **Caller-side constraints & shell ergonomics tests:**
+  - Repeatable `--harness <id>` and `--exclude <harness[:model]>` filter candidates and populate `skipped[]` with filter reasons; filtering out all candidates exits `3` (never overridden by forced fallback).
+  - `--prompt -` reads prompt from `stdin` and enforces the `64 KiB` cap (truncating cleanly with warning when exceeded).
+  - `--format json|text|env|flags` (plus `--json` shorthand and conflicting-flag exit `2`), verifying `command` argv array and `reservation_id` in JSON output and POSIX shell-safe quoting in `env`/`flags`.
+  - `--ttl <dur>` overrides per-lane `reserve_ttl`.
+- **In-flight reservation lifecycle tests:**
+  - Per-lane default `reserve_ttl` (`hard=15m`, `everyday=8m`, `quick=2m`, custom=`10m`) applied when `--ttl` is omitted, and config validation rejects non-positive/invalid `reserve_ttl`.
+  - `model-buddy release <reservation_id>` removes the reservation atomically under `flock` and is idempotent on already-released or unknown IDs (exit `0`).
+  - Snapshot deduplication & auto-prune: reservations with `created_at <= snapshot.fetched_at` are ignored during effective usage computation and pruned when newer telemetry arrives, preventing double-counting.
+- **Live-catalog model drift validation tests:**
+  - With a non-empty cached discovered catalog, candidates missing from both discovered catalog and `extra_models` are skipped (recorded in `skipped[]` + `PickResult.Warnings`) and flagged in `model-buddy status` warnings.
+  - Candidates listed in `extra_models` pass validation even if absent from discovered catalog.
+  - Missing or empty cached discovered catalog fails open without skipping candidates.
 - Adapter unit tests using recorded golden fixtures from real `agy models` (with `\r` spinners), `agy usage --json` (including omitted `reset_time`), `~/.claude/settings.json` (`modelSettings`), and Claude `statusLine` JSON.
 - Non-destructive `setup claude-code` test verifying an existing `statusLine.command` is preserved, chained on stdin/stdout, backed up, and cleanly uninstalled.
-- `FastRulesClassifier` tests: word-boundary matching (`api` does not match `rapid`), multi-word & hyphenated tags, explicit `--lane` / `--tags` precedence, tie-breaking order, and default lane fallback.
+- `FastRulesClassifier` tests: word-boundary matching (`api` does not match `rapid`), multi-word & hyphenated tags, richer default tag coverage across `hard`/`everyday`/`quick`, explicit `--lane` / `--tags` precedence, tie-breaking order, and default lane fallback.
 
 ### M2 — Embedded Web UI (`model-buddy ui`)
 - Single binary serves Atelier Press UI via `embed.FS` (matches [DESIGN.md](../DESIGN.md) tokens & locked 5-step UX).
