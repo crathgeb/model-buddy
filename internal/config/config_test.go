@@ -21,6 +21,19 @@ func TestDefaultConfigAndLaneTTLs(t *testing.T) {
 	if cfg.DefaultLane != "everyday" {
 		t.Fatalf("expected default_lane everyday, got %q", cfg.DefaultLane)
 	}
+	if cfg.Classifier.SystemOne.TimeoutMS != DefaultSystemOneTimeoutMS || DefaultSystemOneTimeoutMS != 2500 {
+		t.Fatalf("expected default system_one timeout_ms 2500, got %d (const=%d)", cfg.Classifier.SystemOne.TimeoutMS, DefaultSystemOneTimeoutMS)
+	}
+
+	// ValidateAndNormalize restores default 2500ms when timeout_ms <= 0.
+	cfgZero := Default()
+	cfgZero.Classifier.SystemOne.TimeoutMS = 0
+	if err := cfgZero.ValidateAndNormalize(); err != nil {
+		t.Fatalf("ValidateAndNormalize zero timeout failed: %v", err)
+	}
+	if cfgZero.Classifier.SystemOne.TimeoutMS != DefaultSystemOneTimeoutMS {
+		t.Fatalf("normalized system_one timeout_ms = %d, want %d", cfgZero.Classifier.SystemOne.TimeoutMS, DefaultSystemOneTimeoutMS)
+	}
 
 	wantTTLs := map[string]time.Duration{
 		"hard":     15 * time.Minute,

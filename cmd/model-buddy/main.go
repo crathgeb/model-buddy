@@ -740,6 +740,9 @@ func runSetupSystemOne(args []string, stdout, stderr io.Writer, deps cliDeps) in
 	if manifest.APIKeyEnv != "" {
 		cfg.Classifier.SystemOne.APIKeyEnv = manifest.APIKeyEnv
 	}
+	if !manifest.Hosted && cfg.Classifier.SystemOne.TimeoutMS <= 500 {
+		cfg.Classifier.SystemOne.TimeoutMS = config.DefaultSystemOneTimeoutMS
+	}
 	if err := config.Save(configPath, cfg); err != nil {
 		emitError(stdout, stderr, jsonOut, err)
 		return exitRuntime

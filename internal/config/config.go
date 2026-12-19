@@ -12,7 +12,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const CurrentSchemaVersion = 1
+const (
+	CurrentSchemaVersion      = 1
+	DefaultSystemOneTimeoutMS = 2500
+)
 
 var laneIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
@@ -131,7 +134,7 @@ func Default() *Config {
 				ActiveModel: "",
 				Endpoint:    "",
 				APIKeyEnv:   "TYPESAFE_API_KEY",
-				TimeoutMS:   500,
+				TimeoutMS:   DefaultSystemOneTimeoutMS,
 			},
 			LLM: LLMConfig{
 				Harness:   "antigravity",
@@ -252,7 +255,7 @@ func (c *Config) ValidateAndNormalize() error {
 	}
 
 	if c.Classifier.SystemOne.TimeoutMS <= 0 {
-		c.Classifier.SystemOne.TimeoutMS = 500
+		c.Classifier.SystemOne.TimeoutMS = DefaultSystemOneTimeoutMS
 	}
 	if c.Classifier.SystemOne.APIKeyEnv == "" {
 		c.Classifier.SystemOne.APIKeyEnv = "TYPESAFE_API_KEY"

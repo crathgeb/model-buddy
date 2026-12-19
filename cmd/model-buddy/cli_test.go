@@ -410,6 +410,13 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "custom-config.yaml")
 
+	// Seed a legacy config with timeout_ms: 500 to verify local model install bumps it to 2500.
+	legacyCfg := config.Default()
+	legacyCfg.Classifier.SystemOne.TimeoutMS = 500
+	if err := config.Save(cfgPath, legacyCfg); err != nil {
+		t.Fatalf("seed legacy config: %v", err)
+	}
+
 	var stdout, stderr bytes.Buffer
 
 	// 1. Usage text mentions setup system-one.
@@ -440,6 +447,32 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(deps.paths.SystemOneDir("laya-onnx"), "manifest.json")); err != nil {
 		t.Fatalf("expected manifest.json on disk: %v", err)
 	}
+	afterLocalCfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load config after laya-onnx install: %v", err)
+	}
+	if afterLocalCfg.Classifier.SystemOne.TimeoutMS != config.DefaultSystemOneTimeoutMS {
+		t.Fatalf("expected legacy timeout_ms 500 to be bumped to %d on local install, got %d", config.DefaultSystemOneTimeoutMS, afterLocalCfg.Classifier.SystemOne.TimeoutMS)
+	}
+
+	// Re-installing with a custom timeout > 500 must preserve it.
+	afterLocalCfg.Classifier.SystemOne.TimeoutMS = 4000
+	if err := config.Save(cfgPath, afterLocalCfg); err != nil {
+		t.Fatalf("save custom timeout config: %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"setup", "system-one", "laya-onnx", "--config", cfgPath, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("reinstall laya-onnx exit=%d stderr=%s", code, stderr.String())
+	}
+	preservedCfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load config after reinstall: %v", err)
+	}
+	if preservedCfg.Classifier.SystemOne.TimeoutMS != 4000 {
+		t.Fatalf("expected custom timeout_ms 4000 preserved, got %d", preservedCfg.Classifier.SystemOne.TimeoutMS)
+	}
 
 	// 2b. Simulate daemon stopped -> `setup system-one laya-onnx --start` restarts it cleanly.
 	healthy = false
@@ -450,7 +483,15 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 		t.Fatalf("setup system-one laya-onnx --start exit=%d healthy=%v out=%s stderr=%s", code, healthy, stdout.String(), stderr.String())
 	}
 
-	// 3. Configure hosted jev-api with --api-key-env and --endpoint.
+	// 3. Configure hosted jev-api with --api-key-env and --endpoint (does not bump legacy 500ms).
+	hostedSeedCfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load config before jev-api setup: %v", err)
+	}
+	hostedSeedCfg.Classifier.SystemOne.TimeoutMS = 500
+	if err := config.Save(cfgPath, hostedSeedCfg); err != nil {
+		t.Fatalf("save config before jev-api setup: %v", err)
+	}
 	stdout.Reset()
 	stderr.Reset()
 	code = runCLI([]string{
@@ -469,6 +510,9 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 	}
 	if loadedCfg.Classifier.SystemOne.ActiveModel != "jev-api" || loadedCfg.Classifier.SystemOne.APIKeyEnv != "MY_SYS_ONE_KEY" {
 		t.Fatalf("unexpected config after jev-api setup: %+v", loadedCfg.Classifier.SystemOne)
+	}
+	if loadedCfg.Classifier.SystemOne.TimeoutMS != 500 {
+		t.Fatalf("hosted jev-api install should not bump timeout_ms 500, got %d", loadedCfg.Classifier.SystemOne.TimeoutMS)
 	}
 
 	// 4. Remove jev-api clears active model in config.yaml and deletes files.

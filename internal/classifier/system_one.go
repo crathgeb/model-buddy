@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	defaultSystemOneTimeoutMS   = 500
+	DefaultSystemOneTimeoutMS   = 2500
 	maxSystemOneRespBytes       = 1 << 20 // 1 MiB
 	systemOneLaneInstructions   = "Select the routing lane that best matches the task."
 	systemOneLaneQuestionKey    = "lane"
@@ -116,7 +116,7 @@ func (s *SystemOneClassifier) httpClient() *http.Client {
 func (s *SystemOneClassifier) timeout() (time.Duration, int) {
 	ms := s.Config.TimeoutMS
 	if ms <= 0 {
-		ms = defaultSystemOneTimeoutMS
+		ms = DefaultSystemOneTimeoutMS
 	}
 	return time.Duration(ms) * time.Millisecond, ms
 }

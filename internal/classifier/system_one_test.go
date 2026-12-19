@@ -194,23 +194,34 @@ func TestSystemOneClassifierLegacyResponseFallback(t *testing.T) {
 	}
 }
 
+func TestSystemOneClassifierDefaultTimeout(t *testing.T) {
+	if DefaultSystemOneTimeoutMS != 2500 {
+		t.Fatalf("DefaultSystemOneTimeoutMS = %d, want 2500", DefaultSystemOneTimeoutMS)
+	}
+	cls := NewSystemOneClassifier(config.SystemOneConfig{TimeoutMS: 0}, store.Paths{})
+	d, ms := cls.timeout()
+	if ms != DefaultSystemOneTimeoutMS || d != 2500*time.Millisecond {
+		t.Fatalf("default timeout() = (%v, %d), want (2.5s, 2500)", d, ms)
+	}
+}
+
 func TestSystemOneClassifierTimeoutDegradation(t *testing.T) {
 	cfg := config.Default()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
-		case <-time.After(750 * time.Millisecond):
+		case <-time.After(400 * time.Millisecond):
 			_, _ = w.Write([]byte(`{"model":"kev","answers":{"lane":{"type":"choice","choice":"quick","confidence":0.9}}}`))
 		case <-r.Context().Done():
 		}
 	}))
 	defer srv.Close()
 
-	// Exercise default 500ms timeout (TimeoutMS: 0 -> defaults to 500ms).
+	// Use an explicit short timeout (80ms) to keep timeout-degradation testing fast.
 	cls := NewSystemOneClassifier(config.SystemOneConfig{
 		ActiveModel: sysone.ModelKev,
 		Endpoint:    srv.URL + "/v1/systemone",
-		TimeoutMS:   0,
+		TimeoutMS:   80,
 	}, store.Paths{})
 	cls.HTTPClient = srv.Client()
 
@@ -228,10 +239,10 @@ func TestSystemOneClassifierTimeoutDegradation(t *testing.T) {
 	if res.LaneID != "hard" {
 		t.Fatalf("fallback FastRules LaneID = %q, want hard", res.LaneID)
 	}
-	if !strings.Contains(strings.ToLower(res.FallbackReason), "timed out") {
-		t.Fatalf("expected timeout FallbackReason, got %q", res.FallbackReason)
+	if !strings.Contains(strings.ToLower(res.FallbackReason), "timed out") || !strings.Contains(res.FallbackReason, "80ms") {
+		t.Fatalf("expected 80ms timeout FallbackReason, got %q", res.FallbackReason)
 	}
-	if elapsed < 400*time.Millisecond || elapsed > 2*time.Second {
+	if elapsed < 50*time.Millisecond || elapsed > 1*time.Second {
 		t.Fatalf("unexpected timeout elapsed duration: %v", elapsed)
 	}
 }

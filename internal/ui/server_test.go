@@ -748,7 +748,12 @@ func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 		t.Fatalf("POST invalid api_key_env status = %d, want 400", badEnvRec.Code)
 	}
 
-	// 4. POST /api/system-one/laya-onnx/install (empty body allowed) installs, starts daemon, and atomically updates config.yaml.
+	// 4. POST /api/system-one/laya-onnx/install (empty body allowed) installs, starts daemon, bumps legacy timeout_ms <= 500 to 2500, and atomically updates config.yaml.
+	legacyCfg := config.Default()
+	legacyCfg.Classifier.SystemOne.TimeoutMS = 500
+	if err := config.Save(env.paths.ConfigFile(), legacyCfg); err != nil {
+		t.Fatalf("seed legacy config: %v", err)
+	}
 	instReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/laya-onnx/install", nil)
 	instReq.Header.Set("Origin", "http://127.0.0.1:4317")
 	instRec := httptest.NewRecorder()
@@ -778,6 +783,9 @@ func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 	}
 	if cfgOnDisk.Classifier.SystemOne.ActiveModel != sysone.ModelLayaONNX || cfgOnDisk.Classifier.SystemOne.Endpoint != "http://127.0.0.1:8786/v1/systemone" {
 		t.Fatalf("config.yaml not updated after laya-onnx install: %+v", cfgOnDisk.Classifier.SystemOne)
+	}
+	if cfgOnDisk.Classifier.SystemOne.TimeoutMS != config.DefaultSystemOneTimeoutMS {
+		t.Fatalf("expected legacy timeout_ms 500 to be bumped to %d on laya-onnx install, got %d", config.DefaultSystemOneTimeoutMS, cfgOnDisk.Classifier.SystemOne.TimeoutMS)
 	}
 
 	// 4b. Simulate stopped daemon -> GET /api/system-one reports healthy=false, POST /start restarts it.
@@ -822,7 +830,15 @@ func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 		t.Fatal("failed openjev install must not mark model installed")
 	}
 
-	// 5. POST /api/system-one/jev-api/install with custom api_key_env & endpoint.
+	// 5. POST /api/system-one/jev-api/install with custom api_key_env & endpoint (hosted model does not bump timeout_ms 500).
+	seedHostedCfg, err := config.Load(env.paths.ConfigFile())
+	if err != nil {
+		t.Fatalf("load config before jev-api install: %v", err)
+	}
+	seedHostedCfg.Classifier.SystemOne.TimeoutMS = 500
+	if err := config.Save(env.paths.ConfigFile(), seedHostedCfg); err != nil {
+		t.Fatalf("save config before jev-api install: %v", err)
+	}
 	t.Setenv("MY_TYPESAFE_TEST_KEY", "sk-test-token")
 	jevReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/jev-api/install", strings.NewReader(`{"api_key_env":"MY_TYPESAFE_TEST_KEY","endpoint":"https://api.typesafe.ai/v1/systemone"}`))
 	jevReq.Header.Set("Origin", "http://localhost:4317")
@@ -830,6 +846,13 @@ func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 	env.srv.Handler().ServeHTTP(jevRec, jevReq)
 	if jevRec.Code != http.StatusOK {
 		t.Fatalf("POST install jev-api status = %d, want 200: %s", jevRec.Code, jevRec.Body.String())
+	}
+	cfgAfterJev, err := config.Load(env.paths.ConfigFile())
+	if err != nil {
+		t.Fatalf("load config after jev-api install: %v", err)
+	}
+	if cfgAfterJev.Classifier.SystemOne.TimeoutMS != 500 {
+		t.Fatalf("hosted jev-api install should not bump timeout_ms 500, got %d", cfgAfterJev.Classifier.SystemOne.TimeoutMS)
 	}
 	var afterJev sysone.StatusSnapshot
 	if err := json.Unmarshal(jevRec.Body.Bytes(), &afterJev); err != nil {

@@ -774,6 +774,9 @@ func (s *Server) handleInstallSystemOne(w http.ResponseWriter, r *http.Request) 
 	if manifest.APIKeyEnv != "" {
 		cfg.Classifier.SystemOne.APIKeyEnv = manifest.APIKeyEnv
 	}
+	if !manifest.Hosted && cfg.Classifier.SystemOne.TimeoutMS <= 500 {
+		cfg.Classifier.SystemOne.TimeoutMS = config.DefaultSystemOneTimeoutMS
+	}
 	saveErr := config.Save(s.configPath, cfg)
 	sysOneCfg := cfg.Classifier.SystemOne
 	s.mu.Unlock()
