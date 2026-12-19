@@ -271,6 +271,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	httpSrv := &http.Server{
 		Handler:           s.handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		// WriteTimeout is intentionally omitted (0) so long-running System One
+		// installs (downloading ~1.7 GB ONNX weights) are never cut off mid-request.
 	}
 
 	errCh := make(chan error, 1)
@@ -318,6 +320,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("POST /api/simulate", s.handleSimulate)
 	mux.HandleFunc("GET /api/system-one", s.handleGetSystemOne)
 	mux.HandleFunc("POST /api/system-one/{id}/install", s.handleInstallSystemOne)
+	mux.HandleFunc("POST /api/system-one/{id}/start", s.handleStartSystemOne)
 	mux.HandleFunc("DELETE /api/system-one/{id}", s.handleDeleteSystemOne)
 
 	return s.originGuard(mux)
@@ -711,6 +714,10 @@ type installSystemOneRequest struct {
 	Endpoint  string `json:"endpoint,omitempty"`
 }
 
+type startSystemOneRequest struct {
+	Activate bool `json:"activate,omitempty"`
+}
+
 func (s *Server) handleGetSystemOne(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	cfg, err := config.Load(s.configPath)
@@ -736,16 +743,22 @@ func (s *Server) handleInstallSystemOne(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	manifest, err := s.sysOne.Install(r.Context(), modelID, sysone.InstallOptions{
+	installCtx, cancel := context.WithTimeout(r.Context(), sysone.DefaultInstallTimeout)
+	defer cancel()
+
+	manifest, err := s.sysOne.Install(installCtx, modelID, sysone.InstallOptions{
 		APIKeyEnv: req.APIKeyEnv,
 		Endpoint:  req.Endpoint,
 	})
 	if err != nil {
-		if errors.Is(err, sysone.ErrUnknownModel) {
+		switch {
+		case errors.Is(err, sysone.ErrUnknownModel):
 			writeJSONError(w, http.StatusNotFound, err.Error())
-			return
+		case errors.Is(err, sysone.ErrInvalidInput):
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+		default:
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
 		}
-		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -768,6 +781,62 @@ func (s *Server) handleInstallSystemOne(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, http.StatusInternalServerError, saveErr.Error())
 		return
 	}
+
+	status := s.sysOne.Status(r.Context(), sysOneCfg)
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleStartSystemOne(w http.ResponseWriter, r *http.Request) {
+	modelID := strings.TrimSpace(r.PathValue("id"))
+	if _, ok := sysone.CatalogByID(modelID); !ok {
+		writeJSONError(w, http.StatusNotFound, fmt.Sprintf("unknown system-one model %q", modelID))
+		return
+	}
+
+	var req startSystemOneRequest
+	if err := decodeOptionalJSONBody(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	manifest, err := s.sysOne.LoadManifest(modelID)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("system-one model %q is not installed", modelID))
+		return
+	}
+
+	startCtx, cancel := context.WithTimeout(r.Context(), sysone.DefaultInstallTimeout)
+	defer cancel()
+
+	// For hosted models (jev-api), allow activating even if API key env is not yet exported.
+	if !manifest.Hosted {
+		if err := s.sysOne.EnsureStarted(startCtx, modelID); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+
+	s.mu.Lock()
+	cfg, loadErr := config.Load(s.configPath)
+	if loadErr != nil {
+		s.mu.Unlock()
+		writeJSONError(w, http.StatusInternalServerError, loadErr.Error())
+		return
+	}
+	if req.Activate {
+		cfg.Classifier.SystemOne.ActiveModel = manifest.ID
+		cfg.Classifier.SystemOne.Endpoint = manifest.Endpoint
+		if manifest.APIKeyEnv != "" {
+			cfg.Classifier.SystemOne.APIKeyEnv = manifest.APIKeyEnv
+		}
+		if saveErr := config.Save(s.configPath, cfg); saveErr != nil {
+			s.mu.Unlock()
+			writeJSONError(w, http.StatusInternalServerError, saveErr.Error())
+			return
+		}
+	}
+	sysOneCfg := cfg.Classifier.SystemOne
+	s.mu.Unlock()
 
 	status := s.sysOne.Status(r.Context(), sysOneCfg)
 	writeJSON(w, http.StatusOK, status)

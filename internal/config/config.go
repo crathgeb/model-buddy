@@ -130,7 +130,7 @@ func Default() *Config {
 			SystemOne: SystemOneConfig{
 				ActiveModel: "",
 				Endpoint:    "",
-				APIKeyEnv:   "OPENROUTER_API_KEY",
+				APIKeyEnv:   "TYPESAFE_API_KEY",
 				TimeoutMS:   500,
 			},
 			LLM: LLMConfig{
@@ -255,7 +255,7 @@ func (c *Config) ValidateAndNormalize() error {
 		c.Classifier.SystemOne.TimeoutMS = 500
 	}
 	if c.Classifier.SystemOne.APIKeyEnv == "" {
-		c.Classifier.SystemOne.APIKeyEnv = "OPENROUTER_API_KEY"
+		c.Classifier.SystemOne.APIKeyEnv = "TYPESAFE_API_KEY"
 	}
 	if c.Classifier.LLM.TimeoutMS <= 0 {
 		c.Classifier.LLM.TimeoutMS = 4000

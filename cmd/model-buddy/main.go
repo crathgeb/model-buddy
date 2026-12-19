@@ -29,9 +29,10 @@ const (
 )
 
 type cliDeps struct {
-	paths          store.Paths
+	paths           store.Paths
 	registryFactory func(paths store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry
-	now            func() time.Time
+	sysOneFactory   func(paths store.Paths) *sysone.Manager
+	now             func() time.Time
 }
 
 func defaultDeps() cliDeps {
@@ -39,6 +40,9 @@ func defaultDeps() cliDeps {
 		paths: store.DefaultPaths(),
 		registryFactory: func(paths store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry {
 			return harness.RegistryForConfig(paths, inflight, cfg)
+		},
+		sysOneFactory: func(paths store.Paths) *sysone.Manager {
+			return sysone.NewManager(paths)
 		},
 		now: time.Now,
 	}
@@ -618,12 +622,14 @@ func runSetupSystemOne(args []string, stdout, stderr io.Writer, deps cliDeps) in
 
 	var (
 		removeFlag bool
+		startFlag  bool
 		apiKeyEnv  string
 		endpoint   string
 		configPath string
 		jsonOut    bool
 	)
 	fs.BoolVar(&removeFlag, "remove", false, "remove installed System One model files")
+	fs.BoolVar(&startFlag, "start", false, "start an installed stopped System One daemon")
 	fs.StringVar(&apiKeyEnv, "api-key-env", "", "environment variable name for API key (hosted jev-api)")
 	fs.StringVar(&endpoint, "endpoint", "", "override System One /v1/systemone endpoint URL")
 	fs.StringVar(&configPath, "config", "", "path to config.yaml")
@@ -635,7 +641,7 @@ func runSetupSystemOne(args []string, stdout, stderr io.Writer, deps cliDeps) in
 
 	positional := fs.Args()
 	if len(positional) != 1 || strings.TrimSpace(positional[0]) == "" {
-		emitError(stdout, stderr, jsonOut, errors.New("usage: model-buddy setup system-one <id> [--remove] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>] [--json]"))
+		emitError(stdout, stderr, jsonOut, errors.New("usage: model-buddy setup system-one <id> [--remove | --start] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>] [--json]"))
 		return exitUsage
 	}
 	modelID := strings.TrimSpace(positional[0])
@@ -649,9 +655,37 @@ func runSetupSystemOne(args []string, stdout, stderr io.Writer, deps cliDeps) in
 		return exitUsage
 	}
 
-	mgr := sysone.NewManager(deps.paths)
+	var mgr *sysone.Manager
+	if deps.sysOneFactory != nil {
+		mgr = deps.sysOneFactory(deps.paths)
+	} else {
+		mgr = sysone.NewManager(deps.paths)
+	}
 	mgr.Now = deps.now
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), sysone.DefaultInstallTimeout)
+	defer cancel()
+
+	if startFlag {
+		if err := mgr.EnsureStarted(ctx, modelID); err != nil {
+			emitError(stdout, stderr, jsonOut, err)
+			if errors.Is(err, sysone.ErrUnknownModel) || errors.Is(err, sysone.ErrNotInstalled) {
+				return exitUsage
+			}
+			return exitRuntime
+		}
+		status := mgr.Status(ctx, cfg.Classifier.SystemOne)
+		if jsonOut {
+			_ = writeJSON(stdout, map[string]any{
+				"action":      "started",
+				"model":       modelID,
+				"config_path": configPath,
+				"status":      status,
+			})
+		} else {
+			fmt.Fprintf(stdout, "Started System One model %q\n", modelID)
+		}
+		return exitOK
+	}
 
 	if removeFlag {
 		wasInstalled, err := mgr.Remove(modelID)

@@ -17,7 +17,7 @@ import (
 	"github.com/crathgeb/model-buddy/internal/sysone"
 )
 
-func TestSystemOneClassifierHTTPHappyPathAndBearerAuth(t *testing.T) {
+func TestSystemOneClassifierCanonicalWireProtocolAndBearerAuth(t *testing.T) {
 	cfg := config.Default()
 
 	var gotAuth string
@@ -39,25 +39,36 @@ func TestSystemOneClassifierHTTPHappyPathAndBearerAuth(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"selected":"hard","confidence":0.94,"matched_tags":["race condition","architecture"]}`))
+		_, _ = w.Write([]byte(`{
+			"model": "jev-latest",
+			"answers": {
+				"lane": {
+					"type": "choice",
+					"choice": "hard",
+					"probabilities": {"hard": 0.94, "everyday": 0.05, "quick": 0.01},
+					"confidence": 0.94,
+					"answer_confidence": 0.94
+				}
+			}
+		}`))
 	}))
 	defer srv.Close()
 
 	cls := NewSystemOneClassifier(config.SystemOneConfig{
 		ActiveModel: sysone.ModelJevAPI,
 		Endpoint:    srv.URL + "/v1/systemone",
-		APIKeyEnv:   "OPENROUTER_API_KEY",
+		APIKeyEnv:   "TYPESAFE_API_KEY",
 		TimeoutMS:   500,
 	}, store.Paths{})
 	cls.HTTPClient = srv.Client()
 	cls.Getenv = func(k string) string {
-		if k == "OPENROUTER_API_KEY" {
+		if k == "TYPESAFE_API_KEY" {
 			return "sk-secret-123"
 		}
 		return ""
 	}
 
-	prompt := "Untangle subtle OAuth token refresh concurrency bug"
+	prompt := "Untangle subtle OAuth race condition and concurrency bug"
 	res, err := cls.Classify(context.Background(), ClassifyRequest{Prompt: prompt}, cfg.Lanes, cfg.DefaultLane)
 	if err != nil {
 		t.Fatalf("Classify: %v", err)
@@ -77,14 +88,109 @@ func TestSystemOneClassifierHTTPHappyPathAndBearerAuth(t *testing.T) {
 	if !strings.HasPrefix(gotContentType, "application/json") {
 		t.Fatalf("Content-Type = %q, want application/json", gotContentType)
 	}
-	if gotReq.Input != prompt {
-		t.Fatalf("gotReq.Input = %q, want %q", gotReq.Input, prompt)
+
+	// Verify canonical TypeSafe /v1/systemone request shape.
+	if gotReq.State != prompt {
+		t.Fatalf("gotReq.State = %q, want %q", gotReq.State, prompt)
 	}
-	if len(gotReq.Options) != len(cfg.Lanes) {
-		t.Fatalf("len(gotReq.Options) = %d, want %d", len(gotReq.Options), len(cfg.Lanes))
+	if gotReq.Model != "jev-latest" {
+		t.Fatalf("gotReq.Model = %q, want jev-latest", gotReq.Model)
 	}
-	if gotReq.Options[0].ID != "hard" || gotReq.Options[0].Label != "Hard / Deep Work" || len(gotReq.Options[0].Tags) == 0 {
-		t.Fatalf("unexpected first option: %+v", gotReq.Options[0])
+	laneQ, ok := gotReq.Questions["lane"]
+	if !ok {
+		t.Fatalf("expected questions.lane in request, got %+v", gotReq.Questions)
+	}
+	if laneQ.Type != "choice" {
+		t.Fatalf("questions.lane.type = %q, want choice", laneQ.Type)
+	}
+	if laneQ.Instructions != systemOneLaneInstructions {
+		t.Fatalf("questions.lane.instructions = %q, want %q", laneQ.Instructions, systemOneLaneInstructions)
+	}
+	if len(laneQ.Criteria) != len(cfg.Lanes) {
+		t.Fatalf("len(criteria) = %d, want %d", len(laneQ.Criteria), len(cfg.Lanes))
+	}
+	if !strings.HasPrefix(laneQ.Criteria["hard"], "Hard / Deep Work: ") || !strings.Contains(laneQ.Criteria["hard"], "race condition") {
+		t.Fatalf("unexpected criteria[hard]: %q", laneQ.Criteria["hard"])
+	}
+
+	// matched_tags was absent in TypeSafe response -> auto-populated from FastRules on selected lane ("hard").
+	if len(res.MatchedTags) < 2 {
+		t.Fatalf("expected FastRules-populated matched_tags for selected lane, got %v", res.MatchedTags)
+	}
+	joined := strings.Join(res.MatchedTags, ",")
+	if !strings.Contains(joined, "race condition") || !strings.Contains(joined, "concurrency") {
+		t.Fatalf("expected matched_tags to contain race condition & concurrency, got %v", res.MatchedTags)
+	}
+}
+
+func TestSystemOneClassifierPopulatesMatchedTagsWithoutChangingSelectedLane(t *testing.T) {
+	cfg := config.Default()
+
+	// Prompt has "typo" (quick lane tag), but System One deliberately chooses "hard".
+	// Matched tags must only inspect the selected lane ("hard"), without changing the lane to "quick".
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"model": "laya-onnx",
+			"answers": {
+				"lane": {
+					"type": "choice",
+					"choice": "hard",
+					"answer_confidence": 0.89
+				}
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	cls := NewSystemOneClassifier(config.SystemOneConfig{
+		ActiveModel: sysone.ModelLayaONNX,
+		Endpoint:    srv.URL + "/v1/systemone",
+		TimeoutMS:   500,
+	}, store.Paths{})
+	cls.HTTPClient = srv.Client()
+
+	res, err := cls.Classify(context.Background(), ClassifyRequest{
+		Prompt: "Fix typo in readme docs",
+	}, cfg.Lanes, cfg.DefaultLane)
+	if err != nil {
+		t.Fatalf("Classify: %v", err)
+	}
+	if res.ClassifierUsed != "system_one" || res.LaneID != "hard" {
+		t.Fatalf("expected system_one to keep lane=hard, got %+v", res)
+	}
+	if len(res.MatchedTags) != 0 {
+		t.Fatalf("expected empty matched_tags for hard lane on typo prompt, got %v", res.MatchedTags)
+	}
+}
+
+func TestSystemOneClassifierLegacyResponseFallback(t *testing.T) {
+	cfg := config.Default()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"selected":"everyday","confidence":0.91,"matched_tags":["Refactor","Unit Test"]}`))
+	}))
+	defer srv.Close()
+
+	cls := NewSystemOneClassifier(config.SystemOneConfig{
+		ActiveModel: sysone.ModelKev,
+		Endpoint:    srv.URL + "/v1/systemone",
+		TimeoutMS:   500,
+	}, store.Paths{})
+	cls.HTTPClient = srv.Client()
+
+	res, err := cls.Classify(context.Background(), ClassifyRequest{
+		Prompt: "Clean up billing handler",
+	}, cfg.Lanes, cfg.DefaultLane)
+	if err != nil {
+		t.Fatalf("Classify: %v", err)
+	}
+	if res.ClassifierUsed != "system_one" || res.LaneID != "everyday" {
+		t.Fatalf("unexpected legacy result: %+v", res)
+	}
+	if len(res.MatchedTags) != 2 || res.MatchedTags[0] != "refactor" || res.MatchedTags[1] != "unit test" {
+		t.Fatalf("unexpected legacy matched_tags: %v", res.MatchedTags)
 	}
 }
 
@@ -94,7 +200,7 @@ func TestSystemOneClassifierTimeoutDegradation(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-time.After(750 * time.Millisecond):
-			_, _ = w.Write([]byte(`{"selected":"quick","confidence":0.9,"matched_tags":[]}`))
+			_, _ = w.Write([]byte(`{"model":"kev","answers":{"lane":{"type":"choice","choice":"quick","confidence":0.9}}}`))
 		case <-r.Context().Done():
 		}
 	}))
@@ -152,9 +258,21 @@ func TestSystemOneClassifierHTTP500AndInvalidResponsesDegrade(t *testing.T) {
 			wantSubstr: "malformed JSON",
 		},
 		{
-			name:       "unknown_lane_id",
+			name:       "unknown_canonical_lane_id",
+			statusCode: http.StatusOK,
+			body:       `{"model":"openjev","answers":{"lane":{"type":"choice","choice":"nonexistent-lane","confidence":0.88}}}`,
+			wantSubstr: "unknown lane",
+		},
+		{
+			name:       "unknown_legacy_lane_id",
 			statusCode: http.StatusOK,
 			body:       `{"selected":"nonexistent-lane","confidence":0.88,"matched_tags":["debug"]}`,
+			wantSubstr: "unknown lane",
+		},
+		{
+			name:       "empty_answers",
+			statusCode: http.StatusOK,
+			body:       `{"model":"openjev","answers":{}}`,
 			wantSubstr: "unknown lane",
 		},
 	}
@@ -248,16 +366,15 @@ func TestSystemOneClassifierLocalLayaONNXRunner(t *testing.T) {
 		t.Fatalf("unexpected missing runner degradation result: %+v", res)
 	}
 
-	// 2. Installed executable runner under ~/.local/state/model-buddy/system-one/laya-onnx/laya-onnx -> happy path!
+	// 2. Installed executable runner receiving canonical TypeSafe JSON on stdin -> happy path.
 	runnerDir := paths.SystemOneDir(sysone.ModelLayaONNX)
 	if err := os.MkdirAll(runnerDir, store.DirPerm); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
+	stdinCapture := filepath.Join(base, "stdin.json")
 	runnerPath := filepath.Join(runnerDir, "laya-onnx")
-	script := `#!/bin/sh
-cat > /dev/null
-printf '{"selected":"hard","confidence":0.97,"matched_tags":["distributed","concurrency"]}\n'
-`
+	script := "#!/bin/sh\ncat > " + stdinCapture + "\n" +
+		`printf '{"model":"laya-onnx","answers":{"lane":{"type":"choice","choice":"hard","confidence":0.97}}}\n'` + "\n"
 	if err := os.WriteFile(runnerPath, []byte(script), 0755); err != nil {
 		t.Fatalf("WriteFile runner: %v", err)
 	}
@@ -268,7 +385,7 @@ printf '{"selected":"hard","confidence":0.97,"matched_tags":["distributed","conc
 		TimeoutMS:   1000,
 	}, paths)
 	res, err = clsLocal.Classify(context.Background(), ClassifyRequest{
-		Prompt: "Completely ambiguous prompt without explicit keywords",
+		Prompt: "Investigate distributed concurrency bottleneck",
 	}, cfg.Lanes, cfg.DefaultLane)
 	if err != nil {
 		t.Fatalf("local runner Classify: %v", err)
@@ -276,7 +393,20 @@ printf '{"selected":"hard","confidence":0.97,"matched_tags":["distributed","conc
 	if res.ClassifierUsed != "system_one" || res.LaneID != "hard" || res.FallbackReason != "" {
 		t.Fatalf("unexpected local runner result: %+v", res)
 	}
-	if len(res.MatchedTags) != 2 || res.MatchedTags[0] != "distributed" {
-		t.Fatalf("unexpected matched_tags: %v", res.MatchedTags)
+	if len(res.MatchedTags) != 2 {
+		t.Fatalf("expected FastRules matched_tags [concurrency, distributed], got %v", res.MatchedTags)
+	}
+
+	// Verify canonical request was piped to stdin.
+	rawIn, err := os.ReadFile(stdinCapture)
+	if err != nil {
+		t.Fatalf("read captured stdin: %v", err)
+	}
+	var piped systemOneRequest
+	if err := json.Unmarshal(rawIn, &piped); err != nil {
+		t.Fatalf("unmarshal piped request: %v", err)
+	}
+	if piped.Model != "laya-onnx" || piped.Questions["lane"].Type != "choice" {
+		t.Fatalf("unexpected piped canonical request: %+v", piped)
 	}
 }

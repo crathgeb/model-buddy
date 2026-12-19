@@ -21,47 +21,48 @@
     terminal: `<svg width="13" height="13" ${SVG_ATTR}><path d="M3 5l3.5 3L3 11"/><path d="M8.5 11H13"/></svg>`
   };
 
-  // System One catalog (ready for M3 /api/system-one runtime install wiring)
+  // System One catalog fallback metadata (live status fetched from /api/system-one)
   const SYSTEM_ONE_MODELS = [
     {
       id: 'laya-onnx',
       name: 'Laya (ONNX)',
       badge: 'Recommended',
       badgeCls: 'ok',
-      runtime: 'receptron/laya-onnx · Local ONNX (no Python)',
-      size: '~180 MB',
+      runtime: 'receptron/laya-onnx · Local ONNX (Node, no Python)',
+      size: '~1.7 GB',
       latency: '~60ms · $0',
-      endpoint: 'local://laya-onnx'
+      endpoint: 'http://127.0.0.1:8786/v1/systemone'
     },
     {
       id: 'kev',
       name: 'Kev (Qwen3.5 System One)',
       badge: 'High accuracy',
       badgeCls: 'agy',
-      runtime: 'jaredpalmer/kev · Local /v1/systemone server',
-      size: '~450 MB',
+      runtime: 'jaredpalmer/kev · Local Qwen3.5 (uv)',
+      size: '~1.6 GB',
       latency: '~90ms · $0',
-      endpoint: 'http://localhost:8787/v1/systemone'
+      endpoint: 'http://127.0.0.1:8009/v1/systemone'
     },
     {
       id: 'openjev',
       name: 'OpenJev',
       badge: 'Open weights',
       badgeCls: 'muted',
-      runtime: 'ejhshen/OpenJev · Cross-encoder decision weights',
-      size: '~600 MB',
+      runtime: 'ejhshen/OpenJev · CUDA Python (Qwen3.5-4B)',
+      size: '~8 GB',
       latency: '~110ms · $0',
-      endpoint: 'http://localhost:8788/v1/systemone'
+      endpoint: 'http://127.0.0.1:8788/v1/systemone'
     },
     {
       id: 'jev-api',
-      name: 'Hosted Jev API (TypeSafe AI / OpenRouter)',
+      name: 'Hosted Jev API (TypeSafe AI)',
       badge: 'No download',
       badgeCls: 'pool3',
-      runtime: 'Cloud API · typesafe/jev-latest',
+      runtime: 'TypeSafe AI · Hosted /v1/systemone API',
       size: '0 MB',
       latency: '~150ms · API $',
-      endpoint: 'https://openrouter.ai/api/v1/systemone'
+      endpoint: 'https://api.typesafe.ai/v1/systemone',
+      api_key_env: 'TYPESAFE_API_KEY'
     }
   ];
 
@@ -103,7 +104,7 @@
     refreshingHarnesses: new Set(),
     setupBusyHarnesses: new Set(),
     systemOne: { active: '', models: [] },
-    sysOneBusy: new Set(),
+    sysOneBusy: new Map(),
     quotaPools: [],
     inflightCount: 0,
     sim: {
@@ -191,7 +192,7 @@
     t.innerHTML = `${iconSpan}<span>${escHtml(msg)}</span>`;
     t.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), isError ? 3600 : 2400);
+    toastTimer = setTimeout(() => t.classList.remove('show'), isError ? 6000 : 2400);
   }
 
   function getHarnessById(id) {
@@ -652,7 +653,7 @@
         ...prev,
         active_model: data.active || '',
         endpoint: activeObj && activeObj.endpoint ? activeObj.endpoint : (data.active ? (prev.endpoint || '') : ''),
-        api_key_env: activeObj && activeObj.api_key_env ? activeObj.api_key_env : (prev.api_key_env || 'OPENROUTER_API_KEY')
+        api_key_env: activeObj && activeObj.api_key_env ? activeObj.api_key_env : (prev.api_key_env || 'TYPESAFE_API_KEY')
       };
     }
   }
@@ -667,7 +668,7 @@
 
   async function installSystemOneModel(id, opts) {
     if (state.sysOneBusy.has(id)) return;
-    state.sysOneBusy.add(id);
+    state.sysOneBusy.set(id, id === 'jev-api' ? 'configuring' : 'installing');
     renderDecisionPage();
     try {
       const payload = opts || {};
@@ -678,7 +679,13 @@
       });
       applySystemOneStatus(data);
       const modelObj = (data.models || []).find(m => m.id === id);
-      showToast(`${modelObj ? modelObj.name : id} installed and active`);
+      const label = modelObj ? modelObj.name : id;
+      if (id === 'jev-api' && modelObj && !modelObj.healthy) {
+        const keyEnv = modelObj.api_key_env || 'TYPESAFE_API_KEY';
+        showToast(`${label} configured (export ${keyEnv} to enable)`);
+      } else {
+        showToast(`${label} installed and running`);
+      }
       renderDecisionPage();
       scheduleSimulate(true);
     } catch (err) {
@@ -689,9 +696,33 @@
     }
   }
 
+  async function startSystemOneModel(id, activate) {
+    if (state.sysOneBusy.has(id)) return;
+    state.sysOneBusy.set(id, 'starting');
+    renderDecisionPage();
+    try {
+      const data = await apiFetch(`/api/system-one/${encodeURIComponent(id)}/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activate: Boolean(activate) })
+      });
+      applySystemOneStatus(data);
+      const modelObj = (data.models || []).find(m => m.id === id);
+      const label = modelObj ? modelObj.name : id;
+      showToast(activate ? `${label} is now active` : `${label} started`);
+      renderDecisionPage();
+      scheduleSimulate(true);
+    } catch (err) {
+      showToast(`System One start failed: ${err.message}`, true);
+    } finally {
+      state.sysOneBusy.delete(id);
+      renderDecisionPage();
+    }
+  }
+
   async function removeSystemOneModel(id) {
     if (state.sysOneBusy.has(id)) return;
-    state.sysOneBusy.add(id);
+    state.sysOneBusy.set(id, 'removing');
     renderDecisionPage();
     try {
       const data = await apiFetch(`/api/system-one/${encodeURIComponent(id)}`, {
@@ -1415,7 +1446,7 @@
     };
 
     // System One model list wired to /api/system-one endpoints
-    const sysOneCfg = state.config.classifier.system_one || { active_model: '', endpoint: '', api_key_env: 'OPENROUTER_API_KEY' };
+    const sysOneCfg = state.config.classifier.system_one || { active_model: '', endpoint: '', api_key_env: 'TYPESAFE_API_KEY' };
     const models = (state.systemOne && Array.isArray(state.systemOne.models) && state.systemOne.models.length > 0)
       ? state.systemOne.models
       : SYSTEM_ONE_MODELS.map(m => ({
@@ -1428,8 +1459,18 @@
     const pill = document.getElementById('sysOneStatusPill');
     if (activeId) {
       const activeObj = models.find(m => m.id === activeId);
-      pill.className = 'pill ok';
-      pill.textContent = `Active: ${activeObj ? activeObj.name : activeId}`;
+      const activeName = activeObj ? activeObj.name : activeId;
+      if (activeObj && activeObj.installed && activeObj.healthy) {
+        pill.className = 'pill ok';
+        pill.textContent = `Active: ${activeName} · Running`;
+      } else if (activeObj && activeObj.installed) {
+        pill.className = 'pill warn';
+        const stateLabel = activeObj.id === 'jev-api' ? 'Needs API Key' : 'Stopped';
+        pill.textContent = `Active: ${activeName} · ${stateLabel}`;
+      } else {
+        pill.className = 'pill warn';
+        pill.textContent = `Configured: ${activeName} · Not installed`;
+      }
     } else {
       pill.className = 'pill warn';
       pill.textContent = 'None installed — choose one below';
@@ -1437,45 +1478,60 @@
 
     const installList = document.getElementById('sysOneInstallList');
     installList.innerHTML = models.map(m => {
-      const isBusy = state.sysOneBusy.has(m.id);
+      const busyAction = state.sysOneBusy.get(m.id) || '';
+      const isBusy = busyAction !== '';
       const installed = Boolean(m.installed);
       const isActive = Boolean(m.active) || (activeId !== '' && activeId === m.id);
       const healthy = Boolean(m.healthy);
+      const isHosted = m.id === 'jev-api';
       const badgeCls = m.badgeCls || sysOneBadgeClass(m.id);
 
       let healthPillHtml = '';
       if (installed) {
         if (healthy) {
-          healthPillHtml = `<span class="pill ok mono">Healthy</span>`;
+          const okLabel = isHosted ? 'Healthy' : 'Running';
+          healthPillHtml = `<span class="pill ok mono">${escHtml(okLabel)}</span>`;
         } else {
-          const reasonLabel = m.id === 'jev-api' ? 'API key unset' : 'Offline';
-          healthPillHtml = `<span class="pill warn mono">${escHtml(reasonLabel)}</span>`;
+          const warnLabel = isHosted ? 'Needs API Key' : 'Installed · Stopped';
+          healthPillHtml = `<span class="pill warn mono">${escHtml(warnLabel)}</span>`;
         }
       }
 
       let actionHtml = '';
       if (isBusy) {
-        actionHtml = `<button type="button" class="btn-accent-outline" disabled>Working...</button>`;
+        const busyLabels = {
+          installing: 'Installing & downloading...',
+          configuring: 'Configuring...',
+          starting: 'Starting...',
+          removing: 'Removing...'
+        };
+        const busyText = busyLabels[busyAction] || 'Working...';
+        actionHtml = `<button type="button" class="btn-accent-outline" disabled>${escHtml(busyText)}</button>`;
       } else if (isActive && installed) {
+        const startBtn = (!healthy && !isHosted)
+          ? `<button type="button" class="btn-accent-outline" data-sys-start="${escHtml(m.id)}">Start</button>`
+          : '';
         actionHtml = `
           <div class="sysone-actions">
-            <span class="pill ok">Active</span>
+            ${startBtn}
+            <span class="pill ${healthy ? 'ok' : 'warn'}">Active</span>
             <button type="button" class="btn-secondary" data-sys-remove="${escHtml(m.id)}">Remove</button>
           </div>
         `;
       } else if (installed) {
+        const useLabel = (!healthy && !isHosted) ? 'Start & Use' : 'Use This';
         actionHtml = `
           <div class="sysone-actions">
-            <button type="button" class="btn-accent-outline" data-sys-use="${escHtml(m.id)}">Use This</button>
+            <button type="button" class="btn-accent-outline" data-sys-use="${escHtml(m.id)}">${escHtml(useLabel)}</button>
             <button type="button" class="btn-secondary" data-sys-remove="${escHtml(m.id)}">Remove</button>
           </div>
         `;
       } else {
-        const btnLabel = m.id === 'jev-api' ? 'Configure API' : 'Install';
+        const btnLabel = isHosted ? 'Configure API' : 'Install';
         actionHtml = `<button type="button" class="btn-accent-outline" data-sys-install="${escHtml(m.id)}">${btnLabel}</button>`;
       }
 
-      const extraMeta = (m.id === 'jev-api' && m.api_key_env)
+      const extraMeta = (isHosted && m.api_key_env)
         ? ` · Key env: <strong class="mono">${escHtml(m.api_key_env)}</strong>`
         : '';
 
@@ -1500,20 +1556,21 @@
         const id = btn.dataset.sysInstall;
         const opts = {};
         if (id === 'jev-api') {
-          opts.api_key_env = (state.config.classifier.system_one && state.config.classifier.system_one.api_key_env) || 'OPENROUTER_API_KEY';
+          opts.api_key_env = (state.config.classifier.system_one && state.config.classifier.system_one.api_key_env) || 'TYPESAFE_API_KEY';
         }
         installSystemOneModel(id, opts);
       };
     });
 
+    installList.querySelectorAll('[data-sys-start]').forEach(btn => {
+      btn.onclick = () => {
+        startSystemOneModel(btn.dataset.sysStart, false);
+      };
+    });
+
     installList.querySelectorAll('[data-sys-use]').forEach(btn => {
       btn.onclick = () => {
-        const id = btn.dataset.sysUse;
-        const opts = {};
-        if (id === 'jev-api') {
-          opts.api_key_env = (state.config.classifier.system_one && state.config.classifier.system_one.api_key_env) || 'OPENROUTER_API_KEY';
-        }
-        installSystemOneModel(id, opts);
+        startSystemOneModel(btn.dataset.sysUse, true);
       };
     });
 

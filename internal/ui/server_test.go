@@ -57,6 +57,8 @@ const testAgyUsageJSON = `{
 type testEnv struct {
 	srv                *Server
 	paths              store.Paths
+	sysOne             *sysone.Manager
+	sysOneHealthy      map[string]bool
 	claudeSettingsPath string
 	now                time.Time
 	discoverCalls      atomic.Int32
@@ -71,9 +73,43 @@ func newTestEnv(t *testing.T) *testEnv {
 			ConfigDir: filepath.Join(base, "cfg"),
 			StateDir:  filepath.Join(base, "state"),
 		},
+		sysOneHealthy:      map[string]bool{},
 		claudeSettingsPath: filepath.Join(base, "claude-settings.json"),
 		now:                time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC),
 	}
+
+	sysOneMgr := sysone.NewManager(env.paths)
+	sysOneMgr.Now = func() time.Time { return env.now }
+	sysOneMgr.GOOS = "darwin"
+	sysOneMgr.HealthTimeout = 100 * time.Millisecond
+	sysOneMgr.InstallHealthTimeout = 1 * time.Second
+	sysOneMgr.HealthPollInterval = 10 * time.Millisecond
+	sysOneMgr.LookPath = func(file string) (string, error) {
+		return "/usr/bin/" + file, nil
+	}
+	sysOneMgr.ExecCmd = func(_ context.Context, _ string, _ []string, _ string, _ ...string) ([]byte, error) {
+		return []byte("ok"), nil
+	}
+	sysOneMgr.StartDaemon = func(dir, scriptPath, logPath string, envVars []string) (sysone.DaemonHandle, error) {
+		modelID := filepath.Base(dir)
+		env.sysOneHealthy[modelID] = true
+		return sysone.DaemonHandle{PID: 99111}, nil
+	}
+	sysOneMgr.ProcessAlive = func(int) bool { return true }
+	sysOneMgr.StopProcess = func(int) error { return nil }
+	sysOneMgr.ProbeEndpoint = func(_ context.Context, endpoint string) bool {
+		if strings.Contains(endpoint, ":8786") {
+			return env.sysOneHealthy[sysone.ModelLayaONNX]
+		}
+		if strings.Contains(endpoint, ":8009") {
+			return env.sysOneHealthy[sysone.ModelKev]
+		}
+		if strings.Contains(endpoint, ":8788") {
+			return env.sysOneHealthy[sysone.ModelOpenJev]
+		}
+		return true
+	}
+	env.sysOne = sysOneMgr
 
 	regFactory := func(p store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry {
 		cc := harness.NewClaudeCodeAdapter(p, inflight)
@@ -105,6 +141,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		ConfigPath:      env.paths.ConfigFile(),
 		Paths:           env.paths,
 		RegistryFactory: regFactory,
+		SysOne:          sysOneMgr,
 		Now:             func() time.Time { return env.now },
 	})
 	if err != nil {
@@ -606,6 +643,7 @@ func TestOriginCSRFGuard(t *testing.T) {
 		{http.MethodPost, "/api/harnesses/claude-code/setup", ``},
 		{http.MethodDelete, "/api/harnesses/claude-code/setup", ``},
 		{http.MethodPost, "/api/system-one/laya-onnx/install", `{}`},
+		{http.MethodPost, "/api/system-one/laya-onnx/start", `{}`},
 		{http.MethodDelete, "/api/system-one/laya-onnx", ``},
 		{http.MethodDelete, "/api/config", ``},
 	}
@@ -710,7 +748,7 @@ func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 		t.Fatalf("POST invalid api_key_env status = %d, want 400", badEnvRec.Code)
 	}
 
-	// 4. POST /api/system-one/laya-onnx/install (empty body allowed) installs and atomically updates config.yaml.
+	// 4. POST /api/system-one/laya-onnx/install (empty body allowed) installs, starts daemon, and atomically updates config.yaml.
 	instReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/laya-onnx/install", nil)
 	instReq.Header.Set("Origin", "http://127.0.0.1:4317")
 	instRec := httptest.NewRecorder()
@@ -725,17 +763,68 @@ func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 	if afterLaya.Active != sysone.ModelLayaONNX {
 		t.Fatalf("afterLaya.Active = %q, want laya-onnx", afterLaya.Active)
 	}
+	var foundLaya sysone.ModelStatus
+	for _, m := range afterLaya.Models {
+		if m.ID == sysone.ModelLayaONNX {
+			foundLaya = m
+		}
+	}
+	if !foundLaya.Installed || !foundLaya.Active || !foundLaya.Healthy {
+		t.Fatalf("expected laya-onnx installed/active/healthy, got %+v", foundLaya)
+	}
 	cfgOnDisk, err := config.Load(env.paths.ConfigFile())
 	if err != nil {
 		t.Fatalf("load config after install: %v", err)
 	}
-	if cfgOnDisk.Classifier.SystemOne.ActiveModel != sysone.ModelLayaONNX || cfgOnDisk.Classifier.SystemOne.Endpoint != "local://laya-onnx" {
+	if cfgOnDisk.Classifier.SystemOne.ActiveModel != sysone.ModelLayaONNX || cfgOnDisk.Classifier.SystemOne.Endpoint != "http://127.0.0.1:8786/v1/systemone" {
 		t.Fatalf("config.yaml not updated after laya-onnx install: %+v", cfgOnDisk.Classifier.SystemOne)
 	}
 
+	// 4b. Simulate stopped daemon -> GET /api/system-one reports healthy=false, POST /start restarts it.
+	env.sysOneHealthy[sysone.ModelLayaONNX] = false
+	stoppedRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(stoppedRec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/system-one", nil))
+	var stoppedSnap sysone.StatusSnapshot
+	_ = json.Unmarshal(stoppedRec.Body.Bytes(), &stoppedSnap)
+	for _, m := range stoppedSnap.Models {
+		if m.ID == sysone.ModelLayaONNX && (!m.Installed || m.Healthy) {
+			t.Fatalf("expected stopped laya-onnx installed=true healthy=false, got %+v", m)
+		}
+	}
+
+	startReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/laya-onnx/start", strings.NewReader(`{"activate":true}`))
+	startReq.Header.Set("Origin", "http://127.0.0.1:4317")
+	startRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("POST start laya-onnx status = %d, want 200: %s", startRec.Code, startRec.Body.String())
+	}
+	var startedSnap sysone.StatusSnapshot
+	_ = json.Unmarshal(startRec.Body.Bytes(), &startedSnap)
+	for _, m := range startedSnap.Models {
+		if m.ID == sysone.ModelLayaONNX && !m.Healthy {
+			t.Fatalf("expected laya-onnx healthy after start, got %+v", m)
+		}
+	}
+
+	// 4c. Failed install (e.g. openjev on macOS) returns error JSON and does NOT mark installed.
+	ojReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/openjev/install", nil)
+	ojReq.Header.Set("Origin", "http://127.0.0.1:4317")
+	ojRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(ojRec, ojReq)
+	if ojRec.Code == http.StatusOK {
+		t.Fatalf("expected openjev macOS install to fail, got 200: %s", ojRec.Body.String())
+	}
+	if !strings.Contains(ojRec.Body.String(), "CUDA") {
+		t.Fatalf("expected actionable CUDA error in JSON body, got: %s", ojRec.Body.String())
+	}
+	if env.sysOne.IsInstalled(sysone.ModelOpenJev) {
+		t.Fatal("failed openjev install must not mark model installed")
+	}
+
 	// 5. POST /api/system-one/jev-api/install with custom api_key_env & endpoint.
-	t.Setenv("MY_OPENROUTER_TEST_KEY", "sk-test-token")
-	jevReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/jev-api/install", strings.NewReader(`{"api_key_env":"MY_OPENROUTER_TEST_KEY","endpoint":"https://openrouter.ai/api/v1/systemone"}`))
+	t.Setenv("MY_TYPESAFE_TEST_KEY", "sk-test-token")
+	jevReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/jev-api/install", strings.NewReader(`{"api_key_env":"MY_TYPESAFE_TEST_KEY","endpoint":"https://api.typesafe.ai/v1/systemone"}`))
 	jevReq.Header.Set("Origin", "http://localhost:4317")
 	jevRec := httptest.NewRecorder()
 	env.srv.Handler().ServeHTTP(jevRec, jevReq)
@@ -791,7 +880,7 @@ func TestSimulateWithSystemOneClassifierAndDegradation(t *testing.T) {
 
 	mockSysOne := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"selected":"hard","confidence":0.92,"matched_tags":["architecture"]}`))
+		_, _ = w.Write([]byte(`{"model":"kev","answers":{"lane":{"type":"choice","choice":"hard","confidence":0.92,"answer_confidence":0.92}}}`))
 	}))
 	defer mockSysOne.Close()
 

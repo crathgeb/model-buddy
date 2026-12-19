@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"syscall"
 
+	"github.com/crathgeb/model-buddy/internal/sysone"
 	"github.com/crathgeb/model-buddy/internal/ui"
 )
 
@@ -44,6 +45,12 @@ func runUI(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 		configPath = deps.paths.ConfigFile()
 	}
 
+	var sysOneMgr *sysone.Manager
+	if deps.sysOneFactory != nil {
+		sysOneMgr = deps.sysOneFactory(deps.paths)
+		sysOneMgr.Now = deps.now
+	}
+
 	srv, err := ui.NewServer(ui.Options{
 		Host:             host,
 		Port:             port,
@@ -51,6 +58,7 @@ func runUI(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 		ConfigPath:       configPath,
 		Paths:            deps.paths,
 		RegistryFactory:  deps.registryFactory,
+		SysOne:           sysOneMgr,
 		Now:              deps.now,
 	})
 	if err != nil {

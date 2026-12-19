@@ -378,6 +378,36 @@ func TestCLIUISubcommandUsageAndValidation(t *testing.T) {
 func TestCLISetupSystemOneLifecycle(t *testing.T) {
 	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
 	deps := newTestCLIDeps(t, now, sampleAgyUsage, nil)
+
+	healthy := false
+	deps.sysOneFactory = func(paths store.Paths) *sysone.Manager {
+		mgr := sysone.NewManager(paths)
+		mgr.Now = deps.now
+		mgr.HealthTimeout = 100 * time.Millisecond
+		mgr.InstallHealthTimeout = 1 * time.Second
+		mgr.HealthPollInterval = 10 * time.Millisecond
+		mgr.LookPath = func(file string) (string, error) { return "/usr/bin/" + file, nil }
+		mgr.ExecCmd = func(_ context.Context, _ string, _ []string, _ string, _ ...string) ([]byte, error) {
+			return []byte("ok"), nil
+		}
+		mgr.StartDaemon = func(dir, scriptPath, logPath string, env []string) (sysone.DaemonHandle, error) {
+			healthy = true
+			return sysone.DaemonHandle{PID: 54321}, nil
+		}
+		mgr.ProcessAlive = func(int) bool { return healthy }
+		mgr.StopProcess = func(int) error {
+			healthy = false
+			return nil
+		}
+		mgr.ProbeEndpoint = func(_ context.Context, endpoint string) bool {
+			if strings.Contains(endpoint, ":8786") {
+				return healthy
+			}
+			return true
+		}
+		return mgr
+	}
+
 	cfgPath := filepath.Join(t.TempDir(), "custom-config.yaml")
 
 	var stdout, stderr bytes.Buffer
@@ -404,11 +434,20 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &instOut); err != nil {
 		t.Fatalf("decode install json: %v (out=%s)", err, stdout.String())
 	}
-	if instOut.Action != "installed" || instOut.Model != "laya-onnx" || instOut.Endpoint != "local://laya-onnx" || instOut.Status.Active != "laya-onnx" {
+	if instOut.Action != "installed" || instOut.Model != "laya-onnx" || instOut.Endpoint != "http://127.0.0.1:8786/v1/systemone" || instOut.Status.Active != "laya-onnx" {
 		t.Fatalf("unexpected install output: %+v", instOut)
 	}
 	if _, err := os.Stat(filepath.Join(deps.paths.SystemOneDir("laya-onnx"), "manifest.json")); err != nil {
 		t.Fatalf("expected manifest.json on disk: %v", err)
+	}
+
+	// 2b. Simulate daemon stopped -> `setup system-one laya-onnx --start` restarts it cleanly.
+	healthy = false
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"setup", "system-one", "laya-onnx", "--start", "--config", cfgPath, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || !healthy || !strings.Contains(stdout.String(), `"action": "started"`) {
+		t.Fatalf("setup system-one laya-onnx --start exit=%d healthy=%v out=%s stderr=%s", code, healthy, stdout.String(), stderr.String())
 	}
 
 	// 3. Configure hosted jev-api with --api-key-env and --endpoint.
@@ -417,7 +456,7 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 	code = runCLI([]string{
 		"setup", "system-one", "jev-api",
 		"--api-key-env", "MY_SYS_ONE_KEY",
-		"--endpoint", "https://openrouter.ai/api/v1/systemone",
+		"--endpoint", "https://api.typesafe.ai/v1/systemone",
 		"--config", cfgPath,
 		"--json",
 	}, strings.NewReader(""), &stdout, &stderr, deps)
@@ -463,10 +502,10 @@ func TestCLIPickClassifierEndToEndAndGuaranteedDegradation(t *testing.T) {
 	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
 	deps := newTestCLIDeps(t, now, sampleAgyUsage, nil)
 
-	// 1. Live System One server succeeds and returns classifier: "system_one".
+	// 1. Live System One server succeeds with canonical TypeSafe response and returns classifier: "system_one".
 	mockSysOne := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"selected":"hard","confidence":0.95,"matched_tags":["architecture"]}`))
+		_, _ = w.Write([]byte(`{"model":"kev","answers":{"lane":{"type":"choice","choice":"hard","confidence":0.95,"answer_confidence":0.95}}}`))
 	}))
 	defer mockSysOne.Close()
 

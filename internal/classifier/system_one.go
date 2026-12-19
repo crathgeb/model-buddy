@@ -19,29 +19,50 @@ import (
 )
 
 const (
-	defaultSystemOneTimeoutMS = 500
-	maxSystemOneRespBytes     = 1 << 20 // 1 MiB
+	defaultSystemOneTimeoutMS   = 500
+	maxSystemOneRespBytes       = 1 << 20 // 1 MiB
+	systemOneLaneInstructions   = "Select the routing lane that best matches the task."
+	systemOneLaneQuestionKey    = "lane"
+	systemOneChoiceQuestionType = "choice"
 )
 
-type systemOneOption struct {
-	ID    string   `json:"id"`
-	Label string   `json:"label"`
-	Tags  []string `json:"tags"`
+type systemOneQuestion struct {
+	Type         string            `json:"type"`
+	Instructions string            `json:"instructions"`
+	Criteria     map[string]string `json:"criteria"`
 }
 
 type systemOneRequest struct {
-	Input   string            `json:"input"`
-	Options []systemOneOption `json:"options"`
+	State     string                       `json:"state"`
+	Model     string                       `json:"model,omitempty"`
+	Questions map[string]systemOneQuestion `json:"questions"`
+}
+
+type systemOneChoiceAnswer struct {
+	Type             string             `json:"type,omitempty"`
+	Choice           string             `json:"choice,omitempty"`
+	Probabilities    map[string]float64 `json:"probabilities,omitempty"`
+	Confidence       float64            `json:"confidence,omitempty"`
+	AnswerConfidence float64            `json:"answer_confidence,omitempty"`
+	MatchedTags      []string           `json:"matched_tags,omitempty"`
+}
+
+type rawSystemOneResponse struct {
+	Model       string                           `json:"model,omitempty"`
+	Answers     map[string]systemOneChoiceAnswer `json:"answers,omitempty"`
+	Selected    string                           `json:"selected,omitempty"`
+	Confidence  float64                          `json:"confidence,omitempty"`
+	MatchedTags []string                         `json:"matched_tags,omitempty"`
 }
 
 type systemOneResponse struct {
-	Selected    string   `json:"selected"`
-	Confidence  float64  `json:"confidence"`
-	MatchedTags []string `json:"matched_tags"`
+	Selected    string
+	Confidence  float64
+	MatchedTags []string
 }
 
 // SystemOneClassifier routes task descriptions via a System One /v1/systemone
-// HTTP service (Kev, OpenJev, Hosted Jev API) or a managed local laya-onnx runner.
+// HTTP service (Laya ONNX, Kev, OpenJev, Hosted Jev API) or a managed local runner.
 // Any error, timeout, malformed response, or unknown lane automatically degrades
 // to FastRulesClassifier with FallbackReason populated.
 type SystemOneClassifier struct {
@@ -127,7 +148,7 @@ func (s *SystemOneClassifier) Classify(ctx context.Context, req ClassifyRequest,
 		}
 	}
 
-	payload := buildSystemOneRequest(req, lanes)
+	payload := buildSystemOneRequest(req, lanes, activeModel)
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {
 		return s.degrade(ctx, req, lanes, defaultLane, fmt.Sprintf("system_one failed to encode request: %v", err))
@@ -161,13 +182,19 @@ func (s *SystemOneClassifier) Classify(ctx context.Context, req ClassifyRequest,
 	}
 
 	selected := strings.TrimSpace(resp.Selected)
-	if !laneExists(lanes, selected) {
+	selectedLane, ok := findLaneByID(lanes, selected)
+	if !ok {
 		return s.degrade(ctx, req, lanes, defaultLane, fmt.Sprintf("system_one returned unknown lane %q", selected))
 	}
 
+	matchedTags := normalizeMatchedTags(resp.MatchedTags)
+	if len(matchedTags) == 0 {
+		matchedTags = normalizeMatchedTags(matchTagsForLane(req, selectedLane))
+	}
+
 	return ClassifyResult{
-		LaneID:         selected,
-		MatchedTags:    normalizeMatchedTags(resp.MatchedTags),
+		LaneID:         selectedLane.ID,
+		MatchedTags:    matchedTags,
 		ClassifierUsed: "system_one",
 	}, nil
 }
@@ -211,8 +238,8 @@ func (s *SystemOneClassifier) invokeHTTP(ctx context.Context, endpoint string, p
 		return systemOneResponse{}, fmt.Sprintf("system_one HTTP %d from %s", resp.StatusCode, endpoint)
 	}
 
-	var parsed systemOneResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
+	parsed, err := parseSystemOneResponse(body)
+	if err != nil {
 		return systemOneResponse{}, fmt.Sprintf("system_one returned malformed JSON: %v", err)
 	}
 	return parsed, ""
@@ -255,8 +282,8 @@ func (s *SystemOneClassifier) invokeLocalRunner(ctx context.Context, modelID str
 		return systemOneResponse{}, fmt.Sprintf("system_one local runner failed: %v", err)
 	}
 
-	var parsed systemOneResponse
-	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &parsed); err != nil {
+	parsed, err := parseSystemOneResponse(bytes.TrimSpace(stdout.Bytes()))
+	if err != nil {
 		return systemOneResponse{}, fmt.Sprintf("system_one local runner returned malformed JSON: %v", err)
 	}
 	return parsed, ""
@@ -272,43 +299,109 @@ func (s *SystemOneClassifier) degrade(ctx context.Context, req ClassifyRequest, 
 	return res, nil
 }
 
-func buildSystemOneRequest(req ClassifyRequest, lanes []config.Lane) systemOneRequest {
-	input := req.Prompt
+func buildSystemOneRequest(req ClassifyRequest, lanes []config.Lane, activeModel string) systemOneRequest {
+	stateText := req.Prompt
 	if len(req.ExplicitTags) > 0 {
 		tagsJoined := strings.Join(req.ExplicitTags, ", ")
-		if strings.TrimSpace(input) == "" {
-			input = tagsJoined
+		if strings.TrimSpace(stateText) == "" {
+			stateText = tagsJoined
 		} else {
-			input = fmt.Sprintf("%s (tags: %s)", input, tagsJoined)
+			stateText = fmt.Sprintf("%s (tags: %s)", stateText, tagsJoined)
 		}
 	}
 
-	opts := make([]systemOneOption, 0, len(lanes))
+	criteria := make(map[string]string, len(lanes))
 	for _, l := range lanes {
-		tags := make([]string, len(l.Tags))
-		copy(tags, l.Tags)
-		opts = append(opts, systemOneOption{
-			ID:    l.ID,
-			Label: l.Name,
-			Tags:  tags,
-		})
+		if len(l.Tags) > 0 {
+			criteria[l.ID] = fmt.Sprintf("%s: %s", l.Name, strings.Join(l.Tags, ", "))
+		} else {
+			criteria[l.ID] = l.Name
+		}
 	}
+
 	return systemOneRequest{
-		Input:   input,
-		Options: opts,
+		State: stateText,
+		Model: systemOneModelAlias(activeModel),
+		Questions: map[string]systemOneQuestion{
+			systemOneLaneQuestionKey: {
+				Type:         systemOneChoiceQuestionType,
+				Instructions: systemOneLaneInstructions,
+				Criteria:     criteria,
+			},
+		},
 	}
 }
 
+func systemOneModelAlias(activeModel string) string {
+	switch strings.TrimSpace(activeModel) {
+	case "":
+		return "system-one"
+	case sysone.ModelJevAPI:
+		return "jev-latest"
+	default:
+		return strings.TrimSpace(activeModel)
+	}
+}
+
+func parseSystemOneResponse(body []byte) (systemOneResponse, error) {
+	var raw rawSystemOneResponse
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return systemOneResponse{}, err
+	}
+
+	// 1. Canonical TypeSafe /v1/systemone response: answers.lane.choice
+	if len(raw.Answers) > 0 {
+		ans, ok := raw.Answers[systemOneLaneQuestionKey]
+		if !ok && len(raw.Answers) == 1 {
+			for _, only := range raw.Answers {
+				ans = only
+				ok = true
+			}
+		}
+		if ok && strings.TrimSpace(ans.Choice) != "" {
+			conf := ans.Confidence
+			if conf == 0 {
+				conf = ans.AnswerConfidence
+			}
+			tags := ans.MatchedTags
+			if len(tags) == 0 {
+				tags = raw.MatchedTags
+			}
+			return systemOneResponse{
+				Selected:    strings.TrimSpace(ans.Choice),
+				Confidence:  conf,
+				MatchedTags: tags,
+			}, nil
+		}
+	}
+
+	// 2. Legacy simple response: {"selected":"<lane_id>","confidence":0.92,"matched_tags":[...]}
+	if strings.TrimSpace(raw.Selected) != "" {
+		return systemOneResponse{
+			Selected:    strings.TrimSpace(raw.Selected),
+			Confidence:  raw.Confidence,
+			MatchedTags: raw.MatchedTags,
+		}, nil
+	}
+
+	return systemOneResponse{}, nil
+}
+
 func laneExists(lanes []config.Lane, id string) bool {
+	_, ok := findLaneByID(lanes, id)
+	return ok
+}
+
+func findLaneByID(lanes []config.Lane, id string) (config.Lane, bool) {
 	if id == "" {
-		return false
+		return config.Lane{}, false
 	}
 	for _, l := range lanes {
 		if l.ID == id {
-			return true
+			return l, true
 		}
 	}
-	return false
+	return config.Lane{}, false
 }
 
 func normalizeMatchedTags(tags []string) []string {

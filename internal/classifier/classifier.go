@@ -169,6 +169,29 @@ func (d *degradingClassifier) Classify(ctx context.Context, req ClassifyRequest,
 	return res, nil
 }
 
+func matchTagsForLane(req ClassifyRequest, lane config.Lane) []string {
+	promptLower := strings.ToLower(req.Prompt)
+	explicitSet := make(map[string]bool, len(req.ExplicitTags))
+	for _, t := range req.ExplicitTags {
+		t = strings.ToLower(strings.TrimSpace(t))
+		if t != "" {
+			explicitSet[t] = true
+		}
+	}
+
+	matched := make([]string, 0)
+	for _, rawTag := range lane.Tags {
+		tag := strings.ToLower(strings.TrimSpace(rawTag))
+		if tag == "" {
+			continue
+		}
+		if explicitSet[tag] || matchesPromptTag(promptLower, tag) {
+			matched = append(matched, tag)
+		}
+	}
+	return matched
+}
+
 func matchesPromptTag(promptLower, tag string) bool {
 	if promptLower == "" || tag == "" {
 		return false
