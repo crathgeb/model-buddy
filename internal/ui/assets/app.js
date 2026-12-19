@@ -871,6 +871,16 @@
           `).join('')
         : `<div class="model-empty">No models discovered yet. Click Refresh to query <code>${escHtml(h.discovery_cmd)}</code>.</div>`;
 
+      const lastSyncedText = h.last_synced
+        ? `last synced ${formatLastSynced(h.last_synced)}`
+        : 'not synced yet';
+      const refreshTitle = isRefreshing
+        ? `Refreshing models & quota for ${h.name}...`
+        : `Refresh models & quota (${lastSyncedText})`;
+      const refreshAriaLabel = isRefreshing
+        ? `Refreshing models and quota for ${h.name}`
+        : `Refresh models and quota for ${h.name}`;
+
       card.innerHTML = `
         <div class="harness-head">
           <div class="harness-ident">
@@ -880,19 +890,18 @@
               <div class="harness-source">${escHtml(h.source_label)}</div>
             </div>
           </div>
-          <label class="switch" title="Enable or disable ${escHtml(h.name)}">
-            <input type="checkbox" data-htoggle="${escHtml(h.id)}" ${enabled ? 'checked' : ''} aria-label="Enable ${escHtml(h.name)}" />
-            <span class="slider-toggle"></span>
-          </label>
+          <div class="harness-head-actions">
+            <button type="button" class="harness-refresh-btn${isRefreshing ? ' is-refreshing' : ''}" data-refresh="${escHtml(h.id)}" ${isRefreshing ? 'disabled' : ''} aria-label="${escHtml(refreshAriaLabel)}" title="${escHtml(refreshTitle)}">${ICONS.refresh}</button>
+            <label class="switch" title="Enable or disable ${escHtml(h.name)}">
+              <input type="checkbox" data-htoggle="${escHtml(h.id)}" ${enabled ? 'checked' : ''} aria-label="Enable ${escHtml(h.name)}" />
+              <span class="slider-toggle"></span>
+            </label>
+          </div>
         </div>
         ${poolsHtml}
         ${warningsHtml}
         ${setupBandHtml}
         <div class="discovered-band">
-          <div class="discovered-head">
-            <span>Pulled from <code>${escHtml(h.discovery_cmd)}</code> (<span class="tabular">${models.length}</span> models · <span class="tabular">${escHtml(formatLastSynced(h.last_synced))}</span>)</span>
-            <button type="button" class="btn-secondary" data-refresh="${escHtml(h.id)}" ${isRefreshing ? 'disabled' : ''} aria-label="Refresh discovered models for ${escHtml(h.name)}">${ICONS.refresh}<span>${isRefreshing ? 'Refreshing...' : 'Refresh'}</span></button>
-          </div>
           <div class="model-list">${modelsHtml}</div>
         </div>
       `;
