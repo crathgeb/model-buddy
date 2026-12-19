@@ -1,33 +1,31 @@
 (() => {
   'use strict';
 
-  const STEPS = ['Harnesses', 'Routing Lanes', 'Quota Policy', 'Decision Making', 'Try It Out', 'Audit Log'];
+  const THEME_STORAGE_KEY = 'model-buddy-theme';
+  const TELEMETRY_POLL_INTERVAL_MS = 3000;
 
-  // Consistent 1.75px-stroke inline SVG icon library (zero Unicode icon glyphs)
-  const SVG_ATTR = 'class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
-  const ICONS = {
-    refresh: `<svg width="13" height="13" ${SVG_ATTR}><path d="M13.2 8a5.2 5.2 0 1 1-1.4-3.55"/><path d="M13.2 2.8v2.6h-2.6"/></svg>`,
-    grip: `<svg width="14" height="14" ${SVG_ATTR}><circle cx="5.75" cy="4" r="0.75" fill="currentColor" stroke="none"/><circle cx="10.25" cy="4" r="0.75" fill="currentColor" stroke="none"/><circle cx="5.75" cy="8" r="0.75" fill="currentColor" stroke="none"/><circle cx="10.25" cy="8" r="0.75" fill="currentColor" stroke="none"/><circle cx="5.75" cy="12" r="0.75" fill="currentColor" stroke="none"/><circle cx="10.25" cy="12" r="0.75" fill="currentColor" stroke="none"/></svg>`,
-    x: `<svg width="12" height="12" ${SVG_ATTR}><path d="M4 4l8 8M12 4l-8 8"/></svg>`,
-    plus: `<svg width="13" height="13" ${SVG_ATTR}><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>`,
-    arrowLeft: `<svg width="14" height="14" ${SVG_ATTR}><path d="M12.5 8H3.5M7 4.5L3.5 8 7 11.5"/></svg>`,
-    arrowRight: `<svg width="14" height="14" ${SVG_ATTR}><path d="M3.5 8h9M9 4.5L12.5 8 9 11.5"/></svg>`,
-    check: `<svg width="14" height="14" ${SVG_ATTR}><path d="M3 8.5L6.5 12L13 4.5"/></svg>`,
-    alert: `<svg width="14" height="14" ${SVG_ATTR}><path d="M8 2.2L14 13H2L8 2.2Z"/><path d="M8 6.4v3.2"/><circle cx="8" cy="11.2" r="0.6" fill="currentColor" stroke="none"/></svg>`,
-    chevronUp: `<svg width="13" height="13" ${SVG_ATTR}><path d="M4 10l4-4 4 4"/></svg>`,
-    chevronDown: `<svg width="13" height="13" ${SVG_ATTR}><path d="M4 6l4 4 4-4"/></svg>`,
-    terminal: `<svg width="13" height="13" ${SVG_ATTR}><path d="M3 5l3.5 3L3 11"/><path d="M8.5 11H13"/></svg>`,
-    trash: `<svg width="13" height="13" ${SVG_ATTR}><path d="M2.8 4.2h10.4"/><path d="M6 4.2V2.8h4v1.4"/><path d="M4.3 4.2l.6 9h6.2l.6-9"/></svg>`,
-    list: `<svg width="15" height="15" ${SVG_ATTR}><path d="M3 4.2h10M3 8h10M3 11.8h6.5"/></svg>`
+  const PAGE_TITLES = {
+    harnesses: 'Harnesses',
+    lanes: 'Routing Lanes',
+    policy: 'Quota Policy',
+    classification: 'Classification',
+    simulator: 'Try It Out',
+    audit: 'Audit Log'
   };
 
-  // System One catalog fallback metadata (live status fetched from /api/system-one)
-  const SYSTEM_ONE_MODELS = [
+  // Built-in lane default descriptions matching internal/config/config.go DefaultDescriptionForLane.
+  const DEFAULT_LANE_DESCRIPTIONS = {
+    hard: 'Deep reasoning required: designing systems or data models, planning migrations or rollouts, security audits, diagnosing unexplained, intermittent or concurrency bugs, performance problems, production incidents.',
+    everyday: 'Writing or changing code with a clear scope: implement or add a feature, endpoint, caching or retry logic, write tests, refactor, review code, fix an ordinary bug.',
+    quick: 'Trivial, low-effort requests: say or return a greeting such as hello world, ping, spawn an agent for a simple reply, answer a simple question, find where something is, list or summarize files, run a command, fix a typo, rename, bump a version or add a comment.'
+  };
+
+  // System One catalog fallback metadata (live status fetched from /api/system-one).
+  const SYSTEM_ONE_FALLBACK = [
     {
       id: 'kev',
       name: 'Kev (Qwen3.5 System One)',
       badge: 'Recommended',
-      badgeCls: 'ok',
       runtime: 'jaredpalmer/kev · Local Qwen3.5 (uv / MLX)',
       size: '~1.6 GB',
       latency: '~180ms · $0',
@@ -37,7 +35,6 @@
       id: 'openjev',
       name: 'OpenJev',
       badge: 'Open weights',
-      badgeCls: 'muted',
       runtime: 'ejhshen/OpenJev · CUDA Python (Qwen3.5-4B)',
       size: '~8 GB',
       latency: '~110ms · $0',
@@ -47,7 +44,6 @@
       id: 'jev-api',
       name: 'Hosted Jev API (TypeSafe AI)',
       badge: 'No download',
-      badgeCls: 'pool3',
       runtime: 'TypeSafe AI · Hosted /v1/systemone API',
       size: '0 MB',
       latency: '~150ms · API $',
@@ -79,19 +75,45 @@
     }
   };
 
+  // Clean inline SVG icon set (stroke-width 1.6-1.8, zero Unicode icon glyphs).
+  const SVG_BASE = 'class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+  const ICONS = {
+    sun: `<svg width="15" height="15" ${SVG_BASE}><circle cx="8" cy="8" r="2.8"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>`,
+    moon: `<svg width="15" height="15" ${SVG_BASE}><path d="M12.6 9.8A5.2 5.2 0 1 1 6.2 3.4a4.2 4.2 0 0 0 6.4 6.4z"/></svg>`,
+    refresh: `<svg width="15" height="15" ${SVG_BASE}><path d="M13 8a5 5 0 1 1-1.3-3.4"/><path d="M13 2.8v2.5h-2.5"/></svg>`,
+    chevronDown: `<svg width="14" height="14" ${SVG_BASE}><path d="M4 6l4 4 4-4"/></svg>`,
+    chevronUp: `<svg width="14" height="14" ${SVG_BASE}><path d="M4 10l4-4 4 4"/></svg>`,
+    x: `<svg width="12" height="12" ${SVG_BASE}><path d="M4 4l8 8M12 4l-8 8"/></svg>`,
+    xMd: `<svg width="14" height="14" ${SVG_BASE}><path d="M4 4l8 8M12 4l-8 8"/></svg>`,
+    check: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5"/></svg>`,
+    checkToast: `<svg width="14" height="14" ${SVG_BASE}><path d="M3 8.5L6.5 12L13 4.5"/></svg>`,
+    alert: `<svg width="14" height="14" ${SVG_BASE}><path d="M8 2.2L14 13H2L8 2.2Z"/><path d="M8 6.4v3.2"/><circle cx="8" cy="11.2" r="0.6" fill="currentColor" stroke="none"/></svg>`,
+    grip: `<svg width="14" height="14" ${SVG_BASE}><circle cx="5.75" cy="4" r="0.8" fill="currentColor" stroke="none"/><circle cx="10.25" cy="4" r="0.8" fill="currentColor" stroke="none"/><circle cx="5.75" cy="8" r="0.8" fill="currentColor" stroke="none"/><circle cx="10.25" cy="8" r="0.8" fill="currentColor" stroke="none"/><circle cx="5.75" cy="12" r="0.8" fill="currentColor" stroke="none"/><circle cx="10.25" cy="12" r="0.8" fill="currentColor" stroke="none"/></svg>`,
+    plus: `<svg width="13" height="13" ${SVG_BASE}><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>`,
+    arrowRight: `<svg width="13" height="13" ${SVG_BASE}><path d="M3.5 8h9M9 4.5L12.5 8 9 11.5"/></svg>`,
+    blocked: `<svg width="14" height="14" ${SVG_BASE}><circle cx="8" cy="8" r="5.5"/><path d="M5.5 5.5l5 5"/></svg>`,
+    claude: `<svg width="15" height="15" ${SVG_BASE}><path d="M8 2.2v11.6M2.2 8h11.6M3.9 3.9l8.2 8.2M12.1 3.9l-8.2 8.2"/></svg>`,
+    agy: `<svg width="15" height="15" ${SVG_BASE}><path d="M8 2.4L13.4 13H2.6L8 2.4z"/><circle cx="8" cy="9.6" r="1.2" fill="currentColor" stroke="none"/></svg>`,
+    codex: `<svg width="15" height="15" ${SVG_BASE}><polyline points="5.5,4.5 2.5,8 5.5,11.5"/><polyline points="10.5,4.5 13.5,8 10.5,11.5"/><line x1="8.8" y1="3.5" x2="7.2" y2="12.5"/></svg>`,
+    customHarness: `<svg width="15" height="15" ${SVG_BASE}><rect x="2.5" y="3" width="11" height="10" rx="2"/><polyline points="5.2,6.5 7,8 5.2,9.5"/><line x1="8.5" y1="9.5" x2="10.8" y2="9.5"/></svg>`
+  };
+
   const state = {
-    step: 0,
-    dirty: false,
-    saving: false,
+    activeNav: 'harnesses',
     loaded: false,
-    addingLane: false,
-    selectedLaneId: 'hard',
+    saving: false,
+    dirty: false,
     configPath: '~/.config/model-buddy/config.yaml',
+    savedConfigJson: '',
     savedYaml: '',
     config: null,
     harnesses: [],
+    expandedHarnesses: new Set(),
     refreshingHarnesses: new Set(),
+    refreshingAll: false,
     setupBusyHarnesses: new Set(),
+    selectedLaneId: 'hard',
+    addingLane: false,
     systemOne: { active: '', models: [] },
     sysOneBusy: new Map(),
     quotaPools: [],
@@ -99,14 +121,13 @@
     sim: {
       prompt: 'Debug race condition in OAuth token refresh and redesign architecture',
       critical: false,
+      running: false,
+      lastCmd: '',
       pools: {
         'claude-main': { used: 80, daysLeft: 3.5, burst5h: 30 },
         'agy-gemini':  { used: 30, daysLeft: 3.5, burst5h: 20 },
         'agy-claude':  { used: 45, daysLeft: 3.5, burst5h: 15 }
-      },
-      loading: false,
-      result: null,
-      error: null
+      }
     },
     audit: {
       loading: false,
@@ -124,20 +145,23 @@
   };
 
   let dragFromIdx = null;
+  const editedDescLanes = new Set();
   let toastTimer = null;
-  let simTimer = null;
+  let termRunTimers = [];
   let simSeq = 0;
   let auditSearchTimer = null;
   let auditSeq = 0;
   let lastAuditForegroundCheckAt = 0;
 
-  const TELEMETRY_POLL_INTERVAL_MS = 3000;
   let telemetryPollTimer = null;
   let telemetryPollInFlight = false;
   let telemetrySyncEpoch = 0;
   let lastForegroundCheckAt = 0;
 
-  function escHtml(str) {
+  /* ===================================================================
+     UTILITIES
+     =================================================================== */
+  function esc(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -161,26 +185,66 @@
     return data;
   }
 
-  function markDirty() {
-    state.dirty = true;
-    document.getElementById('dirtyIndicator').classList.add('show');
-  }
-
-  function clearDirty() {
-    state.dirty = false;
-    document.getElementById('dirtyIndicator').classList.remove('show');
-  }
-
   function showToast(msg, isError) {
-    const t = document.getElementById('toast');
-    t.classList.toggle('error', Boolean(isError));
-    const iconSpan = isError
-      ? `<span class="toast-danger">${ICONS.alert}</span>`
-      : `<span class="toast-accent">${ICONS.check}</span>`;
-    t.innerHTML = `${iconSpan}<span>${escHtml(msg)}</span>`;
-    t.classList.add('show');
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.classList.toggle('error', Boolean(isError));
+    const dot = isError
+      ? `<span style="color:var(--danger); display:inline-flex;">${ICONS.alert}</span>`
+      : `<span style="color:var(--ok); display:inline-flex;">${ICONS.checkToast}</span>`;
+    el.innerHTML = `${dot}<span>${esc(msg)}</span>`;
+    el.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), isError ? 6000 : 2400);
+    toastTimer = setTimeout(() => el.classList.remove('show'), isError ? 5500 : 2500);
+  }
+
+  function formatShellArg(arg) {
+    const s = String(arg ?? '');
+    if (s === '') return "''";
+    if (/^[a-zA-Z0-9_./:@=-]+$/.test(s)) return s;
+    return `'${s.replace(/'/g, `'\\''`)}'`;
+  }
+
+  function formatCommandLine(cmd) {
+    if (!Array.isArray(cmd) || cmd.length === 0) return '';
+    return cmd.map(formatShellArg).join(' ');
+  }
+
+  function highlightJson(obj) {
+    return esc(JSON.stringify(obj, null, 2))
+      .replace(/(&quot;[^&]+&quot;)(?=\s*:)/g, '<span class="t-key">$1</span>')
+      .replace(/:\s*(&quot;[^&]*&quot;)/g, ': <span class="t-str">$1</span>');
+  }
+
+  function formatLastSynced(iso) {
+    if (!iso) return 'not synced';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function formatRelativeTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
+    if (diffSec >= 0 && diffSec < 60) return `${Math.max(1, diffSec)}s ago`;
+    if (diffSec >= 60 && diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec >= 3600 && diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    const now = new Date();
+    const sameYear = d.getFullYear() === now.getFullYear();
+    const dateStr = d.toLocaleDateString([], sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });
+    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    return `${dateStr} ${timeStr}`;
+  }
+
+  function formatFullTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    const dateStr = d.toLocaleDateString([], { year: 'numeric', month: 'short', day: '2-digit' });
+    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    return `${dateStr} ${timeStr}`;
   }
 
   function getHarnessById(id) {
@@ -192,10 +256,10 @@
     return h ? h.name : id;
   }
 
-  function harnessSwatchClass(id) {
-    if (id === 'claude-code') return 'claude';
-    if (id === 'antigravity') return 'agy';
-    return 'pool3';
+  function harnessColorVar(id) {
+    if (id === 'claude-code') return 'var(--claude)';
+    if (id === 'antigravity') return 'var(--agy)';
+    return 'var(--pool3)';
   }
 
   function poolColorVar(harnessId, poolId) {
@@ -219,13 +283,6 @@
     }
   }
 
-  function formatLastSynced(iso) {
-    if (!iso) return 'not synced';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  }
-
   function isHarnessEnabled(id) {
     if (!state.config || !state.config.harnesses) return false;
     const hc = state.config.harnesses[id];
@@ -233,9 +290,11 @@
   }
 
   function setHarnessEnabled(id, enabled) {
+    if (!state.config) return;
     if (!state.config.harnesses) state.config.harnesses = {};
     const existing = state.config.harnesses[id] || { enabled: false, extra_models: [] };
     state.config.harnesses[id] = {
+      ...existing,
       enabled: Boolean(enabled),
       extra_models: Array.isArray(existing.extra_models) ? existing.extra_models : []
     };
@@ -262,7 +321,16 @@
 
   function getModelLabel(harnessId, modelId) {
     const m = getModelMeta(harnessId, modelId);
-    return m && m.label ? m.label : modelId;
+    return (m && m.label) ? m.label : modelId;
+  }
+
+  function getLaneDisplayName(laneId, fallbackName) {
+    if (fallbackName) return fallbackName;
+    if (state.config && Array.isArray(state.config.lanes)) {
+      const found = state.config.lanes.find(l => l.id === laneId);
+      if (found && found.name) return found.name;
+    }
+    return laneId || 'unknown';
   }
 
   function getDefaultFallbackForNewLane() {
@@ -270,14 +338,14 @@
     const cc = getHarnessById('claude-code');
     const agy = getHarnessById('antigravity');
 
-    if (cc && cc.models && cc.models.length) {
+    if (cc && Array.isArray(cc.models) && cc.models.length) {
       const m = cc.models.find(x => x.id === 'sonnet') || cc.models[0];
       const eff = m.efforts && m.efforts.includes('medium')
         ? 'medium'
         : (m.efforts && m.efforts[0]) || '';
       fallbacks.push({ harness: cc.id, model: m.id, effort: eff });
     }
-    if (agy && agy.models && agy.models.length) {
+    if (agy && Array.isArray(agy.models) && agy.models.length) {
       const m = agy.models.find(x => x.id === 'gemini-4-carbon') || agy.models[0];
       const eff = m.efforts && m.efforts.includes('medium')
         ? 'medium'
@@ -291,11 +359,11 @@
   }
 
   function getDefaultSingleFallback() {
-    const preferred = state.harnesses.find(h => isHarnessEnabled(h.id) && h.models && h.models.length)
-      || state.harnesses.find(h => h.models && h.models.length);
+    const preferred = state.harnesses.find(h => isHarnessEnabled(h.id) && Array.isArray(h.models) && h.models.length)
+      || state.harnesses.find(h => Array.isArray(h.models) && h.models.length);
     if (preferred) {
       const m = preferred.models[0];
-      const eff = m.efforts && m.efforts.length
+      const eff = Array.isArray(m.efforts) && m.efforts.length
         ? m.efforts[Math.min(1, m.efforts.length - 1)]
         : '';
       return { harness: preferred.id, model: m.id, effort: eff };
@@ -303,68 +371,111 @@
     return { harness: 'antigravity', model: 'gemini-4-carbon', effort: 'medium' };
   }
 
-  // --- Simulation API ---
-  function scheduleSimulate(immediate) {
-    if (!state.config) return;
-    if (simTimer) {
-      clearTimeout(simTimer);
-      simTimer = null;
+  /* ===================================================================
+     THEME & NAVIGATION STATE
+     =================================================================== */
+  function applyTheme(theme, persist) {
+    const next = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    if (persist) {
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch (_) {}
     }
-    if (immediate) {
-      runSimulate();
-      return;
+    document.querySelectorAll('[data-set-theme]').forEach(btn => {
+      const active = btn.dataset.setTheme === next;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    const mBtn = document.getElementById('mobileThemeBtn');
+    if (mBtn) {
+      mBtn.innerHTML = next === 'dark' ? ICONS.sun : ICONS.moon;
+      mBtn.title = next === 'dark' ? 'Switch to Stone Light theme' : 'Switch to Soft Dark theme';
+      mBtn.setAttribute('aria-label', mBtn.title);
     }
-    simTimer = setTimeout(() => {
-      simTimer = null;
-      runSimulate();
-    }, 65);
   }
 
-  async function runSimulate() {
-    if (!state.config) return;
-    const seq = ++simSeq;
-    state.sim.loading = true;
-
-    const pC = state.sim.pools['claude-main'];
-    const pAG = state.sim.pools['agy-gemini'];
-    const pAC = state.sim.pools['agy-claude'];
-
-    const payload = {
-      prompt: state.sim.prompt,
-      critical: state.sim.critical,
-      policy: state.config.quota_policy,
-      classifier: state.config.classifier.mode,
-      default_lane: state.config.default_lane,
-      llm: state.config.classifier.llm,
-      system_one: state.config.classifier.system_one,
-      lanes: state.config.lanes,
-      enabled: getEnabledMap(),
-      pools: {
-        'claude-main': { used: pC.used, days_left: pC.daysLeft, burst_5h: pC.burst5h },
-        'agy-gemini':  { used: pAG.used, days_left: pAG.daysLeft, burst_5h: pAG.burst5h },
-        'agy-claude':  { used: pAC.used, days_left: pAC.daysLeft, burst_5h: pAC.burst5h }
-      }
-    };
-
+  function initTheme() {
+    let initial = 'light';
     try {
-      const data = await apiFetch('/api/simulate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (seq !== simSeq) return;
-      state.sim.loading = false;
-      state.sim.result = data;
-      state.sim.error = null;
-      renderTryItOut();
-    } catch (err) {
-      if (seq !== simSeq) return;
-      state.sim.loading = false;
-      state.sim.error = err.message || 'Simulation failed';
-      renderTryItOut();
-    }
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'light' || saved === 'dark') {
+        initial = saved;
+      } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        initial = 'dark';
+      }
+    } catch (_) {}
+    applyTheme(initial, false);
   }
 
+  function setMobileNavOpen(open) {
+    const sb = document.getElementById('appSidebar');
+    const bd = document.getElementById('navBackdrop');
+    const btn = document.getElementById('mobileMenuBtn');
+    if (!sb || !bd || !btn) return;
+    sb.classList.toggle('open', open);
+    bd.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', String(open));
+    document.body.style.overflow = open ? 'hidden' : '';
+  }
+
+  function syncDirty() {
+    const dirty = state.config ? (JSON.stringify(state.config) !== state.savedConfigJson) : false;
+    state.dirty = dirty;
+    const saveBar = document.getElementById('saveBar');
+    if (saveBar) saveBar.classList.toggle('show', dirty);
+    const dot = document.getElementById('sidebarStatusDot');
+    if (dot) dot.classList.toggle('dirty', dirty);
+    const txt = document.getElementById('sidebarStatusText');
+    if (txt) txt.textContent = dirty ? 'Unsaved changes' : 'All changes saved';
+    const mDot = document.getElementById('mobileDirtyDot');
+    if (mDot) mDot.classList.toggle('hidden', !dirty);
+  }
+
+  function renderNavCounts() {
+    const enabledCount = state.harnesses.filter(h => isHarnessEnabled(h.id)).length;
+    const hBadge = document.getElementById('navHarnessCount');
+    if (hBadge) hBadge.textContent = `${enabledCount} on`;
+
+    const lBadge = document.getElementById('navLaneCount');
+    if (lBadge) lBadge.textContent = String(state.config && Array.isArray(state.config.lanes) ? state.config.lanes.length : 0);
+
+    const aBadge = document.getElementById('navAuditCount');
+    if (aBadge) aBadge.textContent = String(state.audit.total || 0);
+  }
+
+  function markChanged() {
+    syncDirty();
+    renderNavCounts();
+  }
+
+  function navigateTo(navId) {
+    if (!PAGE_TITLES[navId]) return;
+    state.activeNav = navId;
+    document.querySelectorAll('[data-nav]').forEach(btn => {
+      const isAct = btn.dataset.nav === navId;
+      btn.classList.toggle('active', isAct);
+      if (isAct) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+    document.querySelectorAll('.page').forEach(p => {
+      p.classList.toggle('hidden', p.id !== `page-${navId}`);
+    });
+    const mt = document.getElementById('mobilePageTitle');
+    if (mt) mt.textContent = PAGE_TITLES[navId];
+    setMobileNavOpen(false);
+
+    if (navId === 'classification') {
+      refreshSystemOneStatus();
+    } else if (navId === 'audit') {
+      fetchAuditLog(false);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /* ===================================================================
+     TELEMETRY POLLING & HARNESS API ACTIONS
+     =================================================================== */
   function isHarnessAwaitingTelemetry(h) {
     if (!h || !h.setup || h.setup.installed !== true) return false;
     const pools = Array.isArray(h.pools) ? h.pools : [];
@@ -414,8 +525,6 @@
         effective_burst_5h_pct: Math.round(Number(p.effective_burst_5h_pct || 0)),
         days_left: Number(p.days_left ?? 7.0).toFixed(1),
         elapsed_pct: Math.round(Number(p.elapsed_frac || 0.08) * 100),
-        weekly_reset_at: p.weekly_reset_at || '',
-        burst_5h_reset_at: p.burst_5h_reset_at || '',
         fetched_at: p.fetched_at || ''
       }))
     })));
@@ -446,7 +555,7 @@
 
   async function pollLiveTelemetry() {
     if (!state.loaded || telemetryPollInFlight || document.visibilityState === 'hidden') return;
-    if (state.setupBusyHarnesses.size > 0 || state.refreshingHarnesses.size > 0) return;
+    if (state.setupBusyHarnesses.size > 0 || state.refreshingHarnesses.size > 0 || state.refreshingAll) return;
 
     telemetryPollInFlight = true;
     const epoch = telemetrySyncEpoch;
@@ -458,7 +567,7 @@
       ]);
 
       if (epoch !== telemetrySyncEpoch) return;
-      if (state.setupBusyHarnesses.size > 0 || state.refreshingHarnesses.size > 0) return;
+      if (state.setupBusyHarnesses.size > 0 || state.refreshingHarnesses.size > 0 || state.refreshingAll) return;
 
       const nextHarnesses = Array.isArray(hData && hData.harnesses) ? hData.harnesses : null;
       if (qData) {
@@ -486,7 +595,7 @@
         }
       }
     } catch (_) {
-      // Background polling fails silently; retry on next tick or foreground check.
+      // Background polling fails silently; retry on next tick or foreground focus.
     } finally {
       telemetryPollInFlight = false;
       syncTelemetryPolling();
@@ -496,14 +605,14 @@
   function triggerForegroundTelemetryCheck() {
     if (!state.loaded || document.visibilityState === 'hidden') return;
     syncTelemetryPolling();
-    if (state.step !== 0 && !hasAnyHarnessAwaitingTelemetry()) return;
+    if (state.activeNav !== 'harnesses' && !hasAnyHarnessAwaitingTelemetry()) return;
     const now = Date.now();
     if (now - lastForegroundCheckAt < 400) return;
     lastForegroundCheckAt = now;
     pollLiveTelemetry();
   }
 
-  async function refreshHarness(harnessId) {
+  async function refreshHarness(harnessId, silentToast) {
     if (state.refreshingHarnesses.has(harnessId)) return;
     telemetrySyncEpoch++;
     state.refreshingHarnesses.add(harnessId);
@@ -515,28 +624,45 @@
       });
       telemetrySyncEpoch++;
       const idx = state.harnesses.findIndex(h => h.id === harnessId);
-      if (idx >= 0) {
-        state.harnesses[idx] = updated;
-      } else {
-        state.harnesses.push(updated);
-      }
+      if (idx >= 0) state.harnesses[idx] = updated;
+      else state.harnesses.push(updated);
 
-      // Sync live quota summary alongside the harness refresh.
       try {
         const qData = await apiFetch('/api/quota');
         state.quotaPools = Array.isArray(qData.pools) ? qData.pools : [];
         state.inflightCount = Number(qData.inflight_count || 0);
       } catch (_) {}
 
-      showToast(`Refreshed live models & quota for ${updated.name}`);
+      if (!silentToast) {
+        showToast(`Refreshed live models & quota for ${updated.name}`);
+      }
       renderAll();
-      scheduleSimulate(true);
     } catch (err) {
       showToast(`Refresh failed: ${err.message}`, true);
     } finally {
       state.refreshingHarnesses.delete(harnessId);
       renderHarnesses();
       syncTelemetryPolling();
+    }
+  }
+
+  async function refreshAllHarnesses() {
+    if (state.refreshingAll || state.harnesses.length === 0) return;
+    const btn = document.getElementById('refreshAllBtn');
+    state.refreshingAll = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add('is-refreshing');
+    }
+    try {
+      await Promise.all(state.harnesses.map(h => refreshHarness(h.id, true)));
+      showToast('Refreshed live models & quota for all harnesses');
+    } finally {
+      state.refreshingAll = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove('is-refreshing');
+      }
     }
   }
 
@@ -553,11 +679,8 @@
       telemetrySyncEpoch++;
       if (data && data.harness) {
         const idx = state.harnesses.findIndex(h => h.id === harnessId);
-        if (idx >= 0) {
-          state.harnesses[idx] = data.harness;
-        } else {
-          state.harnesses.push(data.harness);
-        }
+        if (idx >= 0) state.harnesses[idx] = data.harness;
+        else state.harnesses.push(data.harness);
       }
 
       const name = (data && data.harness && data.harness.name) || getHarnessDisplayName(harnessId);
@@ -569,8 +692,7 @@
         const notes = [];
         if (setupRes.backup_path) notes.push('backup saved');
         if (setupRes.chained_upstream) notes.push('chained existing statusLine');
-        const suffix = notes.length ? ` (${notes.join(', ')})` : '';
-        msg = `${name} telemetry shim installed${suffix}`;
+        msg = `${name} telemetry shim installed${notes.length ? ` (${notes.join(', ')})` : ''}`;
       }
       showToast(msg);
       renderHarnesses();
@@ -596,11 +718,8 @@
       telemetrySyncEpoch++;
       if (data && data.harness) {
         const idx = state.harnesses.findIndex(h => h.id === harnessId);
-        if (idx >= 0) {
-          state.harnesses[idx] = data.harness;
-        } else {
-          state.harnesses.push(data.harness);
-        }
+        if (idx >= 0) state.harnesses[idx] = data.harness;
+        else state.harnesses.push(data.harness);
       }
 
       const name = (data && data.harness && data.harness.name) || getHarnessDisplayName(harnessId);
@@ -619,15 +738,21 @@
     }
   }
 
-  function sysOneBadgeClass(id) {
-    switch (id) {
-      case 'kev': return 'ok';
-      case 'jev-api': return 'pool3';
-      default: return 'muted';
-    }
+  /* ===================================================================
+     SYSTEM ONE LIFECYCLE API
+     =================================================================== */
+  function syncSavedSystemOneSlice(nextSysOne) {
+    if (!state.savedConfigJson) return;
+    try {
+      const savedObj = JSON.parse(state.savedConfigJson);
+      if (savedObj && savedObj.classifier) {
+        savedObj.classifier.system_one = { ...nextSysOne };
+        state.savedConfigJson = JSON.stringify(savedObj);
+      }
+    } catch (_) {}
   }
 
-  function applySystemOneStatus(data) {
+  function applySystemOneStatus(data, syncSaved) {
     if (!data || !Array.isArray(data.models)) return;
     state.systemOne = {
       active: data.active || '',
@@ -636,103 +761,110 @@
     if (state.config && state.config.classifier) {
       const prev = state.config.classifier.system_one || {};
       const activeObj = data.models.find(m => m.id === data.active) || null;
-      state.config.classifier.system_one = {
+      const updated = {
         ...prev,
         active_model: data.active || '',
         endpoint: activeObj && activeObj.endpoint ? activeObj.endpoint : (data.active ? (prev.endpoint || '') : ''),
         api_key_env: activeObj && activeObj.api_key_env ? activeObj.api_key_env : (prev.api_key_env || 'TYPESAFE_API_KEY')
       };
+      state.config.classifier.system_one = updated;
+      if (syncSaved) {
+        syncSavedSystemOneSlice(updated);
+        syncDirty();
+      }
     }
   }
 
   async function refreshSystemOneStatus() {
     try {
       const data = await apiFetch('/api/system-one');
-      applySystemOneStatus(data);
-      renderDecisionPage();
+      applySystemOneStatus(data, true);
+      renderClassifier();
     } catch (_) {}
   }
 
   async function installSystemOneModel(id, opts) {
     if (state.sysOneBusy.has(id)) return;
     state.sysOneBusy.set(id, id === 'jev-api' ? 'configuring' : 'installing');
-    renderDecisionPage();
+    renderClassifier();
     try {
-      const payload = opts || {};
       const data = await apiFetch(`/api/system-one/${encodeURIComponent(id)}/install`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(opts || {})
       });
-      applySystemOneStatus(data);
+      applySystemOneStatus(data, true);
       const modelObj = (data.models || []).find(m => m.id === id);
       const label = modelObj ? modelObj.name : id;
       if (id === 'jev-api' && modelObj && !modelObj.healthy) {
         const keyEnv = modelObj.api_key_env || 'TYPESAFE_API_KEY';
         showToast(`${label} configured (export ${keyEnv} to enable)`);
       } else {
-        showToast(`${label} installed and running`);
+        showToast(`${label} installed and active`);
       }
-      renderDecisionPage();
-      scheduleSimulate(true);
+      renderClassifier();
     } catch (err) {
       showToast(`System One install failed: ${err.message}`, true);
     } finally {
       state.sysOneBusy.delete(id);
-      renderDecisionPage();
+      renderClassifier();
     }
   }
 
   async function startSystemOneModel(id, activate) {
     if (state.sysOneBusy.has(id)) return;
     state.sysOneBusy.set(id, 'starting');
-    renderDecisionPage();
+    renderClassifier();
     try {
       const data = await apiFetch(`/api/system-one/${encodeURIComponent(id)}/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ activate: Boolean(activate) })
       });
-      applySystemOneStatus(data);
+      applySystemOneStatus(data, true);
       const modelObj = (data.models || []).find(m => m.id === id);
       const label = modelObj ? modelObj.name : id;
       showToast(activate ? `${label} is now active` : `${label} started`);
-      renderDecisionPage();
-      scheduleSimulate(true);
+      renderClassifier();
     } catch (err) {
       showToast(`System One start failed: ${err.message}`, true);
     } finally {
       state.sysOneBusy.delete(id);
-      renderDecisionPage();
+      renderClassifier();
     }
   }
 
   async function removeSystemOneModel(id) {
     if (state.sysOneBusy.has(id)) return;
     state.sysOneBusy.set(id, 'removing');
-    renderDecisionPage();
+    renderClassifier();
     try {
       const data = await apiFetch(`/api/system-one/${encodeURIComponent(id)}`, {
         method: 'DELETE'
       });
-      applySystemOneStatus(data);
+      applySystemOneStatus(data, true);
       const modelObj = (data.models || []).find(m => m.id === id);
       showToast(`Removed ${modelObj ? modelObj.name : id}`);
-      renderDecisionPage();
-      scheduleSimulate(true);
+      renderClassifier();
     } catch (err) {
       showToast(`System One remove failed: ${err.message}`, true);
     } finally {
       state.sysOneBusy.delete(id);
-      renderDecisionPage();
+      renderClassifier();
     }
   }
 
-  async function triggerSave() {
+  /* ===================================================================
+     SAVE / DISCARD CONFIG
+     =================================================================== */
+  async function saveConfig() {
     if (!state.config || state.saving) return;
     const saveBtn = document.getElementById('saveBtn');
     state.saving = true;
-    saveBtn.disabled = true;
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+    }
 
     try {
       const data = await apiFetch('/api/config', {
@@ -741,219 +873,214 @@
         body: JSON.stringify(state.config)
       });
       state.config = data.config;
+      editedDescLanes.clear();
+      state.savedConfigJson = JSON.stringify(state.config);
       state.savedYaml = data.yaml || '';
-      clearDirty();
+      syncDirty();
       renderAll();
-      scheduleSimulate(true);
       showToast(`Configuration saved to ${state.configPath}`);
     } catch (err) {
       showToast(`Save failed: ${err.message}`, true);
     } finally {
       state.saving = false;
-      saveBtn.disabled = false;
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save changes';
+      }
     }
   }
 
-  // --- Renderers ---
-  function renderNavigation() {
-    document.querySelectorAll('.step-tab').forEach(btn => {
-      const isActive = Number(btn.dataset.step) === state.step;
-      btn.classList.toggle('active', isActive);
-      if (isActive) btn.setAttribute('aria-current', 'step');
-      else btn.removeAttribute('aria-current');
-    });
-    document.querySelectorAll('.wizard-page').forEach(pg => {
-      pg.classList.toggle('hidden', Number(pg.dataset.page) !== state.step);
-    });
-
-    const prevBtn = document.getElementById('prevBtn');
-    prevBtn.disabled = state.step === 0;
-    prevBtn.innerHTML = `${ICONS.arrowLeft}<span>Back</span>`;
-
-    document.getElementById('stepCounter').textContent =
-      `Step 0${state.step + 1} of 0${STEPS.length}`;
-
-    const nextBtn = document.getElementById('nextBtn');
-    if (state.step === STEPS.length - 1) {
-      nextBtn.innerHTML = `<span>Save &amp; Finish</span>${ICONS.check}`;
-    } else {
-      nextBtn.innerHTML = `<span>Next: ${escHtml(STEPS[state.step + 1])}</span>${ICONS.arrowRight}`;
-    }
+  function discardConfig() {
+    if (!state.savedConfigJson) return;
+    state.config = JSON.parse(state.savedConfigJson);
+    editedDescLanes.clear();
+    state.addingLane = false;
+    syncDirty();
+    renderAll();
+    showToast('Unsaved changes discarded');
   }
 
+  /* ===================================================================
+     PAGE A: HARNESSES
+     =================================================================== */
   function renderHarnesses() {
     const grid = document.getElementById('harnessGrid');
+    if (!grid) return;
+
     if (!state.loaded) {
-      grid.innerHTML = `<div class="panel" style="padding:18px; color:var(--muted);">Loading harnesses...</div>`;
+      grid.innerHTML = `<div class="card card-pad" style="color:var(--text-3);">Loading harnesses...</div>`;
       return;
     }
-    grid.innerHTML = '';
 
-    state.harnesses.forEach(h => {
+    if (state.harnesses.length === 0) {
+      grid.innerHTML = `<div class="card card-pad" style="color:var(--text-3);">No harnesses registered.</div>`;
+      return;
+    }
+
+    grid.innerHTML = state.harnesses.map(h => {
       const enabled = isHarnessEnabled(h.id);
       const isRefreshing = state.refreshingHarnesses.has(h.id);
       const isSetupBusy = state.setupBusyHarnesses.has(h.id);
+      const isExpanded = state.expandedHarnesses.has(h.id);
       const setup = h.setup && h.setup.supported ? h.setup : null;
-      const card = document.createElement('section');
-      card.className = 'harness-panel' + (enabled ? '' : ' off');
-      card.setAttribute('aria-label', `${h.name} harness configuration`);
-
       const pools = Array.isArray(h.pools) ? h.pools : [];
+      const models = Array.isArray(h.models) ? h.models : [];
+      const warnings = Array.isArray(h.warnings) ? h.warnings : [];
+
       const poolsHtml = pools.map(p => {
         const noTelemetry = p.source === 'none';
-        const usedPct = Math.round(Number(p.effective_weekly_pct || 0));
-        const burstPct = Math.round(Number(p.effective_burst_5h_pct || 0));
+        const usedPct = Math.max(0, Math.min(100, Math.round(Number(p.effective_weekly_pct || 0))));
+        const burstPct = Math.max(0, Math.min(100, Math.round(Number(p.effective_burst_5h_pct || 0))));
         const daysLeft = Number(p.days_left ?? 7.0);
-        const elapsedPct = Math.round(Number(p.elapsed_frac || 0.08) * 100);
+        const elapsedPct = Math.max(0, Math.min(100, Math.round(Number(p.elapsed_frac || 0.08) * 100)));
         const pillCls = poolLevelPillClass(p);
         const pillText = noTelemetry ? 'No telemetry' : (p.stale ? `${p.label} · stale` : p.label);
-        const color = poolColorVar(h.id, p.pool_id);
+        const barColor = poolColorVar(h.id, p.pool_id);
         const leftMeta = noTelemetry
           ? '0% used · telemetry not yet recorded'
           : `${usedPct}% used · resets in ${daysLeft.toFixed(1)}d`;
         const rightMeta = p.inflight_count > 0
-          ? `5h burst: ${burstPct}% · ${p.inflight_count} in-flight`
-          : `5h burst: ${burstPct}%`;
+          ? `5h burst ${burstPct}% · ${p.inflight_count} in-flight`
+          : `5h burst ${burstPct}%`;
 
         return `
-          <div class="pool-band">
-            <div class="quota-row">
-              <span class="quota-pool-name">${escHtml(p.pool_label || p.pool_id)}</span>
-              <span class="pill ${pillCls}">${escHtml(pillText)}</span>
+          <div class="pool-item">
+            <div class="pool-head">
+              <span class="pool-name">${esc(p.pool_label || p.pool_id)}</span>
+              <span class="pill ${pillCls}">${esc(pillText)}</span>
             </div>
-            <div class="meter" role="meter" aria-label="${escHtml(p.pool_label || p.pool_id)} weekly quota usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${usedPct}">
-              <div class="meter-fill" style="width:${usedPct}%; background:${color};"></div>
-              <div class="meter-tick" style="left:${elapsedPct}%;" title="Elapsed time in 7d window"></div>
+            <div class="meter-bar" role="meter" aria-label="${esc(p.pool_label || p.pool_id)} weekly quota usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${usedPct}">
+              <div class="meter-fill" style="width:${usedPct}%; background:${barColor};"></div>
+              <div class="meter-pace" style="left:${elapsedPct}%;" title="Expected weekly pace"></div>
             </div>
-            <div class="quota-row quota-meta">
-              <span>${escHtml(leftMeta)}</span>
-              <span>${escHtml(rightMeta)}</span>
+            <div class="pool-foot num">
+              <span>${esc(leftMeta)}</span>
+              <span>${esc(rightMeta)}</span>
             </div>
           </div>
         `;
       }).join('');
 
-      const warnings = Array.isArray(h.warnings) ? h.warnings : [];
-      let warningsHtml = '';
-      let setupBandHtml = '';
+      const warningsHtml = warnings.length
+        ? `<div class="harness-warnings">${warnings.map(w => `
+            <div class="harness-warning-line">${ICONS.alert}<span>${esc(w)}</span></div>
+          `).join('')}</div>`
+        : '';
 
-      if (setup && !setup.installed) {
-        const installLabel = isSetupBusy ? 'Setting up...' : (setup.action_label || 'Set up telemetry');
-        const installBtnHtml = `<button type="button" class="btn-accent-outline harness-setup-btn" data-setup-install="${escHtml(h.id)}" ${isSetupBusy ? 'disabled' : ''} title="${escHtml(setup.description || 'Set up telemetry shim')}" aria-label="Set up telemetry for ${escHtml(h.name)}">${ICONS.terminal}<span>${escHtml(installLabel)}</span></button>`;
-        if (warnings.length) {
-          warningsHtml = `
-            <div class="harness-warnings has-action">
-              <div class="harness-warnings-list">
-                ${warnings.map(w => `<div class="harness-warning-line">${escHtml(w)}</div>`).join('')}
-              </div>
-              ${installBtnHtml}
-            </div>
+      const modelsDrawerHtml = isExpanded
+        ? `<div class="models-drawer">
+            ${models.length
+              ? models.map(m => `
+                  <div class="model-line">
+                    <span style="font-weight:500;">${esc(m.label || m.id)}</span>
+                    <span class="model-efforts">${Array.isArray(m.efforts) && m.efforts.length ? esc(m.efforts.join(' · ')) : 'Fixed effort'}</span>
+                  </div>
+                `).join('')
+              : `<div class="model-empty">No models discovered yet. Click Refresh to query <span class="mono">${esc(h.discovery_cmd || h.id)}</span>.</div>`}
+          </div>`
+        : '';
+
+      let telemetryFooterHtml = `<span style="font-size:12.5px; color:var(--text-3);">Built-in telemetry</span>`;
+      if (setup) {
+        if (!setup.installed) {
+          const label = isSetupBusy ? 'Setting up...' : (setup.action_label || 'Set up telemetry');
+          telemetryFooterHtml = `
+            <button type="button" class="btn ghost sm" data-setup-install="${esc(h.id)}" ${isSetupBusy ? 'disabled' : ''} title="${esc(setup.description || 'Set up telemetry shim')}">
+              <span class="telemetry-dot" style="background:var(--warn);"></span>
+              <span>${esc(label)}</span>
+            </button>
           `;
         } else {
-          setupBandHtml = `
-            <div class="harness-setup-band">
-              <span class="harness-setup-note">Telemetry shim not installed</span>
-              ${installBtnHtml}
-            </div>
-          `;
-        }
-      } else {
-        if (warnings.length) {
-          warningsHtml = `<div class="harness-warnings">${warnings.map(w => `<div class="harness-warning-line">${escHtml(w)}</div>`).join('')}</div>`;
-        }
-        if (setup && setup.installed) {
+          const awaiting = isHarnessAwaitingTelemetry(h);
           const uninstallLabel = isSetupBusy ? 'Uninstalling...' : (setup.action_label || 'Uninstall shim');
-          const awaitingTelemetry = isHarnessAwaitingTelemetry(h);
-          const listeningHtml = awaitingTelemetry
-            ? `<span class="harness-setup-listening" aria-live="polite"><span class="listening-dot" aria-hidden="true"></span><span>Listening for live telemetry...</span></span>`
-            : '';
-          setupBandHtml = `
-            <div class="harness-setup-band">
-              <div class="harness-setup-status">
-                <span class="pill ok">${ICONS.check}<span>Telemetry shim installed</span></span>
-                ${listeningHtml}
-              </div>
-              <button type="button" class="btn-secondary harness-setup-btn" data-setup-uninstall="${escHtml(h.id)}" ${isSetupBusy ? 'disabled' : ''} title="${escHtml(setup.description || 'Uninstall telemetry shim')}" aria-label="Uninstall telemetry shim for ${escHtml(h.name)}">${ICONS.x}<span>${escHtml(uninstallLabel)}</span></button>
+          const statusEl = awaiting
+            ? `<span class="telemetry-listening" aria-live="polite"><span class="listening-dot" aria-hidden="true"></span><span>Listening for live telemetry...</span></span>`
+            : `<span style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--text-2);"><span class="telemetry-dot" style="background:var(--ok);"></span><span>Telemetry active</span></span>`;
+          telemetryFooterHtml = `
+            <div class="harness-telemetry-area">
+              ${statusEl}
+              <button type="button" class="btn ghost sm" data-setup-uninstall="${esc(h.id)}" ${isSetupBusy ? 'disabled' : ''} title="${esc(setup.description || 'Uninstall telemetry shim')}">${esc(uninstallLabel)}</button>
             </div>
           `;
         }
       }
 
-      const models = Array.isArray(h.models) ? h.models : [];
-      const modelsHtml = models.length
-        ? models.map(m => `
-            <div class="model-row">
-              <span class="model-label">${escHtml(m.label || m.id)}</span>
-              <span class="effort-list">${m.efforts && m.efforts.length ? escHtml(m.efforts.join(' · ')) : 'fixed'}</span>
-            </div>
-          `).join('')
-        : `<div class="model-empty">No models discovered yet. Click Refresh to query <code>${escHtml(h.discovery_cmd)}</code>.</div>`;
-
-      const lastSyncedText = h.last_synced
-        ? `last synced ${formatLastSynced(h.last_synced)}`
-        : 'not synced yet';
+      const lastSyncedText = h.last_synced ? `last synced ${formatLastSynced(h.last_synced)}` : 'not synced yet';
       const refreshTitle = isRefreshing
         ? `Refreshing models & quota for ${h.name}...`
         : `Refresh models & quota (${lastSyncedText})`;
-      const refreshAriaLabel = isRefreshing
-        ? `Refreshing models and quota for ${h.name}`
-        : `Refresh models and quota for ${h.name}`;
 
-      card.innerHTML = `
-        <div class="harness-head">
-          <div class="harness-ident">
-            <span class="swatch ${harnessSwatchClass(h.id)}" aria-hidden="true"></span>
-            <div>
-              <div class="harness-title">${escHtml(h.name)}</div>
-              <div class="harness-source">${escHtml(h.source_label)}</div>
+      return `
+        <section class="card harness-card ${enabled ? '' : 'disabled'}" aria-label="${esc(h.name)} harness">
+          <div class="harness-top">
+            <div class="harness-id">
+              <span class="harness-dot" style="background:${harnessColorVar(h.id)};"></span>
+              <div style="min-width:0;">
+                <div class="harness-name">${esc(h.name)}</div>
+                <div class="harness-meta">${esc(h.source_label || h.discovery_cmd || h.id)}</div>
+              </div>
+            </div>
+            <div class="harness-controls">
+              <button type="button" class="btn ghost icon-only${isRefreshing ? ' is-refreshing' : ''}" data-refresh="${esc(h.id)}" ${isRefreshing ? 'disabled' : ''} title="${esc(refreshTitle)}" aria-label="${esc(refreshTitle)}">
+                ${ICONS.refresh}
+              </button>
+              <label class="toggle" title="Enable or disable ${esc(h.name)}">
+                <input type="checkbox" data-toggle="${esc(h.id)}" ${enabled ? 'checked' : ''} aria-label="Enable ${esc(h.name)}" />
+                <span class="toggle-track"></span>
+              </label>
             </div>
           </div>
-          <div class="harness-head-actions">
-            <button type="button" class="harness-refresh-btn${isRefreshing ? ' is-refreshing' : ''}" data-refresh="${escHtml(h.id)}" ${isRefreshing ? 'disabled' : ''} aria-label="${escHtml(refreshAriaLabel)}" title="${escHtml(refreshTitle)}">${ICONS.refresh}</button>
-            <label class="switch" title="Enable or disable ${escHtml(h.name)}">
-              <input type="checkbox" data-htoggle="${escHtml(h.id)}" ${enabled ? 'checked' : ''} aria-label="Enable ${escHtml(h.name)}" />
-              <span class="slider-toggle"></span>
-            </label>
+
+          <div class="pool-list">${poolsHtml}</div>
+          ${warningsHtml}
+
+          <div class="harness-bottom">
+            ${modelsDrawerHtml}
+            <div class="harness-footer">
+              <button type="button" class="disclosure-btn" data-expand="${esc(h.id)}" aria-expanded="${isExpanded}">
+                <span class="num">${models.length} model${models.length === 1 ? '' : 's'} discovered</span>
+                ${ICONS.chevronDown}
+              </button>
+              ${telemetryFooterHtml}
+            </div>
           </div>
-        </div>
-        ${poolsHtml}
-        ${warningsHtml}
-        ${setupBandHtml}
-        <div class="discovered-band">
-          <div class="model-list">${modelsHtml}</div>
-        </div>
+        </section>
       `;
-      grid.appendChild(card);
-    });
+    }).join('');
 
-    grid.querySelectorAll('[data-htoggle]').forEach(inp => {
-      inp.onchange = () => {
-        setHarnessEnabled(inp.dataset.htoggle, inp.checked);
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+    grid.querySelectorAll('[data-toggle]').forEach(el => {
+      el.onchange = () => {
+        setHarnessEnabled(el.dataset.toggle, el.checked);
+        markChanged();
+        renderHarnesses();
       };
     });
 
-    grid.querySelectorAll('[data-refresh]').forEach(btn => {
-      btn.onclick = () => {
-        refreshHarness(btn.dataset.refresh);
+    grid.querySelectorAll('[data-expand]').forEach(el => {
+      el.onclick = () => {
+        const id = el.dataset.expand;
+        if (state.expandedHarnesses.has(id)) state.expandedHarnesses.delete(id);
+        else state.expandedHarnesses.add(id);
+        renderHarnesses();
       };
     });
 
-    grid.querySelectorAll('[data-setup-install]').forEach(btn => {
-      btn.onclick = () => {
-        setupHarnessTelemetry(btn.dataset.setupInstall);
-      };
+    grid.querySelectorAll('[data-refresh]').forEach(el => {
+      el.onclick = () => refreshHarness(el.dataset.refresh, false);
     });
 
-    grid.querySelectorAll('[data-setup-uninstall]').forEach(btn => {
-      btn.onclick = () => {
-        uninstallHarnessTelemetry(btn.dataset.setupUninstall);
-      };
+    grid.querySelectorAll('[data-setup-install]').forEach(el => {
+      el.onclick = () => setupHarnessTelemetry(el.dataset.setupInstall);
+    });
+
+    grid.querySelectorAll('[data-setup-uninstall]').forEach(el => {
+      el.onclick = () => uninstallHarnessTelemetry(el.dataset.setupUninstall);
     });
   }
 
+  /* ===================================================================
+     PAGE B: ROUTING LANES (UNIFIED MASTER / DETAIL)
+     =================================================================== */
   function commitNewLane(rawName) {
     const trimmed = (rawName || '').trim();
     if (!trimmed || !state.config) return;
@@ -967,6 +1094,7 @@
     state.config.lanes.push({
       id,
       name: trimmed,
+      description: '',
       default: false,
       reserve_ttl: '10m',
       tags: [id],
@@ -974,22 +1102,25 @@
     });
     state.addingLane = false;
     state.selectedLaneId = id;
-    markDirty();
-    renderAll();
-    scheduleSimulate(true);
+    markChanged();
+    renderLanes();
+    renderClassifier();
+    renderAuditFilters();
   }
 
   function renderLanes() {
     const master = document.getElementById('laneMaster');
-    const detail = document.getElementById('laneDetail');
+    const detail = document.getElementById('laneEditorCard');
+    if (!master || !detail) return;
+
     if (!state.config || !Array.isArray(state.config.lanes) || state.config.lanes.length === 0) {
       master.innerHTML = '';
-      detail.innerHTML = '';
+      detail.innerHTML = `<div style="padding:24px; color:var(--text-3);">Loading routing lanes...</div>`;
       return;
     }
 
     const lanes = state.config.lanes;
-    if (!lanes.find(l => l.id === state.selectedLaneId)) {
+    if (!lanes.some(l => l.id === state.selectedLaneId)) {
       state.selectedLaneId = lanes[0].id;
     }
 
@@ -997,48 +1128,55 @@
       const isActive = l.id === state.selectedLaneId;
       const tags = Array.isArray(l.tags) ? l.tags : [];
       const fbs = Array.isArray(l.fallbacks) ? l.fallbacks : [];
+      const first = fbs[0];
+      const primaryLabel = first ? getModelLabel(first.harness, first.model) : 'Unconfigured';
+      const moreCount = Math.max(0, fbs.length - 1);
+      const isDefaultFallback = l.id === state.config.default_lane;
+
       return `
-      <button type="button" class="master-item ${isActive ? 'active' : ''}" data-selectlane="${escHtml(l.id)}" aria-current="${isActive ? 'true' : 'false'}">
-        <div class="master-name">
-          <span>${escHtml(l.name)}</span>
-          ${isActive ? '<span class="master-active-dot" aria-hidden="true"></span>' : ''}
-        </div>
-        <div class="master-meta">${tags.length} tag${tags.length === 1 ? '' : 's'} · ${fbs.length} fallback${fbs.length === 1 ? '' : 's'}</div>
-      </button>
-    `;
+        <button type="button" class="lane-master-item ${isActive ? 'active' : ''}" data-lane="${esc(l.id)}" aria-current="${isActive ? 'true' : 'false'}">
+          <div class="lane-master-top">
+            <span class="lane-master-name">${esc(l.name)}</span>
+            ${isDefaultFallback ? `<span class="pill neutral" style="font-size:10.5px; padding:1px 7px;">Fallback</span>` : ''}
+          </div>
+          <div class="lane-master-primary">${esc(primaryLabel)}${moreCount ? ` → +${moreCount}` : ''}</div>
+          <div class="lane-master-meta num">${tags.length} tag${tags.length === 1 ? '' : 's'} · ${fbs.length} choice${fbs.length === 1 ? '' : 's'}</div>
+        </button>
+      `;
     }).join('');
 
-    const addLaneAreaHtml = state.addingLane
+    const footerHtml = state.addingLane
       ? `
-        <form class="inline-add-lane" id="inlineAddLaneForm">
-          <input type="text" id="newLaneNameInput" placeholder="e.g. Frontend, Migrations..." aria-label="New custom lane name" autocomplete="off" />
-          <div class="inline-add-actions">
-            <button type="submit" class="btn-accent-outline" id="confirmAddLaneBtn">${ICONS.check}<span>Add</span></button>
-            <button type="button" class="btn-secondary" id="cancelAddLaneBtn">${ICONS.x}<span>Cancel</span></button>
+        <form class="inline-add-box" id="newLaneForm">
+          <input type="text" class="input-clean" id="newLaneInput" placeholder="e.g. Frontend, Migrations..." aria-label="New custom lane name" autocomplete="off" />
+          <div style="display:flex; gap:6px;">
+            <button type="submit" class="btn primary sm" style="flex:1;">Create</button>
+            <button type="button" class="btn ghost sm" id="cancelLaneBtn" style="flex:1;">Cancel</button>
           </div>
         </form>
       `
-      : `<button type="button" class="btn-ghost-dashed" id="addLaneBtn">${ICONS.plus}<span>Add Custom Lane</span></button>`;
+      : `<button type="button" class="btn sm" id="startAddLane" style="width:100%;">${ICONS.plus}<span>Add custom lane</span></button>`;
 
     master.innerHTML = `
-      <div class="master-head">Lanes (<span class="tabular">${lanes.length}</span>)</div>
-      <div class="master-list">${masterItemsHtml}</div>
-      <div class="master-footer">${addLaneAreaHtml}</div>
+      <div class="lanes-master-head">
+        <span>Lanes</span>
+        <span class="num">${lanes.length}</span>
+      </div>
+      <div class="lanes-master-list">${masterItemsHtml}</div>
+      <div class="lanes-master-foot">${footerHtml}</div>
     `;
 
-    master.querySelectorAll('[data-selectlane]').forEach(btn => {
-      btn.onclick = () => {
-        state.selectedLaneId = btn.dataset.selectlane;
+    master.querySelectorAll('[data-lane]').forEach(b => {
+      b.onclick = () => {
+        state.selectedLaneId = b.dataset.lane;
         renderLanes();
       };
     });
 
     if (state.addingLane) {
-      const form = document.getElementById('inlineAddLaneForm');
-      const inp = document.getElementById('newLaneNameInput');
-      const cancelBtn = document.getElementById('cancelAddLaneBtn');
+      const inp = document.getElementById('newLaneInput');
       setTimeout(() => inp && inp.focus(), 0);
-      form.onsubmit = e => {
+      document.getElementById('newLaneForm').onsubmit = e => {
         e.preventDefault();
         commitNewLane(inp.value);
       };
@@ -1047,39 +1185,35 @@
           e.preventDefault();
           state.addingLane = false;
           renderLanes();
-          setTimeout(() => {
-            const addBtn = document.getElementById('addLaneBtn');
-            if (addBtn) addBtn.focus();
-          }, 0);
         }
       };
-      cancelBtn.onclick = () => {
+      document.getElementById('cancelLaneBtn').onclick = () => {
         state.addingLane = false;
         renderLanes();
-        setTimeout(() => {
-          const addBtn = document.getElementById('addLaneBtn');
-          if (addBtn) addBtn.focus();
-        }, 0);
       };
     } else {
-      document.getElementById('addLaneBtn').onclick = () => {
+      document.getElementById('startAddLane').onclick = () => {
         state.addingLane = true;
         renderLanes();
       };
     }
 
-    // Detail Pane for selected lane
+    // Detail pane for selected lane
     const lane = lanes.find(l => l.id === state.selectedLaneId);
     if (!Array.isArray(lane.tags)) lane.tags = [];
     if (!Array.isArray(lane.fallbacks)) lane.fallbacks = [];
 
     const isCustom = !lane.default && lanes.length > 1;
+    const isDefaultFallback = lane.id === state.config.default_lane;
+    const displayedDesc = (typeof lane.description === 'string' && lane.description.trim() !== '')
+      ? lane.description
+      : (editedDescLanes.has(lane.id) ? (lane.description || '') : (DEFAULT_LANE_DESCRIPTIONS[lane.id] || ''));
 
-    const tagsHtml = lane.tags.map((t, ti) =>
-      `<span class="tag-chip"><span>${escHtml(t)}</span><button type="button" title="Remove tag ${escHtml(t)}" aria-label="Remove tag ${escHtml(t)}" data-rmtag="${ti}">${ICONS.x}</button></span>`
-    ).join('');
+    const descPlaceholder = DEFAULT_LANE_DESCRIPTIONS[lane.id]
+      ? 'Leave blank to use built-in default, or describe what tasks belong in this lane...'
+      : 'Describe what kind of tasks belong in this lane...';
 
-    // Build available harnesses list (registered harnesses + any referenced in fallbacks).
+    // Known harnesses (registered + any referenced in fallbacks)
     const knownHarnesses = state.harnesses.slice();
     lane.fallbacks.forEach(fb => {
       if (!knownHarnesses.some(h => h.id === fb.harness)) {
@@ -1087,52 +1221,45 @@
       }
     });
 
-    const fbRowsHtml = lane.fallbacks.map((fb, idx) => {
-      const ord = idx === 0 ? '1st' : idx === 1 ? '2nd' : idx === 2 ? '3rd' : (idx + 1) + 'th';
-      const harnessOpts = knownHarnesses.map(h =>
-        `<option value="${escHtml(h.id)}" ${h.id === fb.harness ? 'selected' : ''}>${escHtml(h.name)}</option>`
-      ).join('');
-
-      const hObj = knownHarnesses.find(h => h.id === fb.harness) || { id: fb.harness, models: [] };
+    const fbCardsHtml = lane.fallbacks.map((fb, idx) => {
+      const hObj = knownHarnesses.find(h => h.id === fb.harness) || { id: fb.harness, name: fb.harness, models: [] };
       const catalogModels = Array.isArray(hObj.models) ? hObj.models : [];
-      const hasCurrentModel = catalogModels.some(m => m.id === fb.model);
-      const modelOptionsList = catalogModels.slice();
-      if (!hasCurrentModel && fb.model) {
-        modelOptionsList.unshift({
+      const modelList = catalogModels.slice();
+      if (fb.model && !modelList.some(m => m.id === fb.model)) {
+        modelList.unshift({
           id: fb.model,
           label: `${fb.model} (configured)`,
           efforts: fb.effort ? [fb.effort] : []
         });
       }
-
-      const modelOpts = modelOptionsList.map(m =>
-        `<option value="${escHtml(m.id)}" ${m.id === fb.model ? 'selected' : ''}>${escHtml(m.label || m.id)}</option>`
-      ).join('');
-
-      const mObj = modelOptionsList.find(m => m.id === fb.model) || { efforts: [] };
+      const mObj = modelList.find(m => m.id === fb.model) || { efforts: [] };
       const efforts = Array.isArray(mObj.efforts) ? mObj.efforts.slice() : [];
       if (fb.effort && efforts.length > 0 && !efforts.includes(fb.effort)) {
         efforts.push(fb.effort);
       }
-      const effortOpts = efforts.length
-        ? efforts.map(e => `<option value="${escHtml(e)}" ${e === fb.effort ? 'selected' : ''}>Effort: ${escHtml(e)}</option>`).join('')
-        : `<option value="">Effort: fixed</option>`;
-
       const isFirst = idx === 0;
       const isLast = idx === lane.fallbacks.length - 1;
 
       return `
-        <div class="fb-row" draggable="true" data-idx="${idx}">
-          <span class="drag-handle" title="Drag to reorder" aria-hidden="true">${ICONS.grip}</span>
-          <span class="rank-pill">${ord}</span>
-          <select class="ap-select" data-fb-harness="${idx}" aria-label="Fallback ${ord} harness">${harnessOpts}</select>
-          <select class="ap-select" data-fb-model="${idx}" aria-label="Fallback ${ord} model">${modelOpts}</select>
-          <select class="ap-select" data-fb-effort="${idx}" aria-label="Fallback ${ord} effort level" ${efforts.length ? '' : 'disabled'}>${effortOpts}</select>
-          <div class="fb-actions">
-            <button type="button" class="icon-btn" data-move-up="${idx}" title="Move up" aria-label="Move ${ord} fallback up" ${isFirst ? 'disabled' : ''}>${ICONS.chevronUp}</button>
-            <button type="button" class="icon-btn" data-move-down="${idx}" title="Move down" aria-label="Move ${ord} fallback down" ${isLast ? 'disabled' : ''}>${ICONS.chevronDown}</button>
+        <div class="fb-card" draggable="true" data-fbidx="${idx}">
+          <span class="fb-grip" title="Drag to reorder" aria-hidden="true">${ICONS.grip}</span>
+          <span class="fb-rank num">${idx + 1}</span>
+          <select class="select-clean" data-fbh="${idx}" aria-label="Fallback #${idx + 1} harness">
+            ${knownHarnesses.map(x => `<option value="${esc(x.id)}" ${x.id === fb.harness ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}
+          </select>
+          <select class="select-clean" data-fbm="${idx}" aria-label="Fallback #${idx + 1} model">
+            ${modelList.map(x => `<option value="${esc(x.id)}" ${x.id === fb.model ? 'selected' : ''}>${esc(x.label || x.id)}</option>`).join('')}
+          </select>
+          <select class="select-clean" data-fbe="${idx}" aria-label="Fallback #${idx + 1} effort" ${efforts.length ? '' : 'disabled'}>
+            ${efforts.length
+              ? efforts.map(e => `<option value="${esc(e)}" ${e === fb.effort ? 'selected' : ''}>${esc(e[0].toUpperCase() + e.slice(1))} effort</option>`).join('')
+              : `<option value="">Fixed effort</option>`}
+          </select>
+          <div class="fb-btns">
+            <button type="button" class="btn ghost icon-only" data-up="${idx}" ${isFirst ? 'disabled' : ''} title="Move up" aria-label="Move fallback #${idx + 1} up">${ICONS.chevronUp}</button>
+            <button type="button" class="btn ghost icon-only" data-down="${idx}" ${isLast ? 'disabled' : ''} title="Move down" aria-label="Move fallback #${idx + 1} down">${ICONS.chevronDown}</button>
             ${lane.fallbacks.length > 1
-              ? `<button type="button" class="icon-btn danger" title="Remove fallback" aria-label="Remove ${ord} fallback" data-rmfb="${idx}">${ICONS.x}</button>`
+              ? `<button type="button" class="btn ghost icon-only" data-rmfb="${idx}" title="Remove fallback" aria-label="Remove fallback #${idx + 1}">${ICONS.x}</button>`
               : ''}
           </div>
         </div>
@@ -1140,664 +1267,861 @@
     }).join('');
 
     detail.innerHTML = `
-      <div class="detail-head">
-        <input class="lane-name-input" id="laneNameInput" value="${escHtml(lane.name)}" aria-label="Lane name" />
+      <div class="lane-editor-head">
+        <div style="min-width:0; flex:1;">
+          <input class="lane-title-input" id="laneNameField" value="${esc(lane.name)}" aria-label="Lane name" />
+          <textarea class="lane-desc-input" id="laneDescField" rows="2" placeholder="${esc(descPlaceholder)}" aria-label="Lane description">${esc(displayedDesc)}</textarea>
+          <div class="lane-desc-hint">Guides System One &amp; Harness LLM classifiers when deciding what work belongs in this lane.</div>
+        </div>
         ${isCustom
-          ? `<button type="button" class="btn-secondary" id="delLaneBtn" aria-label="Delete lane ${escHtml(lane.name)}">${ICONS.x}<span>Delete lane</span></button>`
-          : `<span class="pill muted mono">Default lane</span>`}
+          ? `<button type="button" class="btn danger-ghost sm" id="deleteLaneBtn">Delete lane</button>`
+          : `<span class="pill neutral">${isDefaultFallback ? 'Default fallback lane' : 'Built-in lane'}</span>`}
       </div>
 
-      <div class="detail-band">
-        <div class="sub-label">
-          <span>Classification Tags</span>
-          <span class="sub-hint">Type keyword + Enter</span>
-        </div>
-        <div class="tags-box">
-          ${tagsHtml}
-          <input class="tag-input" id="addTagInput" type="text" placeholder="Add tag..." aria-label="Add classification tag" />
+      <div class="editor-section">
+        <div class="section-label"><h3>When to pick this lane (Tags)</h3><span>Press Enter to add</span></div>
+        <p class="section-help">Incoming task prompts matching these keywords route into <strong>${esc(lane.name)}</strong>.</p>
+        <div class="tags-well">
+          ${lane.tags.map((t, i) => `<span class="tag">${esc(t)}<button type="button" data-rmtag="${i}" aria-label="Remove tag ${esc(t)}">${ICONS.x}</button></span>`).join('')}
+          <input class="tag-input" id="addTagField" type="text" placeholder="Add keyword..." aria-label="Add classification keyword" />
         </div>
       </div>
 
-      <div class="detail-band">
-        <div class="sub-label">
-          <span>Fallback Order (Top to Bottom)</span>
-          <span class="sub-hint">Drag handle or use up/down controls</span>
-        </div>
-        <div class="fallback-stack" id="fbStack">
-          <div class="fb-list">${fbRowsHtml}</div>
-          <button type="button" class="btn-ghost-dashed" id="addFbBtn">${ICONS.plus}<span>Add fallback option</span></button>
-        </div>
+      <div class="editor-section">
+        <div class="section-label"><h3>Model fallback order</h3><span>Drag or use arrows to reorder</span></div>
+        <p class="section-help">Tries <strong>#1</strong> first. If its harness is off or its quota pool is running hot, automatically steps down the list.</p>
+        <div class="fallback-cards" id="fbList">${fbCardsHtml}</div>
+        <button type="button" class="btn ghost sm" id="addFbBtn" style="margin-top:12px;">${ICONS.plus}<span>Add fallback choice</span></button>
       </div>
     `;
 
-    document.getElementById('laneNameInput').onchange = e => {
+    document.getElementById('laneNameField').onchange = e => {
       if (e.target.value.trim()) {
         lane.name = e.target.value.trim();
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+        markChanged();
+        renderLanes();
+        renderClassifier();
+        renderAuditFilters();
       }
     };
 
-    const delLaneBtn = document.getElementById('delLaneBtn');
-    if (delLaneBtn) {
-      delLaneBtn.onclick = () => {
+    document.getElementById('laneDescField').oninput = e => {
+      lane.description = e.target.value;
+      editedDescLanes.add(lane.id);
+      markChanged();
+    };
+
+    const delBtn = document.getElementById('deleteLaneBtn');
+    if (delBtn) {
+      delBtn.onclick = () => {
         state.config.lanes = state.config.lanes.filter(l => l.id !== lane.id);
         if (state.config.default_lane === lane.id && state.config.lanes.length > 0) {
           state.config.default_lane = state.config.lanes[0].id;
         }
         state.selectedLaneId = state.config.lanes[0].id;
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+        markChanged();
+        renderLanes();
+        renderClassifier();
+        renderAuditFilters();
       };
     }
 
-    detail.querySelectorAll('[data-rmtag]').forEach(btn => {
-      btn.onclick = () => {
-        lane.tags.splice(Number(btn.dataset.rmtag), 1);
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+    detail.querySelectorAll('[data-rmtag]').forEach(b => {
+      b.onclick = () => {
+        lane.tags.splice(Number(b.dataset.rmtag), 1);
+        markChanged();
+        renderLanes();
+        renderClassifier();
       };
     });
 
-    document.getElementById('addTagInput').onkeydown = e => {
+    document.getElementById('addTagField').onkeydown = e => {
       if (e.key === 'Enter' && e.target.value.trim()) {
         e.preventDefault();
-        const val = e.target.value.trim().toLowerCase();
-        if (!lane.tags.includes(val)) lane.tags.push(val);
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
-        setTimeout(() => {
-          const inp = document.getElementById('addTagInput');
-          if (inp) inp.focus();
-        }, 0);
+        const t = e.target.value.trim().toLowerCase();
+        if (!lane.tags.includes(t)) lane.tags.push(t);
+        markChanged();
+        renderLanes();
+        renderClassifier();
+        setTimeout(() => document.getElementById('addTagField')?.focus(), 0);
       }
     };
 
-    // Cascade Harness -> Model -> Effort
-    detail.querySelectorAll('[data-fb-harness]').forEach(sel => {
-      sel.onchange = () => {
-        const idx = Number(sel.dataset.fbHarness);
-        const newH = sel.value;
-        const hObj = getHarnessById(newH);
-        const firstModel = hObj && hObj.models && hObj.models.length ? hObj.models[0] : null;
+    detail.querySelectorAll('[data-fbh]').forEach(s => {
+      s.onchange = () => {
+        const idx = Number(s.dataset.fbh);
+        const hObj = getHarnessById(s.value);
+        const firstModel = hObj && Array.isArray(hObj.models) && hObj.models.length ? hObj.models[0] : null;
         if (firstModel) {
-          const eff = firstModel.efforts && firstModel.efforts.length
+          const eff = Array.isArray(firstModel.efforts) && firstModel.efforts.length
             ? firstModel.efforts[Math.min(1, firstModel.efforts.length - 1)]
             : '';
-          lane.fallbacks[idx] = { harness: newH, model: firstModel.id, effort: eff };
+          lane.fallbacks[idx] = { harness: s.value, model: firstModel.id, effort: eff };
         } else {
-          lane.fallbacks[idx] = { harness: newH, model: lane.fallbacks[idx].model || 'default', effort: '' };
+          lane.fallbacks[idx] = { harness: s.value, model: lane.fallbacks[idx].model || 'default', effort: '' };
         }
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+        markChanged();
+        renderLanes();
       };
     });
 
-    detail.querySelectorAll('[data-fb-model]').forEach(sel => {
-      sel.onchange = () => {
-        const idx = Number(sel.dataset.fbModel);
+    detail.querySelectorAll('[data-fbm]').forEach(s => {
+      s.onchange = () => {
+        const idx = Number(s.dataset.fbm);
         const fb = lane.fallbacks[idx];
-        fb.model = sel.value;
-        const m = getModelMeta(fb.harness, sel.value);
+        fb.model = s.value;
+        const m = getModelMeta(fb.harness, fb.model);
         const efforts = m && Array.isArray(m.efforts) ? m.efforts : [];
-        if (efforts.length === 0) {
-          fb.effort = '';
-        } else if (!efforts.includes(fb.effort)) {
-          fb.effort = efforts[Math.min(1, efforts.length - 1)];
-        }
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+        if (efforts.length === 0) fb.effort = '';
+        else if (!efforts.includes(fb.effort)) fb.effort = efforts[Math.min(1, efforts.length - 1)];
+        markChanged();
+        renderLanes();
       };
     });
 
-    detail.querySelectorAll('[data-fb-effort]').forEach(sel => {
-      sel.onchange = () => {
-        lane.fallbacks[Number(sel.dataset.fbEffort)].effort = sel.value;
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+    detail.querySelectorAll('[data-fbe]').forEach(s => {
+      s.onchange = () => {
+        lane.fallbacks[Number(s.dataset.fbe)].effort = s.value;
+        markChanged();
       };
     });
 
-    // Keyboard Move Up / Move Down
-    detail.querySelectorAll('[data-move-up]').forEach(btn => {
-      btn.onclick = () => {
-        const idx = Number(btn.dataset.moveUp);
-        if (idx <= 0) return;
-        const [moved] = lane.fallbacks.splice(idx, 1);
-        lane.fallbacks.splice(idx - 1, 0, moved);
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+    detail.querySelectorAll('[data-up]').forEach(b => {
+      b.onclick = () => {
+        const i = Number(b.dataset.up);
+        if (i <= 0) return;
+        [lane.fallbacks[i - 1], lane.fallbacks[i]] = [lane.fallbacks[i], lane.fallbacks[i - 1]];
+        markChanged();
+        renderLanes();
         setTimeout(() => {
-          const target = document.querySelector(`[data-move-up="${idx - 1}"]`);
+          const target = detail.querySelector(`[data-up="${i - 1}"]`);
           if (target && !target.disabled) target.focus();
-          else {
-            const down = document.querySelector(`[data-move-down="${idx - 1}"]`);
-            if (down) down.focus();
-          }
+          else detail.querySelector(`[data-down="${i - 1}"]`)?.focus();
         }, 0);
       };
     });
 
-    detail.querySelectorAll('[data-move-down]').forEach(btn => {
-      btn.onclick = () => {
-        const idx = Number(btn.dataset.moveDown);
-        if (idx >= lane.fallbacks.length - 1) return;
-        const [moved] = lane.fallbacks.splice(idx, 1);
-        lane.fallbacks.splice(idx + 1, 0, moved);
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+    detail.querySelectorAll('[data-down]').forEach(b => {
+      b.onclick = () => {
+        const i = Number(b.dataset.down);
+        if (i >= lane.fallbacks.length - 1) return;
+        [lane.fallbacks[i + 1], lane.fallbacks[i]] = [lane.fallbacks[i], lane.fallbacks[i + 1]];
+        markChanged();
+        renderLanes();
         setTimeout(() => {
-          const target = document.querySelector(`[data-move-down="${idx + 1}"]`);
+          const target = detail.querySelector(`[data-down="${i + 1}"]`);
           if (target && !target.disabled) target.focus();
-          else {
-            const up = document.querySelector(`[data-move-up="${idx + 1}"]`);
-            if (up) up.focus();
-          }
+          else detail.querySelector(`[data-up="${i + 1}"]`)?.focus();
         }, 0);
       };
     });
 
-    detail.querySelectorAll('[data-rmfb]').forEach(btn => {
-      btn.onclick = () => {
-        lane.fallbacks.splice(Number(btn.dataset.rmfb), 1);
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+    detail.querySelectorAll('[data-rmfb]').forEach(b => {
+      b.onclick = () => {
+        lane.fallbacks.splice(Number(b.dataset.rmfb), 1);
+        markChanged();
+        renderLanes();
       };
     });
 
     document.getElementById('addFbBtn').onclick = () => {
       lane.fallbacks.push(getDefaultSingleFallback());
-      markDirty();
-      renderAll();
-      scheduleSimulate(true);
+      markChanged();
+      renderLanes();
     };
 
-    // Vertical Drag-and-Drop Reordering
-    const fbStack = document.getElementById('fbStack');
-    fbStack.querySelectorAll('.fb-row').forEach(row => {
-      row.addEventListener('dragstart', e => {
-        dragFromIdx = Number(row.dataset.idx);
+    detail.querySelectorAll('.fb-card').forEach(row => {
+      row.ondragstart = e => {
+        dragFromIdx = Number(row.dataset.fbidx);
         row.classList.add('dragging');
-        e.dataTransfer.effectAllowed = 'move';
-      });
-      row.addEventListener('dragend', () => {
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+      };
+      row.ondragend = () => {
         row.classList.remove('dragging');
-        fbStack.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+        detail.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
         dragFromIdx = null;
-      });
-      row.addEventListener('dragover', e => {
+      };
+      row.ondragover = e => {
         if (dragFromIdx === null) return;
         e.preventDefault();
         row.classList.add('drag-over');
-      });
-      row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
-      row.addEventListener('drop', e => {
+      };
+      row.ondragleave = () => row.classList.remove('drag-over');
+      row.ondrop = e => {
         e.preventDefault();
         row.classList.remove('drag-over');
-        const toIdx = Number(row.dataset.idx);
-        if (dragFromIdx === null || dragFromIdx === toIdx) return;
-        const [moved] = lane.fallbacks.splice(dragFromIdx, 1);
-        lane.fallbacks.splice(toIdx, 0, moved);
-        markDirty();
-        renderAll();
-        scheduleSimulate(true);
+        const to = Number(row.dataset.fbidx);
+        if (dragFromIdx === null || dragFromIdx === to) return;
+        const [item] = lane.fallbacks.splice(dragFromIdx, 1);
+        lane.fallbacks.splice(to, 0, item);
+        markChanged();
+        renderLanes();
+      };
+    });
+  }
+
+  /* ===================================================================
+     PAGE C: QUOTA POLICY
+     =================================================================== */
+  function renderPolicy() {
+    if (!state.config) return;
+    const currentPolicy = state.config.quota_policy || 'smart';
+
+    const policies = [
+      {
+        id: 'spread',
+        title: 'Spread Load',
+        desc: 'Share work across harnesses early so no single subscription runs hot mid-week.',
+        rule: 'Shifts routine tasks to #2 as soon as a pool runs ahead of weekly pace (>1.15×) or hits 75% 5h burst. Critical tasks keep #1 until 95%.',
+        zones: { primary: 52, spill: 43, stop: 5 },
+        zoneLabel: 'Spills early when >1.15× pace',
+        spillLegend: '#2 when hot'
+      },
+      {
+        id: 'smart',
+        title: 'Smart Pace',
+        recommended: true,
+        desc: 'Use your #1 choice freely for most of the week, then save the final ~25% for Critical tasks.',
+        rule: 'Shifts routine tasks to #2 only when a pool is both ahead of pace AND ≥75% weekly used. Critical tasks keep #1 until 95%.',
+        zones: { primary: 75, spill: 20, stop: 5 },
+        zoneLabel: 'Spills routine at ≥75% + hot',
+        spillLegend: 'Critical only (75–95%)'
+      },
+      {
+        id: 'quality',
+        title: 'Quality First',
+        desc: 'Stay on your top-ranked model as long as possible, even if you burn through quota faster.',
+        rule: 'Keeps using #1 through mid-week spikes and only steps down once weekly usage reaches 90% (or 5h burst hits 90%).',
+        zones: { primary: 90, spill: 5, stop: 5 },
+        zoneLabel: 'Stays on #1 until 90%',
+        spillLegend: 'Step down (90%)'
+      }
+    ];
+
+    const grid = document.getElementById('policyGrid');
+    if (grid) {
+      grid.innerHTML = policies.map(p => {
+        const isSel = currentPolicy === p.id;
+        return `
+          <button type="button" class="policy-row-card ${isSel ? 'selected' : ''}" data-pol="${p.id}" role="radio" aria-checked="${isSel}">
+            <span class="policy-radio" aria-hidden="true">${isSel ? ICONS.check : ''}</span>
+
+            <div class="policy-copy">
+              <div class="policy-title-row">
+                <span class="policy-name">${esc(p.title)}</span>
+                ${isSel ? `<span class="pill active-solid">Selected</span>` : ''}
+                ${p.recommended ? `<span class="pill ok">Recommended</span>` : ''}
+              </div>
+              <p class="policy-desc">${esc(p.desc)}</p>
+              <div class="policy-rule-line">${esc(p.rule)}</div>
+            </div>
+
+            <div class="policy-zone-box" aria-hidden="true">
+              <div class="zone-header">
+                <span>0%</span>
+                <span>${esc(p.zoneLabel)}</span>
+                <span>100%</span>
+              </div>
+              <div class="zone-bar">
+                <div class="zone-seg primary" style="width:${p.zones.primary}%;"></div>
+                <div class="zone-seg spill" style="width:${p.zones.spill}%;"></div>
+                <div class="zone-seg stop" style="width:${p.zones.stop}%;"></div>
+              </div>
+              <div class="zone-legend">
+                <span class="zone-legend-item"><span class="zone-swatch" style="background:var(--ok);"></span>#1 Model</span>
+                <span class="zone-legend-item"><span class="zone-swatch" style="background:var(--warn);"></span>${esc(p.spillLegend)}</span>
+                <span class="zone-legend-item"><span class="zone-swatch" style="background:var(--danger);"></span>95%</span>
+              </div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('[data-pol]').forEach(b => {
+        b.onclick = () => {
+          state.config.quota_policy = b.dataset.pol;
+          markChanged();
+          renderPolicy();
+        };
       });
-    });
+    }
+
+    const matrix = document.getElementById('policyMatrixTable');
+    if (matrix) {
+      const c = id => currentPolicy === id ? 'col-active' : '';
+      matrix.innerHTML = `
+        <thead>
+          <tr>
+            <th>Pool Condition</th>
+            <th class="${c('spread')}">Spread Load${currentPolicy === 'spread' ? ' (Active)' : ''}</th>
+            <th class="${c('smart')}">Smart Pace${currentPolicy === 'smart' ? ' (Active)' : ''}</th>
+            <th class="${c('quality')}">Quality First${currentPolicy === 'quality' ? ' (Active)' : ''}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>On pace</strong> or resetting in &lt;24h</td>
+            <td class="${c('spread')}">Use #1</td>
+            <td class="${c('smart')}">Use #1</td>
+            <td class="${c('quality')}">Use #1</td>
+          </tr>
+          <tr>
+            <td><strong>Ahead of pace</strong> (&gt;1.15×) or 5h burst ≥75%</td>
+            <td class="${c('spread')}">Step to #2 <span style="color:var(--text-3);">(Critical → #1)</span></td>
+            <td class="${c('smart')}">Use #1</td>
+            <td class="${c('quality')}">Use #1</td>
+          </tr>
+          <tr>
+            <td><strong>Running hot &amp; ≥75% weekly</strong></td>
+            <td class="${c('spread')}">Step to #2 <span style="color:var(--text-3);">(Critical → #1)</span></td>
+            <td class="${c('smart')}">Step to #2 <span style="color:var(--text-3);">(Critical → #1)</span></td>
+            <td class="${c('quality')}">Use #1</td>
+          </tr>
+          <tr>
+            <td><strong>≥90% weekly used</strong></td>
+            <td class="${c('spread')}">Step to #2 <span style="color:var(--text-3);">(Critical → #1)</span></td>
+            <td class="${c('smart')}">Step to #2 <span style="color:var(--text-3);">(Critical → #1)</span></td>
+            <td class="${c('quality')}">Step to #2</td>
+          </tr>
+          <tr>
+            <td><strong>≥95% weekly</strong> or <strong>≥90% 5h burst</strong></td>
+            <td class="${c('spread')}">Hard skip <span style="color:var(--text-3);">(even Critical)</span></td>
+            <td class="${c('smart')}">Hard skip <span style="color:var(--text-3);">(even Critical)</span></td>
+            <td class="${c('quality')}">Hard skip <span style="color:var(--text-3);">(even Critical)</span></td>
+          </tr>
+        </tbody>
+      `;
+    }
   }
 
-  function renderPolicyPage() {
+  /* ===================================================================
+     PAGE D: CLASSIFICATION
+     =================================================================== */
+  function renderClassifier() {
     if (!state.config) return;
-    document.querySelectorAll('#policyCards .choice-card').forEach(card => {
-      const selected = card.dataset.policy === state.config.quota_policy;
-      card.classList.toggle('selected', selected);
-      card.setAttribute('aria-pressed', String(selected));
-    });
-  }
+    const mode = (state.config.classifier && state.config.classifier.mode) || 'deterministic';
+    const sysOneCfg = (state.config.classifier && state.config.classifier.system_one) || { active_model: '', endpoint: '', api_key_env: 'TYPESAFE_API_KEY' };
+    const llmCfg = (state.config.classifier && state.config.classifier.llm) || { harness: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' };
 
-  function renderDecisionPage() {
-    if (!state.config) return;
-    const mode = state.config.classifier.mode || 'deterministic';
+    const sysModels = (state.systemOne && Array.isArray(state.systemOne.models) && state.systemOne.models.length > 0)
+      ? state.systemOne.models
+      : SYSTEM_ONE_FALLBACK.map(m => ({
+          ...m,
+          installed: false,
+          active: sysOneCfg.active_model === m.id,
+          healthy: false
+        }));
+    const activeSysId = (state.systemOne && state.systemOne.active) || sysOneCfg.active_model || '';
+    const activeSysObj = sysModels.find(m => m.id === activeSysId) || null;
 
-    document.querySelectorAll('#classifierCards .choice-card').forEach(card => {
-      const selected = card.dataset.cls === mode;
-      card.classList.toggle('selected', selected);
-      card.setAttribute('aria-pressed', String(selected));
-    });
+    let sysOneStatusText = 'Setup needed';
+    let sysOneStatusColor = 'var(--warn)';
+    if (activeSysObj && activeSysObj.installed) {
+      const shortName = activeSysObj.name.split(' ')[0];
+      if (activeSysObj.healthy) {
+        sysOneStatusText = activeSysObj.id === 'jev-api' ? `${shortName} healthy` : `${shortName} running`;
+        sysOneStatusColor = 'var(--ok)';
+      } else {
+        sysOneStatusText = activeSysObj.id === 'jev-api' ? `${shortName} needs key` : `${shortName} stopped`;
+      }
+    }
 
-    document.getElementById('clsPanelDet').classList.toggle('hidden', mode !== 'deterministic');
-    document.getElementById('clsPanelSysOne').classList.toggle('hidden', mode !== 'system_one');
-    document.getElementById('clsPanelLlm').classList.toggle('hidden', mode !== 'llm');
-
-    // Fast Rules Tag Index
-    const list = document.getElementById('tagSummaryList');
-    list.innerHTML = state.config.lanes.map(l => `
-      <div class="tag-index-row">
-        <span class="tag-index-lane">${escHtml(l.name)}</span>
-        <div class="tag-index-chips">
-          ${l.tags && l.tags.length
-            ? l.tags.map(t => `<span class="pill muted mono">${escHtml(t)}</span>`).join('')
-            : `<span class="pill muted">no tags</span>`}
-        </div>
-      </div>
-    `).join('');
-
-    // Harness LLM Classifier selector
-    const llmSel = document.getElementById('llmClsModel');
-    const llmCfg = state.config.classifier.llm || { harness: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' };
-    const currentKey = `${llmCfg.harness}||${llmCfg.model}`;
-    const opts = [];
+    const llmOptions = [];
     state.harnesses.forEach(h => {
       (h.models || []).forEach(m => {
-        opts.push({
+        llmOptions.push({
           key: `${h.id}||${m.id}`,
           label: `${h.name} · ${m.label || m.id}`,
+          short: m.label || m.id,
           harness: h.id,
           model: m.id,
           efforts: Array.isArray(m.efforts) ? m.efforts : []
         });
       });
     });
-    if (llmCfg.harness && llmCfg.model && !opts.some(o => o.key === currentKey)) {
-      opts.unshift({
-        key: currentKey,
+    const currentLlmKey = `${llmCfg.harness}||${llmCfg.model}`;
+    if (llmCfg.harness && llmCfg.model && !llmOptions.some(o => o.key === currentLlmKey)) {
+      llmOptions.unshift({
+        key: currentLlmKey,
         label: `${getHarnessDisplayName(llmCfg.harness)} · ${llmCfg.model}`,
+        short: llmCfg.model,
         harness: llmCfg.harness,
         model: llmCfg.model,
         efforts: llmCfg.effort ? [llmCfg.effort] : []
       });
     }
-    llmSel.innerHTML = opts.map(o =>
-      `<option value="${escHtml(o.key)}" ${o.key === currentKey ? 'selected' : ''}>${escHtml(o.label)}</option>`
-    ).join('');
-    llmSel.onchange = () => {
-      const picked = opts.find(o => o.key === llmSel.value);
-      if (!picked) return;
-      state.config.classifier.llm = {
-        ...llmCfg,
-        harness: picked.harness,
-        model: picked.model,
-        effort: picked.efforts.includes('low') ? 'low' : (picked.efforts[0] || '')
-      };
-      markDirty();
-      scheduleSimulate(true);
-    };
+    const activeLlm = llmOptions.find(o => o.key === currentLlmKey) || llmOptions[0];
 
-    // System One model list wired to /api/system-one endpoints
-    const sysOneCfg = state.config.classifier.system_one || { active_model: '', endpoint: '', api_key_env: 'TYPESAFE_API_KEY' };
-    const models = (state.systemOne && Array.isArray(state.systemOne.models) && state.systemOne.models.length > 0)
-      ? state.systemOne.models
-      : SYSTEM_ONE_MODELS.map(m => ({
-          ...m,
-          installed: false,
-          active: sysOneCfg.active_model === m.id,
-          healthy: false
-        }));
-    const activeId = (state.systemOne && state.systemOne.active) || sysOneCfg.active_model || '';
-    const pill = document.getElementById('sysOneStatusPill');
-    if (activeId) {
-      const activeObj = models.find(m => m.id === activeId);
-      const activeName = activeObj ? activeObj.name : activeId;
-      if (activeObj && activeObj.installed && activeObj.healthy) {
-        pill.className = 'pill ok';
-        pill.textContent = `Active: ${activeName} · Running`;
-      } else if (activeObj && activeObj.installed) {
-        pill.className = 'pill warn';
-        const stateLabel = activeObj.id === 'jev-api' ? 'Needs API Key' : 'Stopped';
-        pill.textContent = `Active: ${activeName} · ${stateLabel}`;
-      } else {
-        pill.className = 'pill warn';
-        pill.textContent = `Configured: ${activeName} · Not installed`;
+    const totalTags = (state.config.lanes || []).reduce((acc, l) => acc + (Array.isArray(l.tags) ? l.tags.length : 0), 0);
+
+    const modes = [
+      {
+        id: 'deterministic',
+        title: 'Fast Rules',
+        desc: 'Matches incoming prompts directly against your lane keywords in pure Go with zero external calls.',
+        rule: 'Best when scripts or agents pass clear task keywords and you want sub-millisecond, zero-cost routing.',
+        speed: '~1 ms',
+        cost: '$0 · Built-in',
+        statusColor: 'var(--ok)',
+        statusText: `${totalTags} tag${totalTags === 1 ? '' : 's'} synced`
+      },
+      {
+        id: 'system_one',
+        title: 'System One',
+        desc: 'Uses a lightweight decision model (local Kev / OpenJev or Hosted Jev API) to understand intent and synonyms.',
+        rule: 'Reads both lane descriptions and tags to classify natural-language prompts without burning harness LLM quota.',
+        speed: '~110–180 ms',
+        cost: '$0 local · API opt.',
+        statusColor: sysOneStatusColor,
+        statusText: sysOneStatusText
+      },
+      {
+        id: 'llm',
+        title: 'Harness LLM',
+        desc: 'Asks a fast model from one of your enabled harnesses to classify messy or ambiguous prompts.',
+        rule: 'No extra local downloads needed—reuses a fast model already discovered on your Harnesses page.',
+        speed: '~1–2 s',
+        cost: 'Uses harness quota',
+        statusColor: 'var(--agy)',
+        statusText: activeLlm ? activeLlm.short : 'Select model'
       }
-    } else {
-      pill.className = 'pill warn';
-      pill.textContent = 'None installed — choose one below';
-    }
+    ];
 
-    const installList = document.getElementById('sysOneInstallList');
-    installList.innerHTML = models.map(m => {
-      const busyAction = state.sysOneBusy.get(m.id) || '';
-      const isBusy = busyAction !== '';
-      const installed = Boolean(m.installed);
-      const isActive = Boolean(m.active) || (activeId !== '' && activeId === m.id);
-      const healthy = Boolean(m.healthy);
-      const isHosted = m.id === 'jev-api';
-      const badgeCls = m.badgeCls || sysOneBadgeClass(m.id);
-
-      let healthPillHtml = '';
-      if (installed) {
-        if (healthy) {
-          const okLabel = isHosted ? 'Healthy' : 'Running';
-          healthPillHtml = `<span class="pill ok mono">${escHtml(okLabel)}</span>`;
-        } else {
-          const warnLabel = isHosted ? 'Needs API Key' : 'Installed · Stopped';
-          healthPillHtml = `<span class="pill warn mono">${escHtml(warnLabel)}</span>`;
-        }
-      }
-
-      let actionHtml = '';
-      if (isBusy) {
-        const busyLabels = {
-          installing: 'Installing & downloading...',
-          configuring: 'Configuring...',
-          starting: 'Starting...',
-          removing: 'Removing...'
-        };
-        const busyText = busyLabels[busyAction] || 'Working...';
-        actionHtml = `<button type="button" class="btn-accent-outline" disabled>${escHtml(busyText)}</button>`;
-      } else if (isActive && installed) {
-        const startBtn = (!healthy && !isHosted)
-          ? `<button type="button" class="btn-accent-outline" data-sys-start="${escHtml(m.id)}">Start</button>`
-          : '';
-        actionHtml = `
-          <div class="sysone-actions">
-            ${startBtn}
-            <span class="pill ${healthy ? 'ok' : 'warn'}">Active</span>
-            <button type="button" class="btn-secondary" data-sys-remove="${escHtml(m.id)}">Remove</button>
+    function buildDrawerHtml(modeId) {
+      if (modeId === 'deterministic') {
+        return `
+          <div class="cls-drawer">
+            <div class="cls-drawer-head">
+              <span class="cls-drawer-title">Active tag index (synced from Routing Lanes)</span>
+              <button type="button" class="btn ghost sm" id="jumpToLanesBtn">
+                <span>Edit tags in Routing Lanes</span>
+                ${ICONS.arrowRight}
+              </button>
+            </div>
+            <div class="tag-sync-list">
+              ${(state.config.lanes || []).map(l => `
+                <div class="tag-sync-row">
+                  <strong style="min-width:140px;">${esc(l.name)}</strong>
+                  <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                    ${Array.isArray(l.tags) && l.tags.length
+                      ? l.tags.map(t => `<span class="pill neutral">${esc(t)}</span>`).join('')
+                      : `<span style="color:var(--text-3); font-size:12px;">No tags</span>`}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
           </div>
         `;
-      } else if (installed) {
-        const useLabel = (!healthy && !isHosted) ? 'Start & Use' : 'Use This';
-        actionHtml = `
-          <div class="sysone-actions">
-            <button type="button" class="btn-accent-outline" data-sys-use="${escHtml(m.id)}">${escHtml(useLabel)}</button>
-            <button type="button" class="btn-secondary" data-sys-remove="${escHtml(m.id)}">Remove</button>
-          </div>
-        `;
-      } else {
-        const btnLabel = isHosted ? 'Configure API' : 'Install';
-        actionHtml = `<button type="button" class="btn-accent-outline" data-sys-install="${escHtml(m.id)}">${btnLabel}</button>`;
       }
 
-      const extraMeta = (isHosted && m.api_key_env)
-        ? ` · Key env: <strong class="mono">${escHtml(m.api_key_env)}</strong>`
-        : '';
+      if (modeId === 'system_one') {
+        return `
+          <div class="cls-drawer">
+            <div class="cls-drawer-head">
+              <span class="cls-drawer-title">System One models &amp; installation</span>
+              <span style="font-size:12px; color:var(--text-3);">Install, start, or switch your active classifier model</span>
+            </div>
+            <div class="sysone-list">
+              ${sysModels.map(m => {
+                const busyAction = state.sysOneBusy.get(m.id) || '';
+                const isBusy = busyAction !== '';
+                const installed = Boolean(m.installed);
+                const isActive = Boolean(m.active) || (activeSysId !== '' && activeSysId === m.id);
+                const healthy = Boolean(m.healthy);
+                const isHosted = m.id === 'jev-api';
+
+                let statusPill = `<span class="pill neutral">Not installed</span>`;
+                if (installed) {
+                  if (healthy) {
+                    statusPill = `<span class="pill ok">${isHosted ? 'Healthy' : 'Running'}</span>`;
+                  } else {
+                    statusPill = `<span class="pill warn">${isHosted ? 'Needs API key' : 'Stopped'}</span>`;
+                  }
+                }
+
+                let actionsHtml = '';
+                if (isBusy) {
+                  const busyLabels = {
+                    installing: 'Installing & downloading...',
+                    configuring: 'Configuring...',
+                    starting: 'Starting...',
+                    removing: 'Removing...'
+                  };
+                  actionsHtml = `<button type="button" class="btn sm" disabled>${esc(busyLabels[busyAction] || 'Working...')}</button>`;
+                } else if (!installed) {
+                  actionsHtml = `<button type="button" class="btn primary sm" data-sys-install="${esc(m.id)}">${isHosted ? 'Configure API' : 'Install'}</button>`;
+                } else if (isActive) {
+                  actionsHtml = `
+                    ${!healthy && !isHosted ? `<button type="button" class="btn primary sm" data-sys-start="${esc(m.id)}">Start</button>` : ''}
+                    <span class="pill ${healthy ? 'ok' : 'warn'}">Active</span>
+                    <button type="button" class="btn danger-ghost sm" data-sys-remove="${esc(m.id)}">Remove</button>
+                  `;
+                } else {
+                  actionsHtml = `
+                    <button type="button" class="btn sm" data-sys-use="${esc(m.id)}">${!healthy && !isHosted ? 'Start &amp; Use' : 'Use this'}</button>
+                    <button type="button" class="btn danger-ghost sm" data-sys-remove="${esc(m.id)}">Remove</button>
+                  `;
+                }
+
+                const keyMeta = (isHosted && m.api_key_env)
+                  ? ` · Key env: <strong class="mono">${esc(m.api_key_env)}</strong>`
+                  : '';
+
+                return `
+                  <div class="sysone-row ${isActive && installed ? 'active-row' : ''}">
+                    <div style="min-width:0;">
+                      <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-weight:600; font-size:13.5px;">
+                        <span>${esc(m.name)}</span>
+                        <span class="pill neutral" style="font-size:11px;">${esc(m.badge)}</span>
+                        ${statusPill}
+                      </div>
+                      <div style="font-size:12px; color:var(--text-3); margin-top:3px;" class="num">
+                        ${esc(m.runtime)} · ${esc(m.latency)} · Download: <strong>${esc(m.size)}</strong>${keyMeta}
+                      </div>
+                    </div>
+                    <div class="sysone-actions">${actionsHtml}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }
 
       return `
-        <div class="sysone-row ${isActive ? 'active-installed' : ''}">
-          <div>
-            <div class="sysone-title-row">
-              <span>${escHtml(m.name)}</span>
-              <span class="pill ${badgeCls}">${escHtml(m.badge)}</span>
-              <span class="pill muted mono">${escHtml(m.latency)}</span>
-              ${healthPillHtml}
+        <div class="cls-drawer">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px;">
+            <div>
+              <div class="cls-drawer-title" style="margin-bottom:3px;">Fast classifier model</div>
+              <div style="font-size:12.5px; color:var(--text-2);">Pick a low-latency model from one of your discovered harnesses (${Number(llmCfg.timeout_ms || 4000)}ms timeout).</div>
             </div>
-            <div class="sysone-meta">${escHtml(m.runtime)} · Download: <strong class="mono">${escHtml(m.size)}</strong>${extraMeta}</div>
+            <select class="select-clean" id="llmSelect" style="width:280px;" aria-label="Harness LLM classifier model">
+              ${llmOptions.map(o => `<option value="${esc(o.key)}" ${o.key === currentLlmKey ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+            </select>
           </div>
-          ${actionHtml}
         </div>
       `;
-    }).join('');
+    }
 
-    installList.querySelectorAll('[data-sys-install]').forEach(btn => {
-      btn.onclick = () => {
-        const id = btn.dataset.sysInstall;
-        const opts = {};
-        if (id === 'jev-api') {
-          opts.api_key_env = (state.config.classifier.system_one && state.config.classifier.system_one.api_key_env) || 'TYPESAFE_API_KEY';
-        }
-        installSystemOneModel(id, opts);
-      };
-    });
+    const grid = document.getElementById('classifierGrid');
+    if (grid) {
+      grid.innerHTML = modes.map(m => {
+        const isSel = mode === m.id;
+        return `
+          <div class="cls-card ${isSel ? 'selected' : ''}">
+            <button type="button" class="cls-card-trigger" data-cls="${m.id}" role="radio" aria-checked="${isSel}">
+              <span class="policy-radio" aria-hidden="true">${isSel ? ICONS.check : ''}</span>
 
-    installList.querySelectorAll('[data-sys-start]').forEach(btn => {
-      btn.onclick = () => {
-        startSystemOneModel(btn.dataset.sysStart, false);
-      };
-    });
+              <div class="policy-copy">
+                <div class="policy-title-row">
+                  <span class="policy-name">${esc(m.title)}</span>
+                  ${isSel ? `<span class="pill active-solid">Selected</span>` : ''}
+                </div>
+                <p class="policy-desc">${esc(m.desc)}</p>
+                <div class="policy-rule-line">${esc(m.rule)}</div>
+              </div>
 
-    installList.querySelectorAll('[data-sys-use]').forEach(btn => {
-      btn.onclick = () => {
-        startSystemOneModel(btn.dataset.sysUse, true);
-      };
-    });
+              <div class="cls-metrics-box" aria-hidden="true">
+                <div class="cls-metrics-top num">
+                  <span>${esc(m.speed)}</span>
+                  <span style="color:var(--text-2); font-weight:500;">${esc(m.cost)}</span>
+                </div>
+                <div class="cls-metrics-sub">
+                  <span style="display:inline-flex; align-items:center; gap:5px;">
+                    <span style="width:7px; height:7px; border-radius:999px; background:${m.statusColor}; display:inline-block;"></span>
+                    ${esc(m.statusText)}
+                  </span>
+                </div>
+              </div>
+            </button>
+            ${isSel ? buildDrawerHtml(m.id) : ''}
+          </div>
+        `;
+      }).join('');
 
-    installList.querySelectorAll('[data-sys-remove]').forEach(btn => {
-      btn.onclick = () => {
-        removeSystemOneModel(btn.dataset.sysRemove);
-      };
-    });
-  }
+      grid.querySelectorAll('[data-cls]').forEach(b => {
+        b.onclick = () => {
+          state.config.classifier.mode = b.dataset.cls;
+          markChanged();
+          renderClassifier();
+          if (b.dataset.cls === 'system_one') {
+            refreshSystemOneStatus();
+          }
+        };
+      });
 
-  function syncSliderFill(id, val) {
-    const el = document.getElementById(id);
-    if (el) {
-      el.value = val;
-      el.style.setProperty('--val', `${val}%`);
+      document.getElementById('jumpToLanesBtn')?.addEventListener('click', () => navigateTo('lanes'));
+
+      const llmSel = document.getElementById('llmSelect');
+      if (llmSel) {
+        llmSel.onchange = () => {
+          const picked = llmOptions.find(o => o.key === llmSel.value);
+          if (!picked) return;
+          state.config.classifier.llm = {
+            ...llmCfg,
+            harness: picked.harness,
+            model: picked.model,
+            effort: picked.efforts.includes('low') ? 'low' : (picked.efforts[0] || '')
+          };
+          markChanged();
+          renderClassifier();
+        };
+      }
+
+      grid.querySelectorAll('[data-sys-install]').forEach(b => {
+        b.onclick = () => {
+          const id = b.dataset.sysInstall;
+          const opts = {};
+          if (id === 'jev-api') {
+            opts.api_key_env = sysOneCfg.api_key_env || 'TYPESAFE_API_KEY';
+          }
+          installSystemOneModel(id, opts);
+        };
+      });
+      grid.querySelectorAll('[data-sys-start]').forEach(b => {
+        b.onclick = () => startSystemOneModel(b.dataset.sysStart, false);
+      });
+      grid.querySelectorAll('[data-sys-use]').forEach(b => {
+        b.onclick = () => startSystemOneModel(b.dataset.sysUse, true);
+      });
+      grid.querySelectorAll('[data-sys-remove]').forEach(b => {
+        b.onclick = () => removeSystemOneModel(b.dataset.sysRemove);
+      });
+    }
+
+    const clsMatrix = document.getElementById('clsMatrixTable');
+    if (clsMatrix) {
+      const c = id => mode === id ? 'col-active' : '';
+      clsMatrix.innerHTML = `
+        <thead>
+          <tr>
+            <th>Attribute</th>
+            <th class="${c('deterministic')}">Fast Rules${mode === 'deterministic' ? ' (Active)' : ''}</th>
+            <th class="${c('system_one')}">System One${mode === 'system_one' ? ' (Active)' : ''}</th>
+            <th class="${c('llm')}">Harness LLM${mode === 'llm' ? ' (Active)' : ''}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Typical latency</strong></td>
+            <td class="${c('deterministic')}">~1 ms</td>
+            <td class="${c('system_one')}">~110–180 ms</td>
+            <td class="${c('llm')}">~1–2 s</td>
+          </tr>
+          <tr>
+            <td><strong>Uses subscription quota?</strong></td>
+            <td class="${c('deterministic')}">No ($0)</td>
+            <td class="${c('system_one')}">No ($0 local / API opt.)</td>
+            <td class="${c('llm')}">Yes (fast model)</td>
+          </tr>
+          <tr>
+            <td><strong>Signals used</strong></td>
+            <td class="${c('deterministic')}">Exact lane tags &amp; flags</td>
+            <td class="${c('system_one')}">Lane descriptions + tags</td>
+            <td class="${c('llm')}">Lane descriptions + tags</td>
+          </tr>
+          <tr>
+            <td><strong>Setup required</strong></td>
+            <td class="${c('deterministic')}">None (built-in)</td>
+            <td class="${c('system_one')}">One-click model install or API key</td>
+            <td class="${c('llm')}">Uses enabled harness</td>
+          </tr>
+        </tbody>
+      `;
     }
   }
 
-  function renderTryItOut() {
+  /* ===================================================================
+     PAGE E: TRY IT OUT (REAL POST /api/simulate IN EMBEDDED TERMINAL)
+     =================================================================== */
+  function syncSimSliders() {
     const pC = state.sim.pools['claude-main'];
     const pAG = state.sim.pools['agy-gemini'];
     const pAC = state.sim.pools['agy-claude'];
+    document.getElementById('vClaude').textContent = `${pC.used}% · ${pC.daysLeft.toFixed(1)}d`;
+    document.getElementById('vAgyG').textContent = `${pAG.used}% · ${pAG.daysLeft.toFixed(1)}d`;
+    document.getElementById('vAgyC').textContent = `${pAC.used}% · ${pAC.daysLeft.toFixed(1)}d`;
+    document.getElementById('sClaude').value = pC.used;
+    document.getElementById('sAgyG').value = pAG.used;
+    document.getElementById('sAgyC').value = pAC.used;
+  }
 
-    document.getElementById('lblSimClaude').textContent = `${pC.used}% · ${pC.daysLeft.toFixed(1)}d left`;
-    document.getElementById('lblSimAgyGemini').textContent = `${pAG.used}% · ${pAG.daysLeft.toFixed(1)}d left`;
-    document.getElementById('lblSimAgyClaude').textContent = `${pAC.used}% · ${pAC.daysLeft.toFixed(1)}d left`;
+  async function runInEmbeddedTerminal() {
+    if (!state.config) return;
 
-    syncSliderFill('simClaudeUsed', pC.used);
-    syncSliderFill('simAgyGeminiUsed', pAG.used);
-    syncSliderFill('simAgyClaudeUsed', pAC.used);
+    termRunTimers.forEach(clearTimeout);
+    termRunTimers = [];
 
-    const box = document.getElementById('resultBox');
-    const hood = document.getElementById('underHood');
+    const seq = ++simSeq;
+    const shell = document.getElementById('termShell');
+    const placeholder = document.getElementById('termPlaceholder');
+    const body = document.getElementById('termBody');
+    const pill = document.getElementById('termStatusPill');
+    const goBtn = document.getElementById('runGoBtn');
 
-    if (state.sim.error) {
-      box.innerHTML = `
-        <div class="routing-slip">
-          <div class="slip-main">
-            <div class="slip-eyebrow danger">Simulation Error</div>
-            <div class="slip-dispatch" style="color:var(--danger);">Unable to simulate</div>
-            <p class="slip-why">${escHtml(state.sim.error)}</p>
-          </div>
-          <div class="slip-telemetry">
-            <div class="slip-telemetry-head">Routing Telemetry</div>
-            <div class="telemetry-row"><span class="telemetry-key">STATUS</span><span class="telemetry-val danger">ERROR</span></div>
-          </div>
-        </div>
-      `;
-      return;
-    }
+    placeholder.classList.add('hidden');
+    shell.classList.remove('hidden');
 
-    const res = state.sim.result;
-    if (!res) {
-      box.innerHTML = `
-        <div class="routing-slip">
-          <div class="slip-main">
-            <div class="slip-eyebrow">Evaluating</div>
-            <div class="slip-dispatch">Running live simulation...</div>
-          </div>
-          <div class="slip-telemetry">
-            <div class="slip-telemetry-head">Routing Telemetry</div>
-            <div class="telemetry-row"><span class="telemetry-key">STATUS</span><span class="telemetry-val">PENDING</span></div>
-          </div>
-        </div>
-      `;
-      return;
-    }
+    body.querySelectorAll('.idle-cursor-line').forEach(n => n.remove());
 
-    const clsMode = state.config ? state.config.classifier.mode : 'deterministic';
-    const clsLabelMap = {
-      deterministic: 'Fast Rules',
-      system_one: 'System One',
-      llm: 'Harness LLM',
-      explicit: 'Explicit Lane'
+    const pC = state.sim.pools['claude-main'];
+    const pAG = state.sim.pools['agy-gemini'];
+    const pAC = state.sim.pools['agy-claude'];
+    const policy = state.config.quota_policy || 'smart';
+    const clsMode = (state.config.classifier && state.config.classifier.mode) || 'deterministic';
+    const promptArg = (state.sim.prompt || '').replace(/"/g, '\\"');
+    const simCmdLine = `model-buddy pick --simulate --policy ${policy}${state.sim.critical ? ' --critical' : ''} --prompt "${promptArg}"`;
+
+    const runEl = document.createElement('div');
+    runEl.className = 't-run';
+    runEl.innerHTML =
+      `<div><span class="t-prompt">➜</span> <span class="t-cmd">${esc(simCmdLine)}</span></div>` +
+      `<div><span class="t-muted">[quota]    claude-main=${pC.used}% (${pC.daysLeft.toFixed(1)}d, 5h:${pC.burst5h}%) · agy-gemini=${pAG.used}% (${pAG.daysLeft.toFixed(1)}d, 5h:${pAG.burst5h}%) · agy-claude=${pAC.used}% (${pAC.daysLeft.toFixed(1)}d, 5h:${pAC.burst5h}%)</span></div>`;
+    body.appendChild(runEl);
+    body.scrollTop = body.scrollHeight;
+
+    pill.className = 'term-status-pill run';
+    pill.textContent = 'Running...';
+    state.sim.running = true;
+    if (goBtn) goBtn.disabled = true;
+
+    shell.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    const payload = {
+      prompt: state.sim.prompt,
+      critical: state.sim.critical,
+      policy,
+      classifier: clsMode,
+      default_lane: state.config.default_lane,
+      llm: state.config.classifier.llm,
+      system_one: state.config.classifier.system_one,
+      lanes: state.config.lanes,
+      enabled: getEnabledMap(),
+      pools: {
+        'claude-main': { used: pC.used, days_left: pC.daysLeft, burst_5h: pC.burst5h },
+        'agy-gemini':  { used: pAG.used, days_left: pAG.daysLeft, burst_5h: pAG.burst5h },
+        'agy-claude':  { used: pAC.used, days_left: pAC.daysLeft, burst_5h: pAC.burst5h }
+      }
     };
-    const clsLabel = clsLabelMap[res.classifier] || clsLabelMap[clsMode] || 'Fast Rules';
-    const laneObj = state.config && state.config.lanes
-      ? state.config.lanes.find(l => l.id === res.lane)
-      : null;
-    const laneDisplayName = laneObj ? laneObj.name : (res.lane || 'unknown');
 
-    const matchedTags = Array.isArray(res.matched_tags) ? res.matched_tags : [];
-    const matchPills = matchedTags.length
-      ? matchedTags.map(t => `<span class="pill accent mono">${escHtml(t)}</span>`).join('')
-      : `<span class="pill muted mono">default lane</span>`;
+    const startedAt = performance.now();
+    try {
+      const res = await apiFetch('/api/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (seq !== simSeq) return;
 
-    const fallbackNote = res.classifier_fallback_reason
-      ? `<span class="pill warn mono" title="${escHtml(res.classifier_fallback_reason)}">fallback: fast rules</span>`
-      : '';
-
-    const blocked = Boolean(res.error) || !res.harness;
-    if (blocked) {
-      box.innerHTML = `
-        <div class="routing-slip">
-          <div class="slip-main">
-            <div class="slip-classify">
-              <span>Classified via <strong>${escHtml(clsLabel)}</strong></span>
-              ${ICONS.arrowRight}
-              <span class="pill ok">${escHtml(laneDisplayName)}</span>
-              <span>tags:</span>
-              ${matchPills}
-              ${fallbackNote}
-            </div>
-            <div class="slip-eyebrow danger">Dispatch Blocked</div>
-            <div class="slip-dispatch" style="color:var(--danger);">No eligible fallback</div>
-            <p class="slip-why">${escHtml(res.reason || 'Go back to Step 01 and enable at least one harness to evaluate routing decisions.')}</p>
-          </div>
-          <div class="slip-telemetry">
-            <div class="slip-telemetry-head">Routing Telemetry</div>
-            <div class="telemetry-row"><span class="telemetry-key">LANE</span><span class="telemetry-val">${escHtml(res.lane || '—')}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">POOL</span><span class="telemetry-val danger">none</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">USAGE</span><span class="telemetry-val">—</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">BURST 5H</span><span class="telemetry-val">—</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">CRITICAL</span><span class="telemetry-val ${state.sim.critical ? 'accent' : ''}">${state.sim.critical ? 'YES' : 'NO'}</span></div>
-          </div>
-        </div>
-      `;
-    } else {
-      const harnessName = getHarnessDisplayName(res.harness);
-      const modelLabel = getModelLabel(res.harness, res.model);
-      const pillCls = harnessSwatchClass(res.harness);
-
+      const elapsedMs = Math.max(1, Math.round(performance.now() - startedAt));
+      const blocked = Boolean(res.error) || !res.harness;
+      const matched = Array.isArray(res.matched_tags) ? res.matched_tags : [];
       const skipped = Array.isArray(res.skipped) ? res.skipped : [];
-      const traceHtml = skipped.length
-        ? `<div class="slip-trace">
-            ${skipped.map(s => `
-              <div class="slip-trace-line">
-                <span class="slip-trace-tag">SKIP #${s.rank}</span>
-                <span>${escHtml(getHarnessDisplayName(s.harness))} · ${escHtml(getModelLabel(s.harness, s.model))} — ${escHtml(s.reason)}</span>
-              </div>
-            `).join('')}
-          </div>`
-        : '';
-
+      const fallbacks = Array.isArray(res.fallbacks) ? res.fallbacks : [];
       const warnings = Array.isArray(res.warnings) ? res.warnings : [];
-      const warnHtml = warnings.length
-        ? `<div class="slip-trace">
-            ${warnings.map(w => `
-              <div class="slip-trace-line">
-                <span class="slip-trace-tag">WARN</span>
-                <span>${escHtml(w)}</span>
-              </div>
-            `).join('')}
-          </div>`
-        : '';
+      const cmdStr = formatCommandLine(res.command);
+      state.sim.lastCmd = cmdStr || simCmdLine;
 
-      const simPool = state.sim.pools[res.quota_pool] || { used: 0, daysLeft: 7.0, burst5h: 0 };
-      const usageTone = simPool.used >= 90 ? 'danger' : (simPool.used >= 75 ? 'warn' : 'ok');
-      const burstTone = simPool.burst5h >= 90 ? 'danger' : (simPool.burst5h >= 75 ? 'warn' : '');
+      const lines = [];
+      lines.push(
+        `<span class="t-muted">[classify]</span> mode=<span class="t-str">${esc(res.classifier || clsMode)}</span>  lane=<span class="t-cmd">${esc(res.lane || 'unknown')}</span>  matched=[${esc(matched.join(', ') || 'default')}]  <span class="t-muted">(${elapsedMs}ms)</span>`
+      );
+      if (res.classifier_fallback_reason) {
+        lines.push(`<span class="t-warn">[fallback]</span> <span class="t-muted">${esc(res.classifier_fallback_reason)}</span>`);
+      }
 
-      box.innerHTML = `
-        <div class="routing-slip">
-          <div class="slip-main">
-            <div class="slip-classify">
-              <span>Classified via <strong>${escHtml(clsLabel)}</strong></span>
-              ${ICONS.arrowRight}
-              <span class="pill ok">${escHtml(laneDisplayName)}</span>
-              <span>tags:</span>
-              ${matchPills}
-              ${fallbackNote}
-            </div>
-            <div class="slip-eyebrow">Recommended Dispatch</div>
-            <div class="slip-dispatch">
-              <span class="pill ${pillCls}">${escHtml(harnessName)}</span>
-              <span>${escHtml(modelLabel)}</span>
-              ${res.effort ? `<span class="pill pool3 mono">effort: ${escHtml(res.effort)}</span>` : ''}
-            </div>
-            <p class="slip-why">${escHtml(res.reason)}</p>
-            ${traceHtml}
-            ${warnHtml}
-          </div>
-          <div class="slip-telemetry">
-            <div class="slip-telemetry-head">Routing Telemetry</div>
-            <div class="telemetry-row"><span class="telemetry-key">LANE</span><span class="telemetry-val">${escHtml(res.lane)}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">POOL</span><span class="telemetry-val">${escHtml(res.quota_pool)}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">USAGE</span><span class="telemetry-val ${usageTone}">${simPool.used}% · ${simPool.daysLeft.toFixed(1)}d</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">BURST 5H</span><span class="telemetry-val ${burstTone}">${simPool.burst5h}%</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">CRITICAL</span><span class="telemetry-val ${state.sim.critical ? 'accent' : ''}">${state.sim.critical ? 'YES' : 'NO'}</span></div>
-          </div>
-        </div>
-      `;
+      skipped.forEach(s => {
+        const target = `${s.harness}/${s.model}${s.effort ? ` (${s.effort})` : ''}`;
+        lines.push(`<span class="t-muted">[evaluate]</span> #${s.rank} ${esc(target).padEnd(36)} <span class="t-warn">→ SKIP</span>  <span class="t-muted">(${esc(s.reason)})</span>`);
+      });
+
+      if (!blocked) {
+        const chosenRank = skipped.length + 1;
+        const chosenTarget = `${res.harness}/${res.model}${res.effort ? ` (${res.effort})` : ''}`;
+        const simPool = state.sim.pools[res.quota_pool];
+        const poolNote = simPool
+          ? `${res.quota_pool} ${simPool.used}% weekly, ${simPool.burst5h}% 5h`
+          : (res.quota_pool || 'ok');
+        lines.push(`<span class="t-muted">[evaluate]</span> #${chosenRank} ${esc(chosenTarget).padEnd(36)} <span class="t-ok">→ PICK</span>  <span class="t-muted">(${esc(poolNote)})</span>`);
+
+        fallbacks.forEach((fb, i) => {
+          const target = `${fb.harness}/${fb.model}${fb.effort ? ` (${fb.effort})` : ''}`;
+          lines.push(`<span class="t-muted">[evaluate]</span> #${chosenRank + 1 + i} ${esc(target).padEnd(36)} <span class="t-muted">· standby</span>`);
+        });
+      }
+
+      warnings.forEach(w => {
+        lines.push(`<span class="t-warn">[warn]</span>     <span class="t-muted">${esc(w)}</span>`);
+      });
+
+      const cliPayload = { ...res };
+      const yamlPreview = cliPayload.yaml || state.savedYaml || '';
+      delete cliPayload.yaml;
+
+      if (!blocked) {
+        lines.push(`\n<span class="t-ok">✓ Dispatch command:</span> <span class="t-cmd">${esc(cmdStr)}</span>`);
+        if (res.reason) {
+          lines.push(`<span class="t-muted">  ${esc(res.reason)}</span>`);
+        }
+        lines.push(highlightJson(cliPayload));
+      } else {
+        lines.push(`\n<span class="t-err">✗ Error: ${esc(res.error || 'no_eligible_fallback')}</span>`);
+        if (res.reason) {
+          lines.push(`<span class="t-muted">${esc(res.reason)}</span>`);
+        }
+      }
+
+      if (yamlPreview) {
+        lines.push(
+          `<details class="term-yaml-details"><summary>Preview generated config (${esc(state.configPath)})</summary><pre class="term-yaml-pre">${esc(yamlPreview)}</pre></details>`
+        );
+      }
+
+      lines.forEach((html, idx) => {
+        const t = setTimeout(() => {
+          if (seq !== simSeq) return;
+          const div = document.createElement('div');
+          div.innerHTML = html;
+          runEl.appendChild(div);
+          body.scrollTop = body.scrollHeight;
+
+          if (idx === lines.length - 1) {
+            pill.className = `term-status-pill ${blocked ? 'err' : 'ok'}`;
+            pill.textContent = blocked ? `Exit 1 · Blocked` : `Exit 0 · ${elapsedMs}ms`;
+            const cursorLine = document.createElement('div');
+            cursorLine.className = 'idle-cursor-line';
+            cursorLine.style.marginTop = '10px';
+            cursorLine.innerHTML = `<span class="t-prompt">➜</span> <span class="term-cursor"></span>`;
+            body.appendChild(cursorLine);
+            body.scrollTop = body.scrollHeight;
+          }
+        }, idx * 45);
+        termRunTimers.push(t);
+      });
+    } catch (err) {
+      if (seq !== simSeq) return;
+      const errDiv = document.createElement('div');
+      errDiv.innerHTML = `\n<span class="t-err">✗ Simulation request failed:</span> <span class="t-muted">${esc(err.message || 'Unknown error')}</span>`;
+      runEl.appendChild(errDiv);
+      pill.className = 'term-status-pill err';
+      pill.textContent = 'Exit 1 · Error';
+      const cursorLine = document.createElement('div');
+      cursorLine.className = 'idle-cursor-line';
+      cursorLine.style.marginTop = '10px';
+      cursorLine.innerHTML = `<span class="t-prompt">➜</span> <span class="term-cursor"></span>`;
+      body.appendChild(cursorLine);
+      body.scrollTop = body.scrollHeight;
+    } finally {
+      if (seq === simSeq) {
+        state.sim.running = false;
+        if (goBtn) goBtn.disabled = false;
+      }
     }
-
-    // Separate CLI JSON from YAML preview
-    const cliResult = { ...res };
-    const yamlPreview = cliResult.yaml || state.savedYaml || '';
-    delete cliResult.yaml;
-
-    hood.textContent =
-      `# CLI output (model-buddy pick --prompt "..." --json)\n` +
-      JSON.stringify(cliResult, null, 2) +
-      `\n\n# Generated config (${state.configPath})\n` +
-      yamlPreview;
   }
 
-  // --- Step 06: Audit Log ---
-  function formatAuditShortTime(iso) {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    const now = new Date();
-    const sameDay = d.getFullYear() === now.getFullYear() &&
-      d.getMonth() === now.getMonth() &&
-      d.getDate() === now.getDate();
-    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-    if (sameDay) return timeStr;
-    const dateStr = d.toLocaleDateString([], { month: 'short', day: '2-digit' });
-    return `${dateStr} · ${timeStr}`;
-  }
-
-  function formatAuditFullTime(iso) {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    const dateStr = d.toLocaleDateString([], { year: 'numeric', month: 'short', day: '2-digit' });
-    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-    return `${dateStr} ${timeStr}`;
-  }
-
-  function formatShellArg(arg) {
-    const s = String(arg ?? '');
-    if (s === '') return "''";
-    if (/^[a-zA-Z0-9_./:@=-]+$/.test(s)) return s;
-    return `'${s.replace(/'/g, `'\\''`)}'`;
-  }
-
-  function formatCommandLine(cmd) {
-    if (!Array.isArray(cmd) || cmd.length === 0) return '';
-    return cmd.map(formatShellArg).join(' ');
-  }
-
-  function getLaneDisplayName(laneId, fallbackName) {
-    if (fallbackName) return fallbackName;
-    if (state.config && Array.isArray(state.config.lanes)) {
-      const found = state.config.lanes.find(l => l.id === laneId);
-      if (found && found.name) return found.name;
-    }
-    return laneId || 'unknown';
-  }
-
+  /* ===================================================================
+     PAGE F: AUDIT LOG (FULL-WIDTH DATA TABLE + PUSH-OVER INSPECTOR)
+     =================================================================== */
   function scheduleAuditFetch() {
     if (auditSearchTimer) {
       clearTimeout(auditSearchTimer);
@@ -1813,7 +2137,7 @@
     const seq = ++auditSeq;
     if (!silent) {
       state.audit.loading = true;
-      renderAuditToolbar();
+      renderAuditHeadActions();
     }
 
     const params = new URLSearchParams();
@@ -1834,25 +2158,27 @@
       state.audit.loaded = true;
       state.audit.loading = false;
 
-      if (entries.length === 0) {
+      if (state.audit.selectedId && !entries.some(e => e.id === state.audit.selectedId)) {
         state.audit.selectedId = null;
-      } else if (!entries.some(e => e.id === state.audit.selectedId)) {
-        state.audit.selectedId = entries[0].id;
       }
-      renderAuditPage();
+      renderNavCounts();
+      renderAuditFilters();
+      renderAuditHeadActions();
+      renderAuditLog();
     } catch (err) {
       if (seq !== auditSeq) return;
       state.audit.loading = false;
       state.audit.loaded = true;
       state.audit.error = err.message || 'Failed to load audit log';
-      renderAuditPage();
+      renderAuditHeadActions();
+      renderAuditLog();
     }
   }
 
   async function clearAuditLog() {
     if (state.audit.clearing) return;
     state.audit.clearing = true;
-    renderAuditToolbar();
+    renderAuditHeadActions();
     try {
       await apiFetch('/api/audit', { method: 'DELETE' });
       state.audit.confirmingClear = false;
@@ -1863,608 +2189,725 @@
       showToast(`Clear failed: ${err.message}`, true);
     } finally {
       state.audit.clearing = false;
-      renderAuditToolbar();
+      renderAuditHeadActions();
     }
   }
 
   function triggerForegroundAuditRefresh() {
-    if (!state.loaded || document.visibilityState === 'hidden' || state.step !== 5) return;
+    if (!state.loaded || document.visibilityState === 'hidden' || state.activeNav !== 'audit') return;
     const now = Date.now();
     if (now - lastAuditForegroundCheckAt < 400) return;
     lastAuditForegroundCheckAt = now;
     fetchAuditLog(true);
   }
 
-  function renderAuditToolbar() {
-    const summaryBand = document.getElementById('auditSummaryBand');
+  function renderAuditFilters() {
     const laneSel = document.getElementById('auditLaneFilter');
     const harnessSel = document.getElementById('auditHarnessFilter');
-    const refreshBtn = document.getElementById('auditRefreshBtn');
-    const clearArea = document.getElementById('auditClearArea');
-    if (!summaryBand || !laneSel || !harnessSel || !refreshBtn || !clearArea) return;
+    if (!laneSel || !harnessSel) return;
 
-    const summary = state.audit.summary || { by_harness: {}, by_lane: {}, fallbacks: 0, errors: 0 };
-    const byHarness = summary.by_harness || {};
-    const byLane = summary.by_lane || {};
-
-    const totalText = `${state.audit.total} request${state.audit.total === 1 ? '' : 's'}`;
-    const filteredNote = (state.audit.filters.q.trim() || state.audit.filters.lane || state.audit.filters.harness)
-      ? `<span class="pill accent mono">${state.audit.filtered} matching</span>`
-      : '';
-    const fallbackPill = summary.fallbacks > 0
-      ? `<span class="pill warn mono">${summary.fallbacks} fallback${summary.fallbacks === 1 ? '' : 's'}</span>`
-      : '';
-    const errorPill = summary.errors > 0
-      ? `<span class="pill danger mono">${summary.errors} error${summary.errors === 1 ? '' : 's'}</span>`
-      : '';
-
-    const harnessPills = Object.keys(byHarness).sort().map(hID =>
-      `<span class="pill ${harnessSwatchClass(hID)} mono">${escHtml(getHarnessDisplayName(hID))}: ${byHarness[hID]}</span>`
-    ).join('');
-
-    const lanePills = Object.keys(byLane).sort().map(lID =>
-      `<span class="pill muted mono">${escHtml(lID)}: ${byLane[lID]}</span>`
-    ).join('');
-
-    summaryBand.innerHTML = `
-      <div class="audit-summary-group">
-        <span class="audit-total-label">${escHtml(totalText)}</span>
-        ${filteredNote}
-        ${fallbackPill}
-        ${errorPill}
-      </div>
-      <div class="audit-summary-group">
-        ${harnessPills}
-        ${lanePills}
-      </div>
-    `;
-
-    // Sync Lane <select> options (configured lanes + any historical lanes in summary).
+    const summary = state.audit.summary || { by_harness: {}, by_lane: {} };
     const laneMap = new Map();
     if (state.config && Array.isArray(state.config.lanes)) {
       state.config.lanes.forEach(l => laneMap.set(l.id, l.name || l.id));
     }
-    Object.keys(byLane).sort().forEach(lID => {
-      if (!laneMap.has(lID)) laneMap.set(lID, lID);
+    Object.keys(summary.by_lane || {}).sort().forEach(id => {
+      if (!laneMap.has(id)) laneMap.set(id, id);
     });
     const curLane = state.audit.filters.lane;
     laneSel.innerHTML = `<option value="">All lanes</option>` + Array.from(laneMap.entries()).map(([id, name]) =>
-      `<option value="${escHtml(id)}" ${id === curLane ? 'selected' : ''}>${escHtml(name)}</option>`
+      `<option value="${esc(id)}" ${id === curLane ? 'selected' : ''}>${esc(name)}</option>`
     ).join('');
 
-    // Sync Harness <select> options (discovered harnesses + any historical harnesses in summary).
     const harnessMap = new Map();
     state.harnesses.forEach(h => harnessMap.set(h.id, h.name || h.id));
-    Object.keys(byHarness).sort().forEach(hID => {
-      if (!harnessMap.has(hID)) harnessMap.set(hID, hID);
+    Object.keys(summary.by_harness || {}).sort().forEach(id => {
+      if (!harnessMap.has(id)) harnessMap.set(id, id);
     });
     const curHarness = state.audit.filters.harness;
     harnessSel.innerHTML = `<option value="">All harnesses</option>` + Array.from(harnessMap.entries()).map(([id, name]) =>
-      `<option value="${escHtml(id)}" ${id === curHarness ? 'selected' : ''}>${escHtml(name)}</option>`
+      `<option value="${esc(id)}" ${id === curHarness ? 'selected' : ''}>${esc(name)}</option>`
     ).join('');
+  }
 
-    refreshBtn.classList.toggle('is-refreshing', state.audit.loading);
-    refreshBtn.disabled = state.audit.loading;
-
-    // Inline two-step Clear confirmation (never window.confirm()).
+  function renderAuditHeadActions() {
+    const box = document.getElementById('auditHeadActions');
+    if (!box) return;
     if (state.audit.confirmingClear) {
-      clearArea.innerHTML = `
-        <button type="button" class="btn-danger-outline" id="auditConfirmClearBtn" ${state.audit.clearing ? 'disabled' : ''}>${ICONS.trash}<span>${state.audit.clearing ? 'Clearing...' : 'Confirm Clear'}</span></button>
-        <button type="button" class="btn-secondary" id="auditCancelClearBtn" ${state.audit.clearing ? 'disabled' : ''}>${ICONS.x}<span>Cancel</span></button>
+      box.innerHTML = `
+        <span style="font-size:12.5px; color:var(--text-2);">Clear all entries?</span>
+        <button type="button" class="btn danger-solid sm" id="auditConfirmClear" ${state.audit.clearing ? 'disabled' : ''}>${state.audit.clearing ? 'Clearing...' : 'Yes, clear'}</button>
+        <button type="button" class="btn ghost sm" id="auditCancelClear" ${state.audit.clearing ? 'disabled' : ''}>Cancel</button>
       `;
-      document.getElementById('auditConfirmClearBtn').onclick = () => clearAuditLog();
-      document.getElementById('auditCancelClearBtn').onclick = () => {
+      document.getElementById('auditConfirmClear').onclick = () => clearAuditLog();
+      document.getElementById('auditCancelClear').onclick = () => {
         state.audit.confirmingClear = false;
-        renderAuditToolbar();
+        renderAuditHeadActions();
       };
     } else {
-      clearArea.innerHTML = `
-        <button type="button" class="btn-secondary" id="auditStartClearBtn" ${state.audit.total === 0 || state.audit.clearing ? 'disabled' : ''}>${ICONS.trash}<span>Clear</span></button>
+      box.innerHTML = `
+        <button type="button" class="btn sm${state.audit.loading ? ' is-refreshing' : ''}" id="auditRefreshBtn" ${state.audit.loading ? 'disabled' : ''}>
+          ${ICONS.refresh}
+          <span>Refresh</span>
+        </button>
+        <button type="button" class="btn danger-ghost sm" id="auditClearBtn" ${state.audit.total === 0 || state.audit.clearing ? 'disabled' : ''}>Clear log</button>
       `;
-      document.getElementById('auditStartClearBtn').onclick = () => {
+      document.getElementById('auditRefreshBtn').onclick = () => fetchAuditLog(false);
+      document.getElementById('auditClearBtn').onclick = () => {
         state.audit.confirmingClear = true;
-        renderAuditToolbar();
+        renderAuditHeadActions();
       };
     }
   }
 
-  function renderAuditDetailSlip(entry) {
-    const clsLabelMap = {
-      deterministic: 'Fast Rules',
-      system_one: 'System One',
-      llm: 'Harness LLM',
-      explicit: 'Explicit Lane'
-    };
-    const clsLabel = clsLabelMap[entry.classifier] || entry.classifier || 'Fast Rules';
-    const laneDisplayName = getLaneDisplayName(entry.lane, entry.lane_name);
+  function harnessIconHtml(harnessId, isErr) {
+    if (isErr || !harnessId) {
+      return `<span class="h-icon err" title="Blocked">${ICONS.blocked}</span>`;
+    }
+    if (harnessId === 'claude-code') {
+      return `<span class="h-icon claude" title="Claude Code">${ICONS.claude}</span>`;
+    }
+    if (harnessId === 'antigravity') {
+      return `<span class="h-icon agy" title="Antigravity">${ICONS.agy}</span>`;
+    }
+    if (harnessId === 'codex') {
+      return `<span class="h-icon pool3" title="Codex CLI">${ICONS.codex}</span>`;
+    }
+    return `<span class="h-icon pool3" title="${esc(getHarnessDisplayName(harnessId))}">${ICONS.customHarness}</span>`;
+  }
 
-    const matchedTags = Array.isArray(entry.matched_tags) ? entry.matched_tags : [];
-    const matchPills = matchedTags.length
-      ? matchedTags.map(t => `<span class="pill accent mono">${escHtml(t)}</span>`).join('')
-      : `<span class="pill muted mono">${entry.explicit_lane ? 'explicit lane' : 'default lane'}</span>`;
+  function formatClassifierCell(entry) {
+    const raw = (entry.classifier || 'deterministic').toLowerCase();
+    const tags = Array.isArray(entry.matched_tags) ? entry.matched_tags : [];
+    const fallbackNote = entry.classifier_fallback_reason ? 'fallback · fast rules' : '';
 
-    const fallbackNote = entry.classifier_fallback_reason
-      ? `<span class="pill warn mono" title="${escHtml(entry.classifier_fallback_reason)}">fallback: fast rules</span>`
-      : '';
+    if (raw === 'explicit') {
+      return { dot: 'explicit', label: 'Explicit', sub: entry.explicit_lane ? `--lane ${entry.explicit_lane}` : 'explicit lane' };
+    }
+    if (raw.startsWith('system_one')) {
+      return { dot: 'sysone', label: 'System One', sub: tags.length ? tags.slice(0, 2).join(', ') : 'semantic match' };
+    }
+    if (raw.startsWith('llm')) {
+      return { dot: 'llm', label: 'Harness LLM', sub: tags.length ? tags.slice(0, 2).join(', ') : 'LLM classification' };
+    }
+    const sub = fallbackNote || (tags.length ? tags.slice(0, 2).join(', ') : 'default lane');
+    return { dot: 'rules', label: 'Fast Rules', sub };
+  }
 
-    // Request flag chips
-    const reqFlags = [];
-    if (entry.explicit_lane) reqFlags.push(`--lane ${entry.explicit_lane}`);
+  function buildAuditRequestFlags(entry) {
+    const flags = [];
+    if (entry.explicit_lane) flags.push(`--lane ${entry.explicit_lane}`);
     if (Array.isArray(entry.explicit_tags) && entry.explicit_tags.length) {
-      reqFlags.push(`--tags ${entry.explicit_tags.join(',')}`);
+      flags.push(`--tags ${entry.explicit_tags.join(',')}`);
     }
     if (Array.isArray(entry.harness_filter) && entry.harness_filter.length) {
-      entry.harness_filter.forEach(h => reqFlags.push(`--harness ${h}`));
+      entry.harness_filter.forEach(h => flags.push(`--harness ${h}`));
     }
     if (Array.isArray(entry.exclude_filter) && entry.exclude_filter.length) {
-      entry.exclude_filter.forEach(x => reqFlags.push(`--exclude ${x}`));
+      entry.exclude_filter.forEach(x => flags.push(`--exclude ${x}`));
     }
-    if (entry.critical) reqFlags.push('--critical');
-    if (entry.reserve) reqFlags.push('--reserve');
-    if (entry.fresh) reqFlags.push('--fresh');
-
-    const reqFlagsHtml = reqFlags.length
-      ? `<div class="audit-req-flags">${reqFlags.map(f => `<span class="pill ${f === '--critical' ? 'accent' : 'muted'} mono">${escHtml(f)}</span>`).join('')}</div>`
-      : '';
-
-    const promptHtml = entry.prompt
-      ? `<p class="audit-req-prompt">${escHtml(entry.prompt)}${entry.prompt_truncated ? ' <span class="pill warn mono">truncated</span>' : ''}</p>`
-      : `<p class="audit-req-prompt muted">(no prompt text provided)</p>`;
-
-    const skipped = Array.isArray(entry.skipped) ? entry.skipped : [];
-    const traceHtml = skipped.length
-      ? `<div class="slip-trace">
-          ${skipped.map(s => `
-            <div class="slip-trace-line">
-              <span class="slip-trace-tag">SKIP #${s.rank}</span>
-              <span>${escHtml(getHarnessDisplayName(s.harness))} · ${escHtml(getModelLabel(s.harness, s.model))} — ${escHtml(s.reason)}</span>
-            </div>
-          `).join('')}
-        </div>`
-      : '';
-
-    const warnings = Array.isArray(entry.warnings) ? entry.warnings : [];
-    const warnHtml = warnings.length
-      ? `<div class="slip-trace">
-          ${warnings.map(w => `
-            <div class="slip-trace-line">
-              <span class="slip-trace-tag">WARN</span>
-              <span>${escHtml(w)}</span>
-            </div>
-          `).join('')}
-        </div>`
-      : '';
-
-    const isError = Boolean(entry.error) || !entry.harness;
-    let mainDecisionHtml;
-    if (isError) {
-      mainDecisionHtml = `
-        <div class="slip-eyebrow danger">Dispatch Blocked</div>
-        <div class="slip-dispatch" style="color:var(--danger);">No eligible fallback</div>
-        <p class="slip-why">${escHtml(entry.error || entry.reason || 'Dispatch failed before selecting a candidate.')}</p>
-      `;
-    } else {
-      const harnessName = getHarnessDisplayName(entry.harness);
-      const modelLabel = getModelLabel(entry.harness, entry.model);
-      const pillCls = harnessSwatchClass(entry.harness);
-      const eyebrow = entry.forced_fallback
-        ? `<div class="slip-eyebrow" style="color:var(--warn);">Forced Fallback Dispatch</div>`
-        : `<div class="slip-eyebrow">Recorded Dispatch</div>`;
-
-      mainDecisionHtml = `
-        ${eyebrow}
-        <div class="slip-dispatch">
-          <span class="pill ${pillCls}">${escHtml(harnessName)}</span>
-          <span>${escHtml(modelLabel)}</span>
-          ${entry.effort ? `<span class="pill pool3 mono">effort: ${escHtml(entry.effort)}</span>` : ''}
-        </div>
-        <p class="slip-why">${escHtml(entry.reason || '')}</p>
-      `;
-    }
-
-    // Telemetry strip values
-    const snap = entry.pool_snapshot || null;
-    let usageText = '—';
-    let usageTone = '';
-    let burstText = '—';
-    let burstTone = '';
-    let inflightText = '—';
-    if (snap) {
-      if (snap.source === 'none') {
-        usageText = 'no telemetry';
-        usageTone = 'warn';
-        burstText = '—';
-      } else {
-        const effW = Math.round(Number(snap.effective_weekly_pct ?? snap.weekly_used_pct ?? 0));
-        const days = Number(snap.days_left ?? 7.0).toFixed(1);
-        usageText = `${effW}% · ${days}d${snap.stale ? ' (stale)' : ''}`;
-        usageTone = snap.level === 'blocked' ? 'danger' : (snap.level === 'reserve' || snap.level === 'hot' ? 'warn' : 'ok');
-
-        const effB = Math.round(Number(snap.effective_burst_5h_pct ?? snap.burst_5h_pct ?? 0));
-        burstText = `${effB}%`;
-        burstTone = effB >= 90 ? 'danger' : (effB >= 75 ? 'warn' : '');
-      }
-      inflightText = String(Number(snap.inflight_count || 0));
-    }
-
-    const reservedVal = entry.reserved
-      ? (entry.reservation_id ? `YES (${entry.reservation_id.slice(0, 12)})` : 'YES')
-      : 'NO';
-
-    const cmdLine = formatCommandLine(entry.command);
-    const rawReadout =
-      (cmdLine ? `# CLI command\n${cmdLine}\n\n` : '') +
-      `# Audit entry JSON\n` +
-      JSON.stringify(entry, null, 2);
-
-    return `
-      <div class="audit-req-band">
-        <div class="sub-label">
-          <span>Request Input</span>
-          <span class="mono" style="text-transform:none; letter-spacing:0;">${escHtml(entry.id)}</span>
-        </div>
-        ${promptHtml}
-        ${reqFlagsHtml}
-      </div>
-
-      <div class="result-band">
-        <div class="routing-slip">
-          <div class="slip-main">
-            <div class="slip-classify">
-              <span>Classified via <strong>${escHtml(clsLabel)}</strong></span>
-              ${ICONS.arrowRight}
-              <span class="pill ${entry.lane ? 'ok' : 'muted'}">${escHtml(laneDisplayName)}</span>
-              <span>tags:</span>
-              ${matchPills}
-              ${fallbackNote}
-            </div>
-            ${mainDecisionHtml}
-            ${traceHtml}
-            ${warnHtml}
-          </div>
-          <div class="slip-telemetry">
-            <div class="slip-telemetry-head">Decision Telemetry</div>
-            <div class="telemetry-row"><span class="telemetry-key">TIME</span><span class="telemetry-val" title="${escHtml(entry.timestamp || '')}">${escHtml(formatAuditFullTime(entry.timestamp))}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">LATENCY</span><span class="telemetry-val">${escHtml(String(Number(entry.duration_ms || 0)))}ms</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">POLICY</span><span class="telemetry-val">${escHtml(entry.quota_policy || '—')}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">LANE</span><span class="telemetry-val">${escHtml(entry.lane || '—')}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">POOL</span><span class="telemetry-val ${isError ? 'danger' : ''}">${escHtml(entry.quota_pool || (snap && snap.pool_id) || '—')}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">USAGE</span><span class="telemetry-val ${usageTone}">${escHtml(usageText)}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">BURST 5H</span><span class="telemetry-val ${burstTone}">${escHtml(burstText)}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">IN-FLIGHT</span><span class="telemetry-val">${escHtml(inflightText)}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">CRITICAL</span><span class="telemetry-val ${entry.critical ? 'accent' : ''}">${entry.critical ? 'YES' : 'NO'}</span></div>
-            <div class="telemetry-row"><span class="telemetry-key">RESERVED</span><span class="telemetry-val ${entry.reserved ? 'ok' : ''}" title="${escHtml(entry.reservation_id || '')}">${escHtml(reservedVal)}</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="hood-band">
-        <details class="hood-details">
-          <summary>
-            <svg class="icon chevron-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
-            <span>Raw audit entry JSON &amp; CLI command</span>
-          </summary>
-          <pre>${escHtml(rawReadout)}</pre>
-        </details>
-      </div>
-    `;
+    if (entry.critical) flags.push('--critical');
+    if (entry.reserve) flags.push('--reserve');
+    if (entry.fresh) flags.push('--fresh');
+    return flags;
   }
 
-  function renderAuditPage() {
-    renderAuditToolbar();
+  function renderAuditInspector(entry) {
+    const ws = document.getElementById('auditWorkspace');
+    const panel = document.getElementById('auditInspector');
+    if (!ws || !panel) return;
 
-    const container = document.getElementById('auditContent');
-    if (!container) return;
+    if (!entry) {
+      ws.classList.remove('has-inspector');
+      panel.innerHTML = '';
+      return;
+    }
 
-    if (state.audit.error) {
-      container.innerHTML = `
-        <div class="panel audit-empty-panel">
-          <h3 class="audit-empty-title" style="color:var(--danger);">${ICONS.alert}<span>Failed to load audit log</span></h3>
-          <p class="audit-empty-desc">${escHtml(state.audit.error)}</p>
+    ws.classList.add('has-inspector');
+    const isErr = Boolean(entry.error) || !entry.harness;
+    const cls = formatClassifierCell(entry);
+    const effText = entry.effort ? `${entry.effort[0].toUpperCase() + entry.effort.slice(1)} reasoning` : 'Fixed effort';
+    const harnessName = getHarnessDisplayName(entry.harness);
+    const modelLabel = getModelLabel(entry.harness, entry.model);
+    const laneName = getLaneDisplayName(entry.lane, entry.lane_name);
+    const cmdLine = formatCommandLine(entry.command);
+    const matchedTags = Array.isArray(entry.matched_tags) ? entry.matched_tags : [];
+    const reqFlags = buildAuditRequestFlags(entry);
+    const skipped = Array.isArray(entry.skipped) ? entry.skipped : [];
+    const warnings = Array.isArray(entry.warnings) ? entry.warnings : [];
+    const snap = entry.pool_snapshot || null;
+    const poolColor = poolColorVar(entry.harness, (snap && snap.pool_id) || entry.quota_pool);
+
+    const laneSuffix = entry.forced_fallback
+      ? ' (Forced fallback)'
+      : (skipped.length > 0 ? ` (Fallback #${skipped.length + 1})` : '');
+
+    let snapHtml = '';
+    if (snap) {
+      const noTel = snap.source === 'none';
+      const weekly = Math.max(0, Math.min(100, Math.round(Number(snap.effective_weekly_pct ?? snap.weekly_used_pct ?? 0))));
+      const burst = Math.max(0, Math.min(100, Math.round(Number(snap.effective_burst_5h_pct ?? snap.burst_5h_pct ?? 0))));
+      const days = Number(snap.days_left ?? 7.0).toFixed(1);
+      const pillCls = poolLevelPillClass(snap);
+      const statusLabel = noTel ? 'No telemetry' : (snap.stale ? `${snap.label || snap.level} · stale` : (snap.label || snap.level || 'OK'));
+      const leftText = noTel ? 'No telemetry' : `${weekly}% weekly · ${days}d left`;
+      const rightText = snap.inflight_count > 0 ? `5h ${burst}% · ${snap.inflight_count} in-flight` : `5h burst ${burst}%`;
+
+      snapHtml = `
+        <div>
+          <div class="inspector-section-title">Pool Snapshot at Dispatch</div>
+          <div class="pool-item" style="border:1px solid var(--border);">
+            <div class="pool-head" style="margin-bottom:7px;">
+              <span class="pool-name">${esc(snap.pool_label || snap.pool_id)}</span>
+              <span class="pill ${pillCls}">${esc(statusLabel)}</span>
+            </div>
+            <div class="meter-bar" style="margin-bottom:6px;">
+              <div class="meter-fill" style="width:${weekly}%; background:${poolColor};"></div>
+            </div>
+            <div class="pool-foot num">
+              <span>${esc(leftText)}</span>
+              <span>${esc(rightText)}</span>
+            </div>
+          </div>
         </div>
       `;
+    }
+
+    panel.innerHTML = `
+      <div class="audit-inspector-card">
+        <div class="inspector-head">
+          <div style="min-width:0;">
+            <div class="mono" style="font-size:12px; font-weight:600; color:var(--text);">${esc(entry.id)}</div>
+            <div style="font-size:11.5px; color:var(--text-3);" class="num">${esc(formatFullTime(entry.timestamp))} · ${Number(entry.duration_ms || 0)}ms</div>
+          </div>
+          <button type="button" class="btn ghost icon-only" id="closeInspectorBtn" title="Close details (Esc)" aria-label="Close inspector">${ICONS.xMd}</button>
+        </div>
+
+        <div class="inspector-body">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <div class="model-cell">
+              ${harnessIconHtml(entry.harness, isErr)}
+              <div style="min-width:0;">
+                <div style="font-size:14.5px; font-weight:600; ${isErr ? 'color:var(--danger);' : ''}">${isErr ? 'Blocked · No fallback' : esc(modelLabel)}</div>
+                <div style="font-size:12px; color:var(--text-3);">${isErr ? esc(entry.error || 'no_eligible_fallback') : `${esc(harnessName)} · ${esc(effText)}`}</div>
+              </div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              ${entry.critical ? `<span class="pill warn">Critical</span>` : ''}
+              ${entry.forced_fallback ? `<span class="pill danger">Forced</span>` : ''}
+            </div>
+          </div>
+
+          <div>
+            <div class="inspector-section-title">Prompt</div>
+            <div class="inspector-prompt-box">
+              ${entry.prompt ? esc(entry.prompt) : `<span style="color:var(--text-3);">(no prompt text provided)</span>`}
+              ${entry.prompt_truncated ? ` <span class="pill warn" style="font-size:10.5px; margin-left:4px;">truncated</span>` : ''}
+            </div>
+          </div>
+
+          <div>
+            <div class="inspector-section-title">Decision</div>
+            <div style="font-size:13px; color:var(--text-2); line-height:1.5;">${esc(entry.reason || entry.error || '—')}</div>
+          </div>
+
+          <div>
+            <div class="inspector-section-title">Routing Details</div>
+            <div class="inspector-kv-list">
+              <div class="inspector-kv-row">
+                <span>Lane</span>
+                <strong>${esc(laneName + laneSuffix)}</strong>
+              </div>
+              <div class="inspector-kv-row">
+                <span>Classification</span>
+                <strong style="display:inline-flex; align-items:center; gap:6px;"><span class="cls-dot ${cls.dot}"></span>${esc(cls.label)}</strong>
+              </div>
+              ${entry.classifier_fallback_reason ? `
+                <div class="inspector-kv-row">
+                  <span>Classifier fallback</span>
+                  <strong style="color:var(--warn); font-weight:500;">${esc(entry.classifier_fallback_reason)}</strong>
+                </div>
+              ` : ''}
+              <div class="inspector-kv-row">
+                <span>${matchedTags.length ? 'Matched tags' : 'Classifier source'}</span>
+                <strong>${esc(matchedTags.length ? matchedTags.join(', ') : cls.sub)}</strong>
+              </div>
+              ${reqFlags.length ? `
+                <div class="inspector-kv-row">
+                  <span>Request flags</span>
+                  <strong class="mono" style="font-size:11.5px;">${esc(reqFlags.join(' '))}</strong>
+                </div>
+              ` : ''}
+              <div class="inspector-kv-row">
+                <span>Quota policy</span>
+                <strong>${esc(entry.quota_policy || '—')}</strong>
+              </div>
+              ${entry.reservation_id ? `
+                <div class="inspector-kv-row">
+                  <span>Reservation</span>
+                  <strong class="mono" style="font-size:12px;">${esc(entry.reservation_id)}</strong>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+
+          ${snapHtml}
+
+          ${skipped.length ? `
+            <div>
+              <div class="inspector-section-title">Skipped Fallbacks</div>
+              <div style="display:flex; flex-direction:column; gap:6px;">
+                ${skipped.map(s => `
+                  <div style="padding:8px 11px; border-radius:8px; background:var(--bg-subtle); border:1px solid var(--border); font-size:12.5px;">
+                    <div style="font-weight:600;">#${s.rank} ${esc(getHarnessDisplayName(s.harness))} · ${esc(getModelLabel(s.harness, s.model))}</div>
+                    <div style="color:var(--warn); font-size:12px; margin-top:2px;">${esc(s.reason)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${warnings.length ? `
+            <div>
+              <div class="inspector-section-title">Warnings</div>
+              <div class="harness-warnings">
+                ${warnings.map(w => `<div class="harness-warning-line">${ICONS.alert}<span>${esc(w)}</span></div>`).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${cmdLine ? `
+            <div>
+              <div class="inspector-section-title">CLI Command</div>
+              <div class="audit-cmd-box mono">
+                <span>${esc(cmdLine)}</span>
+                <button type="button" class="btn sm" id="copyInspectorCmd">Copy</button>
+              </div>
+            </div>
+          ` : ''}
+
+          <details class="inspector-raw-details">
+            <summary>Raw audit entry JSON</summary>
+            <pre class="inspector-raw-pre mono">${esc(JSON.stringify(entry, null, 2))}</pre>
+          </details>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('closeInspectorBtn').onclick = () => {
+      state.audit.selectedId = null;
+      renderAuditLog();
+    };
+    document.getElementById('copyInspectorCmd')?.addEventListener('click', () => {
+      navigator.clipboard?.writeText(cmdLine).catch(() => {});
+      showToast(`Copied: ${cmdLine}`);
+    });
+  }
+
+  function renderAuditLog() {
+    const list = document.getElementById('auditList');
+    const countLabel = document.getElementById('auditCountLabel');
+    if (!list || !countLabel) return;
+
+    const hasFilters = Boolean(state.audit.filters.q.trim() || state.audit.filters.lane || state.audit.filters.harness);
+    if (hasFilters && state.audit.filtered !== state.audit.total) {
+      countLabel.textContent = `${state.audit.filtered} of ${state.audit.total} matching`;
+    } else {
+      countLabel.textContent = `${state.audit.total} ${state.audit.total === 1 ? 'entry' : 'entries'}`;
+    }
+
+    if (state.audit.error) {
+      renderAuditInspector(null);
+      list.innerHTML = `<div class="audit-empty"><strong style="color:var(--danger);">Failed to load audit log</strong><span>${esc(state.audit.error)}</span></div>`;
       return;
     }
 
     if (!state.audit.loaded && state.audit.loading) {
-      container.innerHTML = `
-        <div class="panel audit-empty-panel">
-          <p class="audit-empty-desc">Loading request audit log...</p>
-        </div>
-      `;
+      renderAuditInspector(null);
+      list.innerHTML = `<div class="audit-empty">Loading request audit log...</div>`;
       return;
     }
+
+    const entries = Array.isArray(state.audit.entries) ? state.audit.entries : [];
+    const selectedEntry = entries.find(e => e.id === state.audit.selectedId) || null;
+    if (state.audit.selectedId && !selectedEntry) state.audit.selectedId = null;
+    renderAuditInspector(selectedEntry);
 
     if (state.audit.total === 0) {
-      container.innerHTML = `
-        <div class="panel audit-empty-panel">
-          <h3 class="audit-empty-title">${ICONS.list}<span>No pick requests logged yet</span></h3>
-          <p class="audit-empty-desc">Every real <code>model-buddy pick</code> invocation is recorded here with its prompt, chosen harness/model/effort, decision-time quota snapshot, and skipped fallbacks. Step 05 <strong>Try It Out</strong> simulations run purely in memory and are never logged.</p>
-          <div class="audit-empty-cmd">model-buddy pick --prompt "Debug race condition in OAuth token refresh" --json</div>
+      list.innerHTML = `
+        <div class="audit-empty">
+          <strong style="color:var(--text);">No pick requests logged yet</strong>
+          <span style="max-width:56ch;">Every real <span class="mono">model-buddy pick</span> invocation is recorded here with its prompt, chosen model, quota snapshot, and skipped fallbacks. Try It Out simulations are never logged.</span>
+          <div class="audit-empty-cmd mono">model-buddy pick --prompt "Debug race condition in OAuth token refresh" --json</div>
         </div>
       `;
       return;
     }
 
-    const entries = state.audit.entries || [];
     if (entries.length === 0) {
-      container.innerHTML = `
-        <div class="panel audit-empty-panel">
-          <h3 class="audit-empty-title">${ICONS.list}<span>No matching audit entries</span></h3>
-          <p class="audit-empty-desc">None of the ${state.audit.total} logged requests match your current search or filter criteria.</p>
-          <button type="button" class="btn-secondary" id="auditResetFiltersBtn">${ICONS.x}<span>Reset filters</span></button>
+      list.innerHTML = `
+        <div class="audit-empty">
+          <span>No matching audit entries for your current filters.</span>
+          <button type="button" class="btn sm" id="auditResetFiltersBtn">Reset filters</button>
         </div>
       `;
       document.getElementById('auditResetFiltersBtn').onclick = () => {
         state.audit.filters = { q: '', lane: '', harness: '' };
-        const searchInp = document.getElementById('auditSearch');
-        if (searchInp) searchInp.value = '';
+        const s = document.getElementById('auditSearch');
+        if (s) s.value = '';
         fetchAuditLog(false);
       };
       return;
     }
 
-    const selected = entries.find(e => e.id === state.audit.selectedId) || entries[0];
-    state.audit.selectedId = selected.id;
+    const hasInsp = Boolean(selectedEntry);
+    const rowsHtml = entries.map(e => {
+      const isSelected = state.audit.selectedId === e.id;
+      const isErr = Boolean(e.error) || !e.harness;
+      const effKey = (e.effort || 'fixed').toLowerCase();
+      const effText = e.effort ? `${e.effort[0].toUpperCase() + e.effort.slice(1)} reasoning` : 'Fixed';
+      const cls = formatClassifierCell(e);
+      const cmdLine = formatCommandLine(e.command);
+      const modelLabel = getModelLabel(e.harness, e.model);
+      const laneName = getLaneDisplayName(e.lane, e.lane_name);
+      const skippedCount = Array.isArray(e.skipped) ? e.skipped.length : 0;
 
-    const masterRowsHtml = entries.map(e => {
-      const isActive = e.id === selected.id;
-      const isError = Boolean(e.error) || !e.harness;
-      const isForced = !isError && Boolean(e.forced_fallback);
-      const isFallback = !isError && !isForced && Array.isArray(e.skipped) && e.skipped.length > 0;
+      let laneSub = `<div class="lane-cell-flag" style="color:var(--text-3);">Primary</div>`;
+      if (e.critical) {
+        laneSub = `<div class="lane-cell-flag" style="color:var(--warn);">● Critical</div>`;
+      } else if (e.forced_fallback) {
+        laneSub = `<div class="lane-cell-flag" style="color:var(--danger);">↪ Forced</div>`;
+      } else if (skippedCount > 0) {
+        laneSub = `<div class="lane-cell-flag" style="color:var(--text-3);">↪ Fallback #${skippedCount + 1}</div>`;
+      }
 
-      const statusPills = [];
-      if (isError) statusPills.push(`<span class="pill danger mono">ERROR</span>`);
-      if (isForced) statusPills.push(`<span class="pill danger mono">FORCED</span>`);
-      if (isFallback) statusPills.push(`<span class="pill warn mono">FALLBACK</span>`);
-      if (e.critical) statusPills.push(`<span class="pill accent mono">CRITICAL</span>`);
-
-      const promptText = e.prompt
-        ? `<div class="audit-row-prompt">${escHtml(e.prompt)}</div>`
-        : `<div class="audit-row-prompt muted">${escHtml(e.explicit_lane ? `Explicit lane: ${e.explicit_lane}` : '(no prompt)')}</div>`;
-
-      const footTarget = isError
-        ? `<span class="pill danger mono">Blocked</span>`
-        : `<span class="pill ${harnessSwatchClass(e.harness)}">${escHtml(getHarnessDisplayName(e.harness))}</span>
-           <span class="audit-row-model">${escHtml(getModelLabel(e.harness, e.model))}${e.effort ? ` · ${escHtml(e.effort)}` : ''}</span>`;
+      const promptHtml = e.prompt
+        ? `<div class="cell-prompt" title="${esc(e.prompt)}">${esc(e.prompt)}</div>`
+        : `<div class="cell-prompt muted">${esc(e.explicit_lane ? `Explicit lane: ${e.explicit_lane}` : '(no prompt)')}</div>`;
 
       return `
-        <button type="button" class="master-item audit-row ${isActive ? 'active' : ''}" data-selectaudit="${escHtml(e.id)}" aria-current="${isActive ? 'true' : 'false'}">
-          <div class="audit-row-top">
-            <span class="audit-row-time" title="${escHtml(e.timestamp || '')}">${escHtml(formatAuditShortTime(e.timestamp))}</span>
-            <div class="audit-row-flags">
-              ${statusPills.join('')}
-              ${isActive ? '<span class="master-active-dot" aria-hidden="true"></span>' : ''}
+        <tr class="audit-tr ${isSelected ? 'selected' : ''}" data-audit-id="${esc(e.id)}" tabindex="0" role="button" aria-selected="${isSelected}">
+          <td>
+            ${promptHtml}
+            <div class="cell-cmd mono">${isErr ? `<span style="color:var(--danger);">${esc(e.error || 'blocked')}</span>` : esc(cmdLine)}</div>
+          </td>
+          <td>
+            <div class="model-cell">
+              ${harnessIconHtml(e.harness, isErr)}
+              <div style="min-width:0;">
+                <div class="model-name" style="${isErr ? 'color:var(--danger);' : ''}">${isErr ? 'No fallback' : esc(modelLabel)}</div>
+                <div class="model-sub">
+                  ${isErr
+                    ? `<span>All pools busy</span>`
+                    : `<span class="effort-dot ${esc(effKey)}"></span><span>${esc(effText)}</span>`}
+                </div>
+              </div>
             </div>
-          </div>
-          ${promptText}
-          <div class="audit-row-foot">
-            ${e.lane ? `<span class="pill muted mono">${escHtml(e.lane)}</span>` : ''}
-            ${footTarget}
-          </div>
-        </button>
+          </td>
+          <td>
+            <div class="lane-cell-main" title="${esc(laneName)}">${esc(laneName)}</div>
+            ${laneSub}
+          </td>
+          <td>
+            <div class="cls-cell-main">
+              <span class="cls-dot ${cls.dot}"></span>
+              <span>${esc(cls.label)}</span>
+            </div>
+            <div class="cls-cell-sub" title="${esc(cls.sub)}">${esc(cls.sub)}</div>
+          </td>
+          <td class="col-decision">
+            <div class="reason-cell" title="${esc(e.reason || e.error || '')}">${esc(e.reason || e.error || '—')}</div>
+          </td>
+          <td class="num">
+            <div class="time-cell-main" title="${esc(formatFullTime(e.timestamp))}">${esc(formatRelativeTime(e.timestamp))}</div>
+            <div class="time-cell-sub">${Number(e.duration_ms || 0)}ms</div>
+          </td>
+        </tr>
       `;
     }).join('');
 
-    const countLabel = state.audit.filtered !== state.audit.total
-      ? `${entries.length} of ${state.audit.filtered} matching`
-      : `${entries.length} of ${state.audit.total}`;
+    const colsHtml = hasInsp
+      ? `<colgroup><col style="width:39%;" /><col style="width:23%;" /><col style="width:12%;" /><col style="width:16%;" /><col class="col-decision" style="width:0%;" /><col style="width:10%;" /></colgroup>`
+      : `<colgroup><col style="width:31%;" /><col style="width:18%;" /><col style="width:10%;" /><col style="width:13%;" /><col class="col-decision" style="width:20%;" /><col style="width:8%;" /></colgroup>`;
 
-    container.innerHTML = `
-      <div class="md-layout">
-        <aside class="master-pane" id="auditMaster" aria-label="Logged pick requests">
-          <div class="master-head">Requests (<span class="tabular">${escHtml(countLabel)}</span>)</div>
-          <div class="master-list audit-master-list">${masterRowsHtml}</div>
-        </aside>
-        <div class="detail-pane" id="auditDetail" aria-label="Selected audit request details">
-          ${renderAuditDetailSlip(selected)}
-        </div>
-      </div>
+    list.innerHTML = `
+      <table class="audit-table">
+        ${colsHtml}
+        <thead>
+          <tr>
+            <th>Prompt / Command</th>
+            <th>Model &amp; Reasoning</th>
+            <th>Lane</th>
+            <th>Classification</th>
+            <th class="col-decision">Decision</th>
+            <th>Time</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
     `;
 
-    container.querySelectorAll('[data-selectaudit]').forEach(btn => {
-      btn.onclick = () => {
-        state.audit.selectedId = btn.dataset.selectaudit;
-        renderAuditPage();
+    list.querySelectorAll('.audit-tr').forEach(tr => {
+      const select = () => {
+        const id = tr.dataset.auditId;
+        state.audit.selectedId = state.audit.selectedId === id ? null : id;
+        renderAuditLog();
+      };
+      tr.onclick = select;
+      tr.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          select();
+        }
       };
     });
   }
 
   function renderAll() {
-    renderNavigation();
+    renderNavCounts();
     renderHarnesses();
     renderLanes();
-    renderPolicyPage();
-    renderDecisionPage();
-    renderTryItOut();
-    if (state.step === 5 || state.audit.loaded) {
-      renderAuditPage();
+    renderPolicy();
+    renderClassifier();
+    syncSimSliders();
+    renderAuditFilters();
+    renderAuditHeadActions();
+    if (state.activeNav === 'audit' || state.audit.loaded) {
+      renderAuditLog();
     }
   }
 
-  // --- Wire Global Controls ---
-  document.querySelectorAll('.step-tab').forEach(btn => {
-    btn.onclick = () => {
-      state.step = Number(btn.dataset.step);
-      renderNavigation();
-      if (state.step === 3) {
-        refreshSystemOneStatus();
-      } else if (state.step === 4) {
-        scheduleSimulate(true);
-      } else if (state.step === 5) {
-        fetchAuditLog(false);
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    };
-  });
+  /* ===================================================================
+     GLOBAL EVENT WIRING
+     =================================================================== */
+  function wireEvents() {
+    document.getElementById('mobileMenuBtn')?.addEventListener('click', () => {
+      const sb = document.getElementById('appSidebar');
+      setMobileNavOpen(!sb.classList.contains('open'));
+    });
+    document.getElementById('mobileCloseBtn')?.addEventListener('click', () => setMobileNavOpen(false));
+    document.getElementById('navBackdrop')?.addEventListener('click', () => setMobileNavOpen(false));
 
-  document.getElementById('prevBtn').onclick = () => {
-    if (state.step > 0) {
-      state.step--;
-      renderNavigation();
-      if (state.step === 3) {
-        refreshSystemOneStatus();
-      } else if (state.step === 4) {
-        scheduleSimulate(true);
-      } else if (state.step === 5) {
-        fetchAuditLog(false);
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.querySelectorAll('[data-nav]').forEach(btn => {
+      btn.onclick = () => navigateTo(btn.dataset.nav);
+    });
+
+    document.querySelectorAll('[data-set-theme]').forEach(btn => {
+      btn.onclick = () => applyTheme(btn.dataset.setTheme, true);
+    });
+    document.getElementById('mobileThemeBtn')?.addEventListener('click', () => {
+      const cur = document.documentElement.getAttribute('data-theme') || 'light';
+      applyTheme(cur === 'dark' ? 'light' : 'dark', true);
+    });
+
+    document.getElementById('saveBtn')?.addEventListener('click', saveConfig);
+    document.getElementById('discardBtn')?.addEventListener('click', discardConfig);
+    document.getElementById('refreshAllBtn')?.addEventListener('click', refreshAllHarnesses);
+
+    // Progressive disclosure: Routing Lanes "Read how it works"
+    const setDiagramOpen = open => {
+      const panel = document.getElementById('lanesDiagramPanel');
+      const btn = document.getElementById('toggleHowItWorks');
+      const lbl = document.getElementById('toggleHowItWorksLabel');
+      panel.classList.toggle('hidden', !open);
+      btn.setAttribute('aria-expanded', String(open));
+      lbl.textContent = open ? 'Hide how it works' : 'Read how it works';
+    };
+    document.getElementById('toggleHowItWorks')?.addEventListener('click', () => {
+      setDiagramOpen(document.getElementById('lanesDiagramPanel').classList.contains('hidden'));
+    });
+    document.getElementById('closeHowItWorks')?.addEventListener('click', () => setDiagramOpen(false));
+
+    // Progressive disclosure: Quota Policy "Read how pacing works"
+    const setPolicyGuideOpen = open => {
+      const panel = document.getElementById('policyGuidePanel');
+      const btn = document.getElementById('togglePolicyGuide');
+      const lbl = document.getElementById('togglePolicyGuideLabel');
+      const footLbl = document.getElementById('openPolicyGuideFooterLabel');
+      panel.classList.toggle('hidden', !open);
+      btn.setAttribute('aria-expanded', String(open));
+      lbl.textContent = open ? 'Hide how pacing works' : 'Read how pacing works';
+      if (footLbl) footLbl.textContent = open ? 'Hide comparison' : 'Compare rules';
+    };
+    document.getElementById('togglePolicyGuide')?.addEventListener('click', () => {
+      setPolicyGuideOpen(document.getElementById('policyGuidePanel').classList.contains('hidden'));
+    });
+    document.getElementById('closePolicyGuide')?.addEventListener('click', () => setPolicyGuideOpen(false));
+    document.getElementById('openPolicyGuideFooter')?.addEventListener('click', () => {
+      const opening = document.getElementById('policyGuidePanel').classList.contains('hidden');
+      setPolicyGuideOpen(opening);
+      if (opening) document.getElementById('policyGuidePanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+
+    // Progressive disclosure: Classification "Read how classification works"
+    const setClsGuideOpen = open => {
+      const panel = document.getElementById('clsGuidePanel');
+      const btn = document.getElementById('toggleClsGuide');
+      const lbl = document.getElementById('toggleClsGuideLabel');
+      const footLbl = document.getElementById('openClsGuideFooterLabel');
+      panel.classList.toggle('hidden', !open);
+      btn.setAttribute('aria-expanded', String(open));
+      lbl.textContent = open ? 'Hide how classification works' : 'Read how classification works';
+      if (footLbl) footLbl.textContent = open ? 'Hide comparison' : 'Compare modes';
+    };
+    document.getElementById('toggleClsGuide')?.addEventListener('click', () => {
+      setClsGuideOpen(document.getElementById('clsGuidePanel').classList.contains('hidden'));
+    });
+    document.getElementById('closeClsGuide')?.addEventListener('click', () => setClsGuideOpen(false));
+    document.getElementById('openClsGuideFooter')?.addEventListener('click', () => {
+      const opening = document.getElementById('clsGuidePanel').classList.contains('hidden');
+      setClsGuideOpen(opening);
+      if (opening) document.getElementById('clsGuidePanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+
+    // Simulator & Embedded Terminal
+    const simPrompt = document.getElementById('simPrompt');
+    if (simPrompt) {
+      simPrompt.oninput = e => { state.sim.prompt = e.target.value; };
+      simPrompt.onkeydown = e => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+          e.preventDefault();
+          runInEmbeddedTerminal();
+        }
+      };
     }
-  };
 
-  document.getElementById('nextBtn').onclick = () => {
-    if (state.step < STEPS.length - 1) {
-      state.step++;
-      renderNavigation();
-      if (state.step === 3) {
-        refreshSystemOneStatus();
-      } else if (state.step === 4) {
-        scheduleSimulate(true);
-      } else if (state.step === 5) {
-        fetchAuditLog(false);
+    document.querySelectorAll('[data-sample]').forEach(b => {
+      b.onclick = () => {
+        state.sim.prompt = b.dataset.sample;
+        if (simPrompt) simPrompt.value = state.sim.prompt;
+        document.querySelectorAll('[data-sample]').forEach(x => x.classList.toggle('active', x === b));
+      };
+    });
+
+    document.querySelectorAll('[data-scen]').forEach(b => {
+      b.onclick = () => {
+        const sc = SCENARIOS[b.dataset.scen];
+        if (!sc) return;
+        Object.keys(sc).forEach(k => { state.sim.pools[k] = { ...sc[k] }; });
+        document.querySelectorAll('[data-scen]').forEach(x => x.classList.toggle('active', x === b));
+        syncSimSliders();
+      };
+    });
+
+    document.getElementById('simCritical')?.addEventListener('change', e => {
+      state.sim.critical = e.target.checked;
+    });
+    document.getElementById('sClaude')?.addEventListener('input', e => {
+      state.sim.pools['claude-main'].used = Number(e.target.value);
+      syncSimSliders();
+    });
+    document.getElementById('sAgyG')?.addEventListener('input', e => {
+      state.sim.pools['agy-gemini'].used = Number(e.target.value);
+      syncSimSliders();
+    });
+    document.getElementById('sAgyC')?.addEventListener('input', e => {
+      state.sim.pools['agy-claude'].used = Number(e.target.value);
+      syncSimSliders();
+    });
+
+    document.getElementById('runGoBtn')?.addEventListener('click', runInEmbeddedTerminal);
+    document.getElementById('openTermQuickBtn')?.addEventListener('click', runInEmbeddedTerminal);
+    document.getElementById('termRerunBtn')?.addEventListener('click', runInEmbeddedTerminal);
+    document.getElementById('termCopyBtn')?.addEventListener('click', () => {
+      if (state.sim.lastCmd) {
+        navigator.clipboard?.writeText(state.sim.lastCmd).catch(() => {});
+        showToast('Copied command to clipboard');
       }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      triggerSave();
-    }
-  };
+    });
+    document.getElementById('termClearBtn')?.addEventListener('click', () => {
+      document.getElementById('termBody').innerHTML = `<div class="idle-cursor-line"><span class="t-prompt">➜</span> <span class="term-cursor"></span></div>`;
+      const pill = document.getElementById('termStatusPill');
+      pill.className = 'term-status-pill ok';
+      pill.textContent = 'Cleared';
+    });
+    document.getElementById('termCloseBtn')?.addEventListener('click', () => {
+      document.getElementById('termShell').classList.add('hidden');
+      document.getElementById('termPlaceholder').classList.remove('hidden');
+    });
 
-  document.getElementById('auditSearch').oninput = e => {
-    state.audit.filters.q = e.target.value;
-    scheduleAuditFetch();
-  };
+    // Audit Log filters & keyboard navigation
+    document.getElementById('auditSearch')?.addEventListener('input', e => {
+      state.audit.filters.q = e.target.value;
+      scheduleAuditFetch();
+    });
+    document.getElementById('auditLaneFilter')?.addEventListener('change', e => {
+      state.audit.filters.lane = e.target.value;
+      fetchAuditLog(false);
+    });
+    document.getElementById('auditHarnessFilter')?.addEventListener('change', e => {
+      state.audit.filters.harness = e.target.value;
+      fetchAuditLog(false);
+    });
 
-  document.getElementById('auditLaneFilter').onchange = e => {
-    state.audit.filters.lane = e.target.value;
-    fetchAuditLog(false);
-  };
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        const sb = document.getElementById('appSidebar');
+        if (sb && sb.classList.contains('open')) {
+          setMobileNavOpen(false);
+        } else if (state.activeNav === 'audit' && state.audit.selectedId) {
+          state.audit.selectedId = null;
+          renderAuditLog();
+        }
+      }
+    });
 
-  document.getElementById('auditHarnessFilter').onchange = e => {
-    state.audit.filters.harness = e.target.value;
-    fetchAuditLog(false);
-  };
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        stopTelemetryPolling();
+      } else {
+        triggerForegroundTelemetryCheck();
+        triggerForegroundAuditRefresh();
+      }
+    });
 
-  document.getElementById('auditRefreshBtn').onclick = () => {
-    fetchAuditLog(false);
-  };
-
-  document.getElementById('saveBtn').onclick = triggerSave;
-
-  document.querySelectorAll('#policyCards .choice-card').forEach(c => {
-    c.onclick = () => {
-      if (!state.config) return;
-      state.config.quota_policy = c.dataset.policy;
-      markDirty();
-      renderPolicyPage();
-      scheduleSimulate(true);
-    };
-  });
-
-  document.querySelectorAll('#classifierCards .choice-card').forEach(c => {
-    c.onclick = () => {
-      if (!state.config) return;
-      state.config.classifier.mode = c.dataset.cls;
-      markDirty();
-      renderDecisionPage();
-      scheduleSimulate(true);
-    };
-  });
-
-  document.getElementById('testPrompt').oninput = e => {
-    state.sim.prompt = e.target.value;
-    scheduleSimulate(false);
-  };
-
-  document.querySelectorAll('#samplePrompts .chip-btn').forEach(btn => {
-    btn.onclick = () => {
-      state.sim.prompt = btn.dataset.prompt;
-      document.getElementById('testPrompt').value = btn.dataset.prompt;
-      scheduleSimulate(true);
-    };
-  });
-
-  document.querySelectorAll('#scenarioRow .chip-btn').forEach(btn => {
-    btn.onclick = () => {
-      document.querySelectorAll('#scenarioRow .chip-btn').forEach(b => {
-        b.classList.remove('active');
-        b.setAttribute('aria-pressed', 'false');
-      });
-      btn.classList.add('active');
-      btn.setAttribute('aria-pressed', 'true');
-      const s = SCENARIOS[btn.dataset.scen];
-      Object.keys(s).forEach(k => Object.assign(state.sim.pools[k], s[k]));
-      renderTryItOut();
-      scheduleSimulate(true);
-    };
-  });
-
-  document.getElementById('simClaudeUsed').oninput = e => {
-    state.sim.pools['claude-main'].used = Number(e.target.value);
-    renderTryItOut();
-    scheduleSimulate(false);
-  };
-
-  document.getElementById('simAgyGeminiUsed').oninput = e => {
-    state.sim.pools['agy-gemini'].used = Number(e.target.value);
-    renderTryItOut();
-    scheduleSimulate(false);
-  };
-
-  document.getElementById('simAgyClaudeUsed').oninput = e => {
-    state.sim.pools['agy-claude'].used = Number(e.target.value);
-    renderTryItOut();
-    scheduleSimulate(false);
-  };
-
-  document.getElementById('simCritical').onchange = e => {
-    state.sim.critical = e.target.checked;
-    scheduleSimulate(true);
-  };
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      stopTelemetryPolling();
-    } else {
+    window.addEventListener('focus', () => {
       triggerForegroundTelemetryCheck();
       triggerForegroundAuditRefresh();
-    }
-  });
+    });
 
-  window.addEventListener('focus', () => {
-    triggerForegroundTelemetryCheck();
-    triggerForegroundAuditRefresh();
-  });
+    window.addEventListener('pagehide', stopTelemetryPolling);
+  }
 
-  window.addEventListener('pagehide', stopTelemetryPolling);
-
-  // --- Bootstrap ---
+  /* ===================================================================
+     BOOTSTRAP
+     =================================================================== */
   async function init() {
-    renderNavigation();
+    initTheme();
+    wireEvents();
     renderHarnesses();
 
     try {
-      const [cfgData, hData, qData, sysOneData] = await Promise.all([
+      const [cfgData, hData, qData, sysOneData, auditData] = await Promise.all([
         apiFetch('/api/config'),
         apiFetch('/api/harnesses'),
         apiFetch('/api/quota'),
-        apiFetch('/api/system-one')
+        apiFetch('/api/system-one'),
+        apiFetch('/api/audit?limit=1').catch(() => null)
       ]);
 
       state.config = cfgData.config;
       state.configPath = cfgData.config_path || state.configPath;
+      state.savedConfigJson = JSON.stringify(state.config);
       state.savedYaml = cfgData.yaml || '';
       state.harnesses = Array.isArray(hData.harnesses) ? hData.harnesses : [];
       state.quotaPools = Array.isArray(qData.pools) ? qData.pools : [];
       state.inflightCount = Number(qData.inflight_count || 0);
-      applySystemOneStatus(sysOneData);
+      applySystemOneStatus(sysOneData, true);
+
+      if (auditData) {
+        state.audit.total = Number(auditData.total || 0);
+        state.audit.summary = auditData.summary || state.audit.summary;
+      }
+
       if (state.config && Array.isArray(state.config.lanes) && state.config.lanes.length > 0) {
         state.selectedLaneId = state.config.lanes[0].id;
       }
+
       state.loaded = true;
+      syncDirty();
       renderAll();
       syncTelemetryPolling();
-      await runSimulate();
     } catch (err) {
       showToast(`Failed to load UI state: ${err.message}`, true);
     }

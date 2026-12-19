@@ -51,7 +51,7 @@ type Options struct {
 	Now              func() time.Time
 }
 
-// Server serves the embedded Atelier Press Web UI and local JSON API.
+// Server serves the embedded Quiet Utility Web UI and local JSON API.
 type Server struct {
 	host            string
 	port            atomic.Int64

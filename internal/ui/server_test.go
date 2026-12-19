@@ -187,13 +187,32 @@ func TestGetIndexAndEmbeddedAssets(t *testing.T) {
 		t.Fatalf("GET / Content-Type = %q, want text/html", ct)
 	}
 	body := rec.Body.String()
-	for _, needle := range []string{`data-mode="dark"`, "model-buddy", "/assets/app.css", "/assets/app.js", "Routing Lanes", "Quota Policy", "Decision Making", "Try It Out", "Audit Log", "Step 01 of 06"} {
+	for _, needle := range []string{
+		`data-theme="light"`,
+		"model-buddy",
+		"/assets/app.css",
+		"/assets/app.js",
+		"appSidebar",
+		"mobileMenuBtn",
+		"Harnesses",
+		"Routing Lanes",
+		"Quota Policy",
+		"Classification",
+		"Try It Out",
+		"Audit Log",
+		"termShell",
+		"auditWorkspace",
+		"auditInspector",
+		"saveBar",
+	} {
 		if !strings.Contains(body, needle) {
-			t.Errorf("GET / body missing expected marker %q", needle)
+			t.Errorf("GET / body missing expected Quiet Utility marker %q", needle)
 		}
 	}
-	if strings.Contains(body, "modeToggleBtn") {
-		t.Errorf("GET / body should not include light mode toggle button")
+	for _, removed := range []string{"Step 01 of 06", `data-mode="dark"`, "Decision Making"} {
+		if strings.Contains(body, removed) {
+			t.Errorf("GET / body should not include removed Atelier Press wizard marker %q", removed)
+		}
 	}
 
 	// GET /assets/app.css
@@ -203,11 +222,25 @@ func TestGetIndexAndEmbeddedAssets(t *testing.T) {
 		t.Fatalf("GET /assets/app.css status = %d, want 200", recCSS.Code)
 	}
 	cssBody := recCSS.Body.String()
-	if !strings.Contains(cssBody, "#f25c2a") || !strings.Contains(cssBody, `[data-mode="dark"]`) {
-		t.Errorf("app.css missing Atelier Press dark mode design tokens")
+	for _, token := range []string{
+		`[data-theme="light"]`,
+		`[data-theme="dark"]`,
+		"#eae7e0",
+		"#f4f2ec",
+		"#2f5bc7",
+		"#181a1e",
+		"#1f2228",
+		"#6c93ff",
+		".harness-bottom",
+		".audit-workspace",
+		".terminal-shell",
+	} {
+		if !strings.Contains(cssBody, token) {
+			t.Errorf("app.css missing Quiet Utility design token/selector %q", token)
+		}
 	}
-	if strings.Contains(cssBody, `[data-mode="light"]`) || strings.Contains(cssBody, ".mode-btn") {
-		t.Errorf("app.css should not contain light mode overrides or mode toggle styles")
+	if strings.Contains(cssBody, `[data-mode="dark"]`) || strings.Contains(cssBody, "#f25c2a") {
+		t.Errorf("app.css should not contain superseded Atelier Press tokens")
 	}
 
 	// GET /assets/app.js
@@ -216,8 +249,11 @@ func TestGetIndexAndEmbeddedAssets(t *testing.T) {
 	if recJS.Code != http.StatusOK {
 		t.Fatalf("GET /assets/app.js status = %d, want 200", recJS.Code)
 	}
-	if !strings.Contains(recJS.Body.String(), "/api/simulate") || !strings.Contains(recJS.Body.String(), "/api/audit") {
-		t.Errorf("app.js missing /api/simulate or /api/audit wiring")
+	jsBody := recJS.Body.String()
+	for _, apiMarker := range []string{"/api/config", "/api/harnesses", "/api/quota", "/api/simulate", "/api/audit", "/api/system-one", "laneDescField"} {
+		if !strings.Contains(jsBody, apiMarker) {
+			t.Errorf("app.js missing expected wiring marker %q", apiMarker)
+		}
 	}
 
 	// Unknown route -> 404

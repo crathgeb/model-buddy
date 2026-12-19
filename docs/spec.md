@@ -1,7 +1,7 @@
 # model-buddy — Engineering Specification (`docs/spec.md`)
 
 > **Status:** Authoritative engineering specification — **Milestones M1–M4 implemented and shipped**.  
-> **Companion Specs:** [docs/model-buddy-plan.md](model-buddy-plan.md) (product overview & completed milestones), [DESIGN.md](../DESIGN.md) (locked Atelier Press Dark-Mode visual design system), [internal/ui/assets/](../internal/ui/assets/) (shipped embedded 6-step Web UI; [mockups/model-buddy-ui-mock.html](../mockups/model-buddy-ui-mock.html) is the historical M0 prototype).  
+> **Companion Specs:** [docs/model-buddy-plan.md](model-buddy-plan.md) (product overview & completed milestones), [DESIGN.md](../DESIGN.md) (Quiet Utility visual design system — Stone Light & Soft Graphite Dark), [internal/ui/assets/](../internal/ui/assets/) (shipped embedded Web UI; [mockups/model-buddy-ui-mock.html](../mockups/model-buddy-ui-mock.html) is the historical M0 prototype).  
 > **Runtime Target:** Single-binary Go `1.25+` (`darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`), zero external runtime dependencies for Core CLI, Fast Rules classifier, and embedded Web UI (`embed.FS`).
 
 ---
@@ -21,7 +21,7 @@
 │   ├── classifier/            # Classifier interface: fast_rules, system_one, harness_llm
 │   ├── sysone/                # System One 3-model registry (kev, openjev, jev-api), real installers, PID daemons, health checks
 │   ├── engine/                # Core Pick() & Simulate() pipeline: Classify -> Filter/Validate -> Walk Fallbacks -> Pace -> Reserve -> Explain
-│   └── ui/                    # Localhost net/http API + embed.FS Atelier Press dark-mode web UI (internal/ui/assets/)
+│   └── ui/                    # Localhost net/http API + embed.FS Quiet Utility web UI (internal/ui/assets/)
 ├── plugin/                    # CLI-only installable agent plugin & model-buddy skill
 ├── docs/
 │   ├── model-buddy-plan.md    # High-level product plan & milestones
@@ -191,7 +191,7 @@ lanes:
   - At least 1 lane required.
   - Lane `id`: non-empty, unique, lowercase kebab-case matching `^[a-z0-9][a-z0-9-]{0,63}$`.
   - Lane `name`: non-empty trimmed string.
-  - Lane `description`: optional string (trimmed) telling the `system_one` and `llm` classifiers what complexity of task belongs in the lane. When omitted, the built-in lane IDs `hard`, `everyday` and `quick` use the defaults shown in §3.1 (applied at classification time, not written back to the file); custom lanes have none. Not editable in the Web UI, which preserves it on save.
+  - Lane `description`: optional string (trimmed) telling the `system_one` and `llm` classifiers what complexity of task belongs in the lane. When omitted, the built-in lane IDs `hard`, `everyday` and `quick` use the defaults shown in §3.1 (applied at classification time, not written back to the file); custom lanes have none. Editable in the Web UI's Routing Lanes detail pane and persisted via `PUT /api/config`.
   - Lane `reserve_ttl`: optional positive Go duration string (e.g. `"15m"`, `"8m"`, `"2m"`). When omitted, defaults by built-in lane ID (`hard`: `15m`, `everyday`: `8m`, `quick`: `2m`) and `10m` for all custom lanes.
   - Lane `tags`: trimmed, lowercased, deduplicated; empty tags stripped.
   - Lane `fallbacks`: at least 1 fallback required; each entry requires non-empty `harness` and `model`; `effort` may be `""` for fixed-effort models.
@@ -606,7 +606,7 @@ type ClassifyResult struct {
 |---|---|---|
 | `model-buddy pick` | `--lane <id>`, `--prompt <str\|->`, `--tags <a,b>`, `--harness <id>` *(repeatable)*, `--exclude <harness[:model]>` *(repeatable)*, `--critical`, `--reserve`, `--ttl <dur>`, `--fresh`, `--format <json\|text\|env\|flags>`, `--json`, `--config <path>` | Runs `engine.Pick()` with SWR quota caching (or synchronous refresh with `--fresh`), caller-side constraints, and live-catalog drift validation; optionally records an in-flight reservation and outputs in the requested format. |
 | `model-buddy status` | `--refresh`, `--json`, `--config <path>` | Displays enabled harnesses, discovered model counts, per-pool weekly/5h usage, pace level, active in-flight count, staleness warnings, and live-catalog model drift warnings. |
-| `model-buddy ui` | `--port <int>` (default `4317`), `--host <ip>` (default `127.0.0.1`), `--no-open`, `--config <path>` | Serves embedded Atelier Press Web UI + local HTTP API; opens browser unless `--no-open`. |
+| `model-buddy ui` | `--port <int>` (default `4317`), `--host <ip>` (default `127.0.0.1`), `--no-open`, `--config <path>` | Serves embedded Quiet Utility Web UI + local HTTP API; opens browser unless `--no-open`. |
 | `model-buddy setup <target>` | `claude-code [--uninstall] [--settings <path>] [--json]`, `antigravity [--json]`, `system-one <id> [--remove \| --start] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>] [--json]` | Configures local telemetry shims, verifies CLI adapters, or installs/starts/removes System One models (`kev`, `openjev`, `jev-api`). |
 | `model-buddy record` | `--harness <id>`, `--pool <id>`, `--ttl <dur>` (default `10m`), `--json` | Explicitly records an in-flight dispatch reservation in `inflight.json` and prints its `reservation_id`. |
 | `model-buddy release <reservation_id>` | `--json` | Removes `<reservation_id>` from `inflight.json` under exclusive `flock`. **Idempotent**: exits `0` if already released, expired, or not found. |
@@ -681,9 +681,10 @@ type ClassifyResult struct {
 
 - Binds strictly to `127.0.0.1:<port>` by default (refuses non-loopback unless explicitly passed `--host`).
 - Rejects mutating requests (`PUT`, `POST`, `DELETE`, `PATCH`) whose `Origin` header (when present) is not `http://127.0.0.1:<port>`, `http://localhost:<port>`, `http://[::1]:<port>`, or the explicitly bound host on the same port (`403 Forbidden`).
-- Static assets in `internal/ui/assets/` (`index.html`, `app.css`, `app.js`) are embedded via `//go:embed assets/*` and styled strictly in **Atelier Press Dark Mode** (`data-mode="dark"`, Light Mode and theme toggle removed; see [DESIGN.md](../DESIGN.md)).
-- **Step 1 Harness panel UX:**
-  - Compact icon-only Refresh button (`28×28px`) in each harness header next to the enable/disable switch (`POST /api/harnesses/{id}/refresh`).
+- Static assets in `internal/ui/assets/` (`index.html`, `app.css`, `app.js`) are embedded via `//go:embed assets/*` and styled with the **Quiet Utility** design system (left navigation, slide-out mobile drawer `≤ 960px`, Stone Light `data-theme="light"` + Soft Graphite Dark `data-theme="dark"` persisted in `localStorage`; see [DESIGN.md](../DESIGN.md)).
+- **Harnesses page UX:**
+  - Header `Refresh all` button plus compact per-card icon-only Refresh button next to the enable/disable switch (`POST /api/harnesses/{id}/refresh`).
+  - Bottom-anchored `.harness-bottom` keeps the collapsible `N models discovered` drawer and telemetry status/actions pinned to the bottom of every card.
   - One-click interactive telemetry shim setup & uninstall for `claude-code` (`POST` / `DELETE /api/harnesses/{id}/setup`), driven by `HarnessView.setup`.
   - Automatic live telemetry polling (`3s` interval while tab is visible, plus immediate recheck on `visibilitychange` / window `focus`) whenever an installed telemetry shim is awaiting its first live reading (`source == "none"`), surfacing an inline `"Listening for live telemetry..."` indicator and a toast once live quota arrives.
 
@@ -691,7 +692,7 @@ type ClassifyResult struct {
 
 | Method & Path | Request Body | Response (`200 OK`) |
 |---|---|---|
-| `GET /` | — | Embedded Atelier Press dark-mode `index.html` |
+| `GET /` | — | Embedded Quiet Utility `index.html` |
 | `GET /assets/*` | — | Embedded static assets (`app.css`, `app.js`) |
 | `GET /api/config` | — | `{ "config": <Config>, "config_path": "...", "yaml": "..." }` |
 | `PUT /api/config` | `<Config>` JSON | Validates & atomically writes `config.yaml`; returns `{ "ok": true, "config": <Config>, "yaml": "..." }` (`400` on validation error with `{"error":"..."}`) |
@@ -758,7 +759,7 @@ type ClassifyResult struct {
 - `FastRulesClassifier` tests: word-boundary matching (`api` does not match `rapid`), multi-word & hyphenated tags, richer default tag coverage across `hard`/`everyday`/`quick`, explicit `--lane` / `--tags` precedence, tie-breaking order, and default lane fallback.
 
 ### M2 — Embedded Web UI (`model-buddy ui`)
-- Single binary serves Atelier Press UI via `embed.FS` (matches [DESIGN.md](../DESIGN.md) tokens & locked 6-step `01`–`06` UX including `06 Audit Log`).
+- Single binary serves Quiet Utility UI via `embed.FS` (matches [DESIGN.md](../DESIGN.md) tokens & 6 left-navigated pages: Harnesses, Routing Lanes, Quota Policy, Classification, Try It Out, and Audit Log).
 - `httptest` suite covers `GET/PUT /api/config` (valid & invalid), `GET /api/harnesses`, `POST /api/harnesses/{id}/refresh`, `GET /api/quota`, `POST /api/simulate` (verifying zero side effects on `inflight.json` and `audit.jsonl`), `GET /api/audit` (empty, populated, filters, summary), `DELETE /api/audit` (same-origin OK, cross-origin `403`), and cross-origin `403` rejection.
 - UI wired end-to-end to real `/api/*` endpoints (no hardcoded fake save or fake simulation).
 

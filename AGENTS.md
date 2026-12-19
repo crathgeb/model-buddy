@@ -4,7 +4,7 @@
 
 `model-buddy` is a shipped, single-binary **Go** (`1.25+`) application providing:
 - A fast CLI (`model-buddy pick`, `release`, `status`, `setup`, `record`) returning structured `(harness, model, effort)` decisions (`json`, `text`, `env`, `flags`).
-- An embedded 6-step Web UI (`model-buddy ui`, served via Go `embed.FS`) styled with the **Atelier Press** dark-mode visual system for configuring harnesses, routing lanes, quota policy, classifiers, simulating decisions, and inspecting the request audit log.
+- An embedded Web UI (`model-buddy ui`, served via Go `embed.FS`) styled with the **Quiet Utility** design system (left navigation, Stone Light + Soft Graphite Dark themes, slide-out mobile drawer) for configuring harnesses, routing lanes, quota policy, classification, simulating decisions in an embedded terminal, and inspecting the request audit log.
 
 **Status:** Milestones **M0–M4 are complete** and shipped as a single binary.
 
@@ -27,7 +27,7 @@
 │   └── model-buddy-plan.md    # Product specification & completed M0–M4 roadmap
 ├── mockups/
 │   └── model-buddy-ui-mock.html  # Historical M0 interactive prototype (superseded by internal/ui/assets/)
-├── DESIGN.md                  # Atelier Press Dark-Mode visual design system
+├── DESIGN.md                  # Quiet Utility visual design system (Stone Light + Soft Dark)
 └── README.md                  # User & developer guide
 ```
 
@@ -36,15 +36,15 @@
 Read these before making design or implementation changes:
 - **[docs/spec.md](docs/spec.md)** — Authoritative engineering specification for shipped M1–M4 behavior (config schema, Option C pacing math, live `agy`/`claude`/`codex`/`custom` adapter contracts, TypeSafe `/v1/systemone` wire protocol, CLI/HTTP schemas, and verification matrix).
 - **[internal/ui/assets/](internal/ui/assets/)** — Live shipped embedded Web UI (`index.html`, `app.css`, `app.js`). *(Note: [mockups/model-buddy-ui-mock.html](mockups/model-buddy-ui-mock.html) is the historical M0 prototype; do not treat it as newer than the shipped embedded UI.)*
-- **[DESIGN.md](DESIGN.md)** — Locked Atelier Press Dark-Mode visual design system for the embedded 6-step Web UI (palette, typography, spacing, and component tokens).
+- **[DESIGN.md](DESIGN.md)** — Locked Quiet Utility visual design system for the embedded Web UI (Stone Light & Soft Graphite Dark tokens, left navigation + mobile drawer, progressive disclosure guides, embedded terminal, and Audit Log data table + push-over inspector).
 - **[docs/model-buddy-plan.md](docs/model-buddy-plan.md)** — Product overview, core architecture, and completed M0–M4 milestone history.
 
 ## Shipped Product Decisions & Guardrails
 
-- **UX, functionality, and visual design are locked.** Do not alter the 6-step (`01`–`06`) stepper structure, persistent top Save bar, Master/Detail Routing Lanes editor with tag chips and vertical cascading fallback rows (`Harness → Model → Effort`), 3-preset Quota Policy cards, 3-classifier Decision Making cards, Step 5 Try It Out simulator, Step 6 Audit Log Master/Detail historical Routing Slip, or the Atelier Press visual tokens without explicit user approval.
-- **Atelier Press Dark Mode only:** Light Mode and the top-bar theme toggle were removed. The shipped UI is strictly dark (`data-mode="dark"`, `#101112` obsidian canvas, `#151618` committed top shell, `#f25c2a` surgical Signal Orange).
-- **Step 1 Harness panel interactions:**
-  - Header uses a compact **icon-only Refresh button** (`28×28px`, spinning icon while refreshing) next to the enable/disable switch.
+- **UX, functionality, and visual design are locked to Quiet Utility.** Do not alter the left navigation structure (`Configure`: Harnesses, Routing Lanes, Quota Policy, Classification; `Inspect & Test`: Try It Out, Audit Log), responsive slide-out mobile drawer (`≤ 960px`), contextual floating Save bar, Stone Light (`data-theme="light"`) + Soft Graphite Dark (`data-theme="dark"`) themes, bottom-anchored Harness card footers, Master/Detail Routing Lanes editor with editable `lane.description` and progressive disclosure flow diagram, stacked Quota Policy & Classification radio cards with integrated drawers, Try It Out embedded terminal, or full-width Audit Log data table + push-over right inspector without explicit user approval.
+- **Harnesses page interactions:**
+  - Includes a header `Refresh all` button plus a compact per-card **icon-only Refresh button** (spinning icon while refreshing) next to the enable/disable switch.
+  - Bottom-anchored `.harness-bottom` keeps the collapsible `N models discovered` drawer and telemetry controls pinned to the bottom of every card.
   - Claude Code provides **one-click telemetry shim setup & uninstall** (`POST`/`DELETE /api/harnesses/{id}/setup`) with automatic backup and upstream `statusLine` chaining.
   - When a harness has its telemetry shim installed and is awaiting its first live reading (`source == "none"`), the UI runs **automatic live telemetry polling** (`3s` interval while visible + foreground/focus recheck) with an inline `"Listening for live telemetry..."` indicator.
 - **System One 3-model catalog (`internal/sysone`):**
