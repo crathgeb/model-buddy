@@ -22,7 +22,7 @@ Use the `model-buddy` CLI to pick the right `(harness, model, effort)` for a tas
 
 ## CLI workflow
 
-> **Command shape tip:** Invoke `model-buddy` directly with literal arguments (avoid shell wrappers like `eval "$(...)"`, command substitutions, or unnecessary pipes) so host CLIs can auto-approve `model-buddy` via "Always Allow".
+> **Command shape tip:** Invoke `model-buddy` directly as a standalone command with literal arguments (avoid shell wrappers like `eval "$(...)"`, command substitutions, unnecessary pipes, or shell chains like `; echo $?`, `&&`, or `||`) so host CLIs can auto-approve `Bash(model-buddy:*)` via "Always Allow" while still reporting non-zero exit codes directly.
 
 ### 1. Inspect live quota status first when you need both status and a pick
 
