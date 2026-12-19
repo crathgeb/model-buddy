@@ -1,7 +1,7 @@
 # model-buddy — Engineering Specification (`docs/spec.md`)
 
 > **Status:** Authoritative engineering specification — **Milestones M1–M4 implemented and shipped**.  
-> **Companion Specs:** [docs/model-buddy-plan.md](model-buddy-plan.md) (product overview & completed milestones), [DESIGN.md](../DESIGN.md) (locked Atelier Press Dark-Mode visual design system), [internal/ui/assets/](../internal/ui/assets/) (shipped embedded 5-step Web UI; [mockups/model-buddy-ui-mock.html](../mockups/model-buddy-ui-mock.html) is the historical M0 prototype).  
+> **Companion Specs:** [docs/model-buddy-plan.md](model-buddy-plan.md) (product overview & completed milestones), [DESIGN.md](../DESIGN.md) (locked Atelier Press Dark-Mode visual design system), [internal/ui/assets/](../internal/ui/assets/) (shipped embedded 6-step Web UI; [mockups/model-buddy-ui-mock.html](../mockups/model-buddy-ui-mock.html) is the historical M0 prototype).  
 > **Runtime Target:** Single-binary Go `1.25+` (`darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`), zero external runtime dependencies for Core CLI, Fast Rules classifier, and embedded Web UI (`embed.FS`).
 
 ---
@@ -15,7 +15,7 @@
 ├── cmd/model-buddy/           # CLI entrypoint, command router, flag parsing
 ├── internal/
 │   ├── config/                # YAML schema, defaults, validation, atomic save
-│   ├── store/                 # State paths, atomic JSON IO, flock-based inflight TTL store
+│   ├── store/                 # State paths, atomic JSON IO, flock-based inflight TTL & audit.jsonl stores
 │   ├── harness/               # HarnessAdapter interface, registry, antigravity, claude_code, codex, custom
 │   ├── quota/                 # Option C pacing evaluator, PoolState calculation, stale-data policy
 │   ├── classifier/            # Classifier interface: fast_rules, system_one, harness_llm
@@ -55,13 +55,23 @@ All paths respect XDG overrides (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`) and fall b
 | Cached model catalogs | `~/.local/state/model-buddy/models/<harness>.json` | Dir `0700`, File `0600` |
 | In-flight reservations | `~/.local/state/model-buddy/inflight.json` | Dir `0700`, File `0600` |
 | In-flight lockfile | `~/.local/state/model-buddy/inflight.lock` | File `0600` |
+| Request audit log | `~/.local/state/model-buddy/audit.jsonl` | Dir `0700`, File `0600` |
+| Audit log lockfile | `~/.local/state/model-buddy/audit.lock` | File `0600` |
 | SWR refresh lockfiles | `~/.local/state/model-buddy/refresh-<harness>.lock` | File `0600` |
 | System One assets (M3) | `~/.local/state/model-buddy/system-one/<model-id>/` | Dir `0700` |
 | Claude statusline shim | `~/.local/state/model-buddy/shims/claude-statusline.sh` | File `0755` |
 
 ### 2.1 Atomic File Writes
 
-Every write to `config.yaml`, usage caches, model caches, and `inflight.json` **must** use atomic temp-file-in-same-directory + `fsync` + `os.Rename` so concurrent `model-buddy pick` calls never observe partial JSON or truncated YAML.
+Every write to `config.yaml`, usage caches, model caches, `inflight.json`, and `audit.jsonl` trims/clears **must** use atomic temp-file-in-same-directory + `fsync` + `os.Rename` so concurrent `model-buddy pick` calls never observe partial JSON or truncated YAML.
+
+### 2.2 Request Audit Log (`audit.jsonl`)
+
+Every real `engine.Pick()` invocation (including eligible-fallback failures like `no_eligible_fallback`) appends a single-line JSON `AuditEntry` to `~/.local/state/model-buddy/audit.jsonl` under exclusive `flock` on `audit.lock`:
+- **Bounded retention:** Capped at `DefaultMaxAuditEntries = 1000` entries; oldest entries are trimmed atomically (temp-file + `fsync` + `os.Rename`) when exceeding the cap.
+- **Prompt cap:** Prompts are capped at `2000` UTF-8 runes (`prompt_truncated: true` when truncated).
+- **Captured fields:** `id` (`aud_<hex>`), `timestamp` (UTC RFC3339), `duration_ms`, request inputs (`prompt`, `prompt_truncated`, `explicit_lane`, `explicit_tags`, `harness_filter`, `exclude_filter`, `critical`, `reserve`, `fresh`), decision context (`quota_policy`, `lane`, `lane_name`, `classifier`, `classifier_fallback_reason`, `matched_tags`), outcome (`harness`, `model`, `effort`, `quota_pool`, `forced_fallback`, `reserved`, `reservation_id`, `cli_flags`, `command`, `reason`, `skipped`, `warnings`, `error`), and optional decision-time `pool_snapshot` (`pool_id`, `pool_label`, `weekly_used_pct`, `effective_weekly_pct`, `burst_5h_pct`, `effective_burst_5h_pct`, `days_left`, `pace`, `level`, `label`, `inflight_count`, `source`, `stale`).
+- **Resilience & isolation:** Audit write failures **fail open** (never breaking `engine.Pick()`); missing files return an empty list and corrupt JSONL lines are skipped gracefully on read. `engine.Simulate()` (Step 5 *Try It Out*) **never** writes to `audit.jsonl`.
 
 ---
 
@@ -683,7 +693,9 @@ type ClassifyResult struct {
 | `POST /api/harnesses/{id}/setup` | — | Installs/updates interactive telemetry shim (`claude-code`); returns `{ "ok": true, "setup": <ClaudeSetupResult>, "harness": <HarnessView> }` (`400` unsupported harness, `404` unknown ID) |
 | `DELETE /api/harnesses/{id}/setup` | — | Uninstalls interactive telemetry shim (`claude-code`) and restores upstream `statusLine`; returns `{ "ok": true, "setup": <ClaudeSetupResult>, "harness": <HarnessView> }` (`400` unsupported harness, `404` unknown ID) |
 | `GET /api/quota` | — | `{ "pools": [<PoolState>], "inflight_count": N }` |
-| `POST /api/simulate` | `{ "prompt": "...", "critical": false, "policy": "smart", "classifier": "deterministic", "default_lane"?: "...", "llm"?: {...}, "system_one"?: {...}, "lanes": [...], "enabled": {...}, "pools": { "<pool_id>": { "used": 80, "days_left": 3.5, "burst_5h": 30 } } }` | Runs `engine.Simulate()` (pure in-memory, never writes `inflight.json`) and returns full `PickResult` + generated `yaml` preview (plus optional `error` string if no eligible fallback) |
+| `POST /api/simulate` | `{ "prompt": "...", "critical": false, "policy": "smart", "classifier": "deterministic", "default_lane"?: "...", "llm"?: {...}, "system_one"?: {...}, "lanes": [...], "enabled": {...}, "pools": { "<pool_id>": { "used": 80, "days_left": 3.5, "burst_5h": 30 } } }` | Runs `engine.Simulate()` (pure in-memory, never writes `inflight.json` or `audit.jsonl`) and returns full `PickResult` + generated `yaml` preview (plus optional `error` string if no eligible fallback) |
+| `GET /api/audit` | Query params: `limit` (default `100`, max `1000`), `lane`, `harness`, `q` | Returns newest-first audit entries and aggregates: `{ "entries": [<AuditEntry>], "total": N, "filtered": M, "summary": { "by_harness": {...}, "by_lane": {...}, "fallbacks": K, "errors": E } }` |
+| `DELETE /api/audit` | — *(CSRF Origin-guarded)* | Atomically clears `audit.jsonl` under `audit.lock` and returns `{ "ok": true }` |
 | `GET /api/system-one` | — | `{ "active": "<id>", "models": [ { "id", "name", "badge", "runtime", "size", "latency", "installed", "active", "healthy", "endpoint"?, "api_key_env"? } ] }` |
 | `POST /api/system-one/{id}/install` | `{ "api_key_env"?: "...", "endpoint"?: "..." }` | Runs real installer/daemon startup (or hosted API configuration), updates `config.yaml`, and returns updated `<StatusSnapshot>` |
 | `POST /api/system-one/{id}/start` | `{ "activate"?: true }` | Starts an installed stopped local System One daemon (`EnsureStarted`), optionally marks it active in `config.yaml`, and returns updated `<StatusSnapshot>` |
@@ -739,8 +751,8 @@ type ClassifyResult struct {
 - `FastRulesClassifier` tests: word-boundary matching (`api` does not match `rapid`), multi-word & hyphenated tags, richer default tag coverage across `hard`/`everyday`/`quick`, explicit `--lane` / `--tags` precedence, tie-breaking order, and default lane fallback.
 
 ### M2 — Embedded Web UI (`model-buddy ui`)
-- Single binary serves Atelier Press UI via `embed.FS` (matches [DESIGN.md](../DESIGN.md) tokens & locked 5-step UX).
-- `httptest` suite covers `GET/PUT /api/config` (valid & invalid), `GET /api/harnesses`, `POST /api/harnesses/{id}/refresh`, `GET /api/quota`, `POST /api/simulate` (verifying zero side effects on `inflight.json`), and cross-origin `403` rejection.
+- Single binary serves Atelier Press UI via `embed.FS` (matches [DESIGN.md](../DESIGN.md) tokens & locked 6-step `01`–`06` UX including `06 Audit Log`).
+- `httptest` suite covers `GET/PUT /api/config` (valid & invalid), `GET /api/harnesses`, `POST /api/harnesses/{id}/refresh`, `GET /api/quota`, `POST /api/simulate` (verifying zero side effects on `inflight.json` and `audit.jsonl`), `GET /api/audit` (empty, populated, filters, summary), `DELETE /api/audit` (same-origin OK, cross-origin `403`), and cross-origin `403` rejection.
 - UI wired end-to-end to real `/api/*` endpoints (no hardcoded fake save or fake simulation).
 
 ### M3 — System One & Harness LLM Classifiers

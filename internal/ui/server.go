@@ -318,6 +318,8 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("DELETE /api/harnesses/{id}/setup", s.handleUninstallHarnessSetup)
 	mux.HandleFunc("GET /api/quota", s.handleGetQuota)
 	mux.HandleFunc("POST /api/simulate", s.handleSimulate)
+	mux.HandleFunc("GET /api/audit", s.handleGetAudit)
+	mux.HandleFunc("DELETE /api/audit", s.handleDeleteAudit)
 	mux.HandleFunc("GET /api/system-one", s.handleGetSystemOne)
 	mux.HandleFunc("POST /api/system-one/{id}/install", s.handleInstallSystemOne)
 	mux.HandleFunc("POST /api/system-one/{id}/start", s.handleStartSystemOne)
@@ -707,6 +709,44 @@ func (s *Server) handleSimulate(w http.ResponseWriter, r *http.Request) {
 		PickResult: res,
 		YAML:       string(yamlBytes),
 	})
+}
+
+func (s *Server) handleGetAudit(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var limit int
+	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
+		n, err := strconv.Atoi(rawLimit)
+		if err != nil || n < 0 {
+			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid limit %q", rawLimit))
+			return
+		}
+		limit = n
+	}
+
+	audit := store.NewAuditStore(s.paths)
+	audit.Now = s.nowFn
+
+	res, err := audit.List(store.AuditFilter{
+		Lane:    q.Get("lane"),
+		Harness: q.Get("harness"),
+		Query:   q.Get("q"),
+		Limit:   limit,
+	})
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteAudit(w http.ResponseWriter, r *http.Request) {
+	audit := store.NewAuditStore(s.paths)
+	audit.Now = s.nowFn
+	if err := audit.Clear(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 type installSystemOneRequest struct {

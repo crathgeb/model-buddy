@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const STEPS = ['Harnesses', 'Routing Lanes', 'Quota Policy', 'Decision Making', 'Try It Out'];
+  const STEPS = ['Harnesses', 'Routing Lanes', 'Quota Policy', 'Decision Making', 'Try It Out', 'Audit Log'];
 
   // Consistent 1.75px-stroke inline SVG icon library (zero Unicode icon glyphs)
   const SVG_ATTR = 'class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
@@ -16,7 +16,9 @@
     alert: `<svg width="14" height="14" ${SVG_ATTR}><path d="M8 2.2L14 13H2L8 2.2Z"/><path d="M8 6.4v3.2"/><circle cx="8" cy="11.2" r="0.6" fill="currentColor" stroke="none"/></svg>`,
     chevronUp: `<svg width="13" height="13" ${SVG_ATTR}><path d="M4 10l4-4 4 4"/></svg>`,
     chevronDown: `<svg width="13" height="13" ${SVG_ATTR}><path d="M4 6l4 4 4-4"/></svg>`,
-    terminal: `<svg width="13" height="13" ${SVG_ATTR}><path d="M3 5l3.5 3L3 11"/><path d="M8.5 11H13"/></svg>`
+    terminal: `<svg width="13" height="13" ${SVG_ATTR}><path d="M3 5l3.5 3L3 11"/><path d="M8.5 11H13"/></svg>`,
+    trash: `<svg width="13" height="13" ${SVG_ATTR}><path d="M2.8 4.2h10.4"/><path d="M6 4.2V2.8h4v1.4"/><path d="M4.3 4.2l.6 9h6.2l.6-9"/></svg>`,
+    list: `<svg width="15" height="15" ${SVG_ATTR}><path d="M3 4.2h10M3 8h10M3 11.8h6.5"/></svg>`
   };
 
   // System One catalog fallback metadata (live status fetched from /api/system-one)
@@ -105,6 +107,19 @@
       loading: false,
       result: null,
       error: null
+    },
+    audit: {
+      loading: false,
+      loaded: false,
+      error: null,
+      entries: [],
+      total: 0,
+      filtered: 0,
+      summary: { by_harness: {}, by_lane: {}, fallbacks: 0, errors: 0 },
+      selectedId: null,
+      filters: { q: '', lane: '', harness: '' },
+      confirmingClear: false,
+      clearing: false
     }
   };
 
@@ -112,6 +127,9 @@
   let toastTimer = null;
   let simTimer = null;
   let simSeq = 0;
+  let auditSearchTimer = null;
+  let auditSeq = 0;
+  let lastAuditForegroundCheckAt = 0;
 
   const TELEMETRY_POLL_INTERVAL_MS = 3000;
   let telemetryPollTimer = null;
@@ -1735,6 +1753,523 @@
       yamlPreview;
   }
 
+  // --- Step 06: Audit Log ---
+  function formatAuditShortTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    const now = new Date();
+    const sameDay = d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    if (sameDay) return timeStr;
+    const dateStr = d.toLocaleDateString([], { month: 'short', day: '2-digit' });
+    return `${dateStr} · ${timeStr}`;
+  }
+
+  function formatAuditFullTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    const dateStr = d.toLocaleDateString([], { year: 'numeric', month: 'short', day: '2-digit' });
+    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    return `${dateStr} ${timeStr}`;
+  }
+
+  function formatShellArg(arg) {
+    const s = String(arg ?? '');
+    if (s === '') return "''";
+    if (/^[a-zA-Z0-9_./:@=-]+$/.test(s)) return s;
+    return `'${s.replace(/'/g, `'\\''`)}'`;
+  }
+
+  function formatCommandLine(cmd) {
+    if (!Array.isArray(cmd) || cmd.length === 0) return '';
+    return cmd.map(formatShellArg).join(' ');
+  }
+
+  function getLaneDisplayName(laneId, fallbackName) {
+    if (fallbackName) return fallbackName;
+    if (state.config && Array.isArray(state.config.lanes)) {
+      const found = state.config.lanes.find(l => l.id === laneId);
+      if (found && found.name) return found.name;
+    }
+    return laneId || 'unknown';
+  }
+
+  function scheduleAuditFetch() {
+    if (auditSearchTimer) {
+      clearTimeout(auditSearchTimer);
+      auditSearchTimer = null;
+    }
+    auditSearchTimer = setTimeout(() => {
+      auditSearchTimer = null;
+      fetchAuditLog(false);
+    }, 150);
+  }
+
+  async function fetchAuditLog(silent) {
+    const seq = ++auditSeq;
+    if (!silent) {
+      state.audit.loading = true;
+      renderAuditToolbar();
+    }
+
+    const params = new URLSearchParams();
+    params.set('limit', '100');
+    if (state.audit.filters.lane) params.set('lane', state.audit.filters.lane);
+    if (state.audit.filters.harness) params.set('harness', state.audit.filters.harness);
+    if (state.audit.filters.q.trim()) params.set('q', state.audit.filters.q.trim());
+
+    try {
+      const data = await apiFetch(`/api/audit?${params.toString()}`);
+      if (seq !== auditSeq) return;
+      const entries = Array.isArray(data && data.entries) ? data.entries : [];
+      state.audit.entries = entries;
+      state.audit.total = Number((data && data.total) || 0);
+      state.audit.filtered = Number((data && data.filtered) || 0);
+      state.audit.summary = (data && data.summary) || { by_harness: {}, by_lane: {}, fallbacks: 0, errors: 0 };
+      state.audit.error = null;
+      state.audit.loaded = true;
+      state.audit.loading = false;
+
+      if (entries.length === 0) {
+        state.audit.selectedId = null;
+      } else if (!entries.some(e => e.id === state.audit.selectedId)) {
+        state.audit.selectedId = entries[0].id;
+      }
+      renderAuditPage();
+    } catch (err) {
+      if (seq !== auditSeq) return;
+      state.audit.loading = false;
+      state.audit.loaded = true;
+      state.audit.error = err.message || 'Failed to load audit log';
+      renderAuditPage();
+    }
+  }
+
+  async function clearAuditLog() {
+    if (state.audit.clearing) return;
+    state.audit.clearing = true;
+    renderAuditToolbar();
+    try {
+      await apiFetch('/api/audit', { method: 'DELETE' });
+      state.audit.confirmingClear = false;
+      state.audit.selectedId = null;
+      showToast('Audit log cleared');
+      await fetchAuditLog(false);
+    } catch (err) {
+      showToast(`Clear failed: ${err.message}`, true);
+    } finally {
+      state.audit.clearing = false;
+      renderAuditToolbar();
+    }
+  }
+
+  function triggerForegroundAuditRefresh() {
+    if (!state.loaded || document.visibilityState === 'hidden' || state.step !== 5) return;
+    const now = Date.now();
+    if (now - lastAuditForegroundCheckAt < 400) return;
+    lastAuditForegroundCheckAt = now;
+    fetchAuditLog(true);
+  }
+
+  function renderAuditToolbar() {
+    const summaryBand = document.getElementById('auditSummaryBand');
+    const laneSel = document.getElementById('auditLaneFilter');
+    const harnessSel = document.getElementById('auditHarnessFilter');
+    const refreshBtn = document.getElementById('auditRefreshBtn');
+    const clearArea = document.getElementById('auditClearArea');
+    if (!summaryBand || !laneSel || !harnessSel || !refreshBtn || !clearArea) return;
+
+    const summary = state.audit.summary || { by_harness: {}, by_lane: {}, fallbacks: 0, errors: 0 };
+    const byHarness = summary.by_harness || {};
+    const byLane = summary.by_lane || {};
+
+    const totalText = `${state.audit.total} request${state.audit.total === 1 ? '' : 's'}`;
+    const filteredNote = (state.audit.filters.q.trim() || state.audit.filters.lane || state.audit.filters.harness)
+      ? `<span class="pill accent mono">${state.audit.filtered} matching</span>`
+      : '';
+    const fallbackPill = summary.fallbacks > 0
+      ? `<span class="pill warn mono">${summary.fallbacks} fallback${summary.fallbacks === 1 ? '' : 's'}</span>`
+      : '';
+    const errorPill = summary.errors > 0
+      ? `<span class="pill danger mono">${summary.errors} error${summary.errors === 1 ? '' : 's'}</span>`
+      : '';
+
+    const harnessPills = Object.keys(byHarness).sort().map(hID =>
+      `<span class="pill ${harnessSwatchClass(hID)} mono">${escHtml(getHarnessDisplayName(hID))}: ${byHarness[hID]}</span>`
+    ).join('');
+
+    const lanePills = Object.keys(byLane).sort().map(lID =>
+      `<span class="pill muted mono">${escHtml(lID)}: ${byLane[lID]}</span>`
+    ).join('');
+
+    summaryBand.innerHTML = `
+      <div class="audit-summary-group">
+        <span class="audit-total-label">${escHtml(totalText)}</span>
+        ${filteredNote}
+        ${fallbackPill}
+        ${errorPill}
+      </div>
+      <div class="audit-summary-group">
+        ${harnessPills}
+        ${lanePills}
+      </div>
+    `;
+
+    // Sync Lane <select> options (configured lanes + any historical lanes in summary).
+    const laneMap = new Map();
+    if (state.config && Array.isArray(state.config.lanes)) {
+      state.config.lanes.forEach(l => laneMap.set(l.id, l.name || l.id));
+    }
+    Object.keys(byLane).sort().forEach(lID => {
+      if (!laneMap.has(lID)) laneMap.set(lID, lID);
+    });
+    const curLane = state.audit.filters.lane;
+    laneSel.innerHTML = `<option value="">All lanes</option>` + Array.from(laneMap.entries()).map(([id, name]) =>
+      `<option value="${escHtml(id)}" ${id === curLane ? 'selected' : ''}>${escHtml(name)}</option>`
+    ).join('');
+
+    // Sync Harness <select> options (discovered harnesses + any historical harnesses in summary).
+    const harnessMap = new Map();
+    state.harnesses.forEach(h => harnessMap.set(h.id, h.name || h.id));
+    Object.keys(byHarness).sort().forEach(hID => {
+      if (!harnessMap.has(hID)) harnessMap.set(hID, hID);
+    });
+    const curHarness = state.audit.filters.harness;
+    harnessSel.innerHTML = `<option value="">All harnesses</option>` + Array.from(harnessMap.entries()).map(([id, name]) =>
+      `<option value="${escHtml(id)}" ${id === curHarness ? 'selected' : ''}>${escHtml(name)}</option>`
+    ).join('');
+
+    refreshBtn.classList.toggle('is-refreshing', state.audit.loading);
+    refreshBtn.disabled = state.audit.loading;
+
+    // Inline two-step Clear confirmation (never window.confirm()).
+    if (state.audit.confirmingClear) {
+      clearArea.innerHTML = `
+        <button type="button" class="btn-danger-outline" id="auditConfirmClearBtn" ${state.audit.clearing ? 'disabled' : ''}>${ICONS.trash}<span>${state.audit.clearing ? 'Clearing...' : 'Confirm Clear'}</span></button>
+        <button type="button" class="btn-secondary" id="auditCancelClearBtn" ${state.audit.clearing ? 'disabled' : ''}>${ICONS.x}<span>Cancel</span></button>
+      `;
+      document.getElementById('auditConfirmClearBtn').onclick = () => clearAuditLog();
+      document.getElementById('auditCancelClearBtn').onclick = () => {
+        state.audit.confirmingClear = false;
+        renderAuditToolbar();
+      };
+    } else {
+      clearArea.innerHTML = `
+        <button type="button" class="btn-secondary" id="auditStartClearBtn" ${state.audit.total === 0 || state.audit.clearing ? 'disabled' : ''}>${ICONS.trash}<span>Clear</span></button>
+      `;
+      document.getElementById('auditStartClearBtn').onclick = () => {
+        state.audit.confirmingClear = true;
+        renderAuditToolbar();
+      };
+    }
+  }
+
+  function renderAuditDetailSlip(entry) {
+    const clsLabelMap = {
+      deterministic: 'Fast Rules',
+      system_one: 'System One',
+      llm: 'Harness LLM',
+      explicit: 'Explicit Lane'
+    };
+    const clsLabel = clsLabelMap[entry.classifier] || entry.classifier || 'Fast Rules';
+    const laneDisplayName = getLaneDisplayName(entry.lane, entry.lane_name);
+
+    const matchedTags = Array.isArray(entry.matched_tags) ? entry.matched_tags : [];
+    const matchPills = matchedTags.length
+      ? matchedTags.map(t => `<span class="pill accent mono">${escHtml(t)}</span>`).join('')
+      : `<span class="pill muted mono">${entry.explicit_lane ? 'explicit lane' : 'default lane'}</span>`;
+
+    const fallbackNote = entry.classifier_fallback_reason
+      ? `<span class="pill warn mono" title="${escHtml(entry.classifier_fallback_reason)}">fallback: fast rules</span>`
+      : '';
+
+    // Request flag chips
+    const reqFlags = [];
+    if (entry.explicit_lane) reqFlags.push(`--lane ${entry.explicit_lane}`);
+    if (Array.isArray(entry.explicit_tags) && entry.explicit_tags.length) {
+      reqFlags.push(`--tags ${entry.explicit_tags.join(',')}`);
+    }
+    if (Array.isArray(entry.harness_filter) && entry.harness_filter.length) {
+      entry.harness_filter.forEach(h => reqFlags.push(`--harness ${h}`));
+    }
+    if (Array.isArray(entry.exclude_filter) && entry.exclude_filter.length) {
+      entry.exclude_filter.forEach(x => reqFlags.push(`--exclude ${x}`));
+    }
+    if (entry.critical) reqFlags.push('--critical');
+    if (entry.reserve) reqFlags.push('--reserve');
+    if (entry.fresh) reqFlags.push('--fresh');
+
+    const reqFlagsHtml = reqFlags.length
+      ? `<div class="audit-req-flags">${reqFlags.map(f => `<span class="pill ${f === '--critical' ? 'accent' : 'muted'} mono">${escHtml(f)}</span>`).join('')}</div>`
+      : '';
+
+    const promptHtml = entry.prompt
+      ? `<p class="audit-req-prompt">${escHtml(entry.prompt)}${entry.prompt_truncated ? ' <span class="pill warn mono">truncated</span>' : ''}</p>`
+      : `<p class="audit-req-prompt muted">(no prompt text provided)</p>`;
+
+    const skipped = Array.isArray(entry.skipped) ? entry.skipped : [];
+    const traceHtml = skipped.length
+      ? `<div class="slip-trace">
+          ${skipped.map(s => `
+            <div class="slip-trace-line">
+              <span class="slip-trace-tag">SKIP #${s.rank}</span>
+              <span>${escHtml(getHarnessDisplayName(s.harness))} · ${escHtml(getModelLabel(s.harness, s.model))} — ${escHtml(s.reason)}</span>
+            </div>
+          `).join('')}
+        </div>`
+      : '';
+
+    const warnings = Array.isArray(entry.warnings) ? entry.warnings : [];
+    const warnHtml = warnings.length
+      ? `<div class="slip-trace">
+          ${warnings.map(w => `
+            <div class="slip-trace-line">
+              <span class="slip-trace-tag">WARN</span>
+              <span>${escHtml(w)}</span>
+            </div>
+          `).join('')}
+        </div>`
+      : '';
+
+    const isError = Boolean(entry.error) || !entry.harness;
+    let mainDecisionHtml;
+    if (isError) {
+      mainDecisionHtml = `
+        <div class="slip-eyebrow danger">Dispatch Blocked</div>
+        <div class="slip-dispatch" style="color:var(--danger);">No eligible fallback</div>
+        <p class="slip-why">${escHtml(entry.error || entry.reason || 'Dispatch failed before selecting a candidate.')}</p>
+      `;
+    } else {
+      const harnessName = getHarnessDisplayName(entry.harness);
+      const modelLabel = getModelLabel(entry.harness, entry.model);
+      const pillCls = harnessSwatchClass(entry.harness);
+      const eyebrow = entry.forced_fallback
+        ? `<div class="slip-eyebrow" style="color:var(--warn);">Forced Fallback Dispatch</div>`
+        : `<div class="slip-eyebrow">Recorded Dispatch</div>`;
+
+      mainDecisionHtml = `
+        ${eyebrow}
+        <div class="slip-dispatch">
+          <span class="pill ${pillCls}">${escHtml(harnessName)}</span>
+          <span>${escHtml(modelLabel)}</span>
+          ${entry.effort ? `<span class="pill pool3 mono">effort: ${escHtml(entry.effort)}</span>` : ''}
+        </div>
+        <p class="slip-why">${escHtml(entry.reason || '')}</p>
+      `;
+    }
+
+    // Telemetry strip values
+    const snap = entry.pool_snapshot || null;
+    let usageText = '—';
+    let usageTone = '';
+    let burstText = '—';
+    let burstTone = '';
+    let inflightText = '—';
+    if (snap) {
+      if (snap.source === 'none') {
+        usageText = 'no telemetry';
+        usageTone = 'warn';
+        burstText = '—';
+      } else {
+        const effW = Math.round(Number(snap.effective_weekly_pct ?? snap.weekly_used_pct ?? 0));
+        const days = Number(snap.days_left ?? 7.0).toFixed(1);
+        usageText = `${effW}% · ${days}d${snap.stale ? ' (stale)' : ''}`;
+        usageTone = snap.level === 'blocked' ? 'danger' : (snap.level === 'reserve' || snap.level === 'hot' ? 'warn' : 'ok');
+
+        const effB = Math.round(Number(snap.effective_burst_5h_pct ?? snap.burst_5h_pct ?? 0));
+        burstText = `${effB}%`;
+        burstTone = effB >= 90 ? 'danger' : (effB >= 75 ? 'warn' : '');
+      }
+      inflightText = String(Number(snap.inflight_count || 0));
+    }
+
+    const reservedVal = entry.reserved
+      ? (entry.reservation_id ? `YES (${entry.reservation_id.slice(0, 12)})` : 'YES')
+      : 'NO';
+
+    const cmdLine = formatCommandLine(entry.command);
+    const rawReadout =
+      (cmdLine ? `# CLI command\n${cmdLine}\n\n` : '') +
+      `# Audit entry JSON\n` +
+      JSON.stringify(entry, null, 2);
+
+    return `
+      <div class="audit-req-band">
+        <div class="sub-label">
+          <span>Request Input</span>
+          <span class="mono" style="text-transform:none; letter-spacing:0;">${escHtml(entry.id)}</span>
+        </div>
+        ${promptHtml}
+        ${reqFlagsHtml}
+      </div>
+
+      <div class="result-band">
+        <div class="routing-slip">
+          <div class="slip-main">
+            <div class="slip-classify">
+              <span>Classified via <strong>${escHtml(clsLabel)}</strong></span>
+              ${ICONS.arrowRight}
+              <span class="pill ${entry.lane ? 'ok' : 'muted'}">${escHtml(laneDisplayName)}</span>
+              <span>tags:</span>
+              ${matchPills}
+              ${fallbackNote}
+            </div>
+            ${mainDecisionHtml}
+            ${traceHtml}
+            ${warnHtml}
+          </div>
+          <div class="slip-telemetry">
+            <div class="slip-telemetry-head">Decision Telemetry</div>
+            <div class="telemetry-row"><span class="telemetry-key">TIME</span><span class="telemetry-val" title="${escHtml(entry.timestamp || '')}">${escHtml(formatAuditFullTime(entry.timestamp))}</span></div>
+            <div class="telemetry-row"><span class="telemetry-key">LATENCY</span><span class="telemetry-val">${escHtml(String(Number(entry.duration_ms || 0)))}ms</span></div>
+            <div class="telemetry-row"><span class="telemetry-key">POLICY</span><span class="telemetry-val">${escHtml(entry.quota_policy || '—')}</span></div>
+            <div class="telemetry-row"><span class="telemetry-key">LANE</span><span class="telemetry-val">${escHtml(entry.lane || '—')}</span></div>
+            <div class="telemetry-row"><span class="telemetry-key">POOL</span><span class="telemetry-val ${isError ? 'danger' : ''}">${escHtml(entry.quota_pool || (snap && snap.pool_id) || '—')}</span></div>
+            <div class="telemetry-row"><span class="telemetry-key">USAGE</span><span class="telemetry-val ${usageTone}">${escHtml(usageText)}</span></div>
+            <div class="telemetry-row"><span class="telemetry-key">BURST 5H</span><span class="telemetry-val ${burstTone}">${escHtml(burstText)}</span></div>
+            <div class="telemetry-row"><span class="telemetry-key">IN-FLIGHT</span><span class="telemetry-val">${escHtml(inflightText)}</span></div>
+            <div class="telemetry-row"><span class="telemetry-key">CRITICAL</span><span class="telemetry-val ${entry.critical ? 'accent' : ''}">${entry.critical ? 'YES' : 'NO'}</span></div>
+            <div class="telemetry-row"><span class="telemetry-key">RESERVED</span><span class="telemetry-val ${entry.reserved ? 'ok' : ''}" title="${escHtml(entry.reservation_id || '')}">${escHtml(reservedVal)}</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hood-band">
+        <details class="hood-details">
+          <summary>
+            <svg class="icon chevron-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+            <span>Raw audit entry JSON &amp; CLI command</span>
+          </summary>
+          <pre>${escHtml(rawReadout)}</pre>
+        </details>
+      </div>
+    `;
+  }
+
+  function renderAuditPage() {
+    renderAuditToolbar();
+
+    const container = document.getElementById('auditContent');
+    if (!container) return;
+
+    if (state.audit.error) {
+      container.innerHTML = `
+        <div class="panel audit-empty-panel">
+          <h3 class="audit-empty-title" style="color:var(--danger);">${ICONS.alert}<span>Failed to load audit log</span></h3>
+          <p class="audit-empty-desc">${escHtml(state.audit.error)}</p>
+        </div>
+      `;
+      return;
+    }
+
+    if (!state.audit.loaded && state.audit.loading) {
+      container.innerHTML = `
+        <div class="panel audit-empty-panel">
+          <p class="audit-empty-desc">Loading request audit log...</p>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.audit.total === 0) {
+      container.innerHTML = `
+        <div class="panel audit-empty-panel">
+          <h3 class="audit-empty-title">${ICONS.list}<span>No pick requests logged yet</span></h3>
+          <p class="audit-empty-desc">Every real <code>model-buddy pick</code> invocation is recorded here with its prompt, chosen harness/model/effort, decision-time quota snapshot, and skipped fallbacks. Step 05 <strong>Try It Out</strong> simulations run purely in memory and are never logged.</p>
+          <div class="audit-empty-cmd">model-buddy pick --prompt "Debug race condition in OAuth token refresh" --json</div>
+        </div>
+      `;
+      return;
+    }
+
+    const entries = state.audit.entries || [];
+    if (entries.length === 0) {
+      container.innerHTML = `
+        <div class="panel audit-empty-panel">
+          <h3 class="audit-empty-title">${ICONS.list}<span>No matching audit entries</span></h3>
+          <p class="audit-empty-desc">None of the ${state.audit.total} logged requests match your current search or filter criteria.</p>
+          <button type="button" class="btn-secondary" id="auditResetFiltersBtn">${ICONS.x}<span>Reset filters</span></button>
+        </div>
+      `;
+      document.getElementById('auditResetFiltersBtn').onclick = () => {
+        state.audit.filters = { q: '', lane: '', harness: '' };
+        const searchInp = document.getElementById('auditSearch');
+        if (searchInp) searchInp.value = '';
+        fetchAuditLog(false);
+      };
+      return;
+    }
+
+    const selected = entries.find(e => e.id === state.audit.selectedId) || entries[0];
+    state.audit.selectedId = selected.id;
+
+    const masterRowsHtml = entries.map(e => {
+      const isActive = e.id === selected.id;
+      const isError = Boolean(e.error) || !e.harness;
+      const isForced = !isError && Boolean(e.forced_fallback);
+      const isFallback = !isError && !isForced && Array.isArray(e.skipped) && e.skipped.length > 0;
+
+      const statusPills = [];
+      if (isError) statusPills.push(`<span class="pill danger mono">ERROR</span>`);
+      if (isForced) statusPills.push(`<span class="pill danger mono">FORCED</span>`);
+      if (isFallback) statusPills.push(`<span class="pill warn mono">FALLBACK</span>`);
+      if (e.critical) statusPills.push(`<span class="pill accent mono">CRITICAL</span>`);
+
+      const promptText = e.prompt
+        ? `<div class="audit-row-prompt">${escHtml(e.prompt)}</div>`
+        : `<div class="audit-row-prompt muted">${escHtml(e.explicit_lane ? `Explicit lane: ${e.explicit_lane}` : '(no prompt)')}</div>`;
+
+      const footTarget = isError
+        ? `<span class="pill danger mono">Blocked</span>`
+        : `<span class="pill ${harnessSwatchClass(e.harness)}">${escHtml(getHarnessDisplayName(e.harness))}</span>
+           <span class="audit-row-model">${escHtml(getModelLabel(e.harness, e.model))}${e.effort ? ` · ${escHtml(e.effort)}` : ''}</span>`;
+
+      return `
+        <button type="button" class="master-item audit-row ${isActive ? 'active' : ''}" data-selectaudit="${escHtml(e.id)}" aria-current="${isActive ? 'true' : 'false'}">
+          <div class="audit-row-top">
+            <span class="audit-row-time" title="${escHtml(e.timestamp || '')}">${escHtml(formatAuditShortTime(e.timestamp))}</span>
+            <div class="audit-row-flags">
+              ${statusPills.join('')}
+              ${isActive ? '<span class="master-active-dot" aria-hidden="true"></span>' : ''}
+            </div>
+          </div>
+          ${promptText}
+          <div class="audit-row-foot">
+            ${e.lane ? `<span class="pill muted mono">${escHtml(e.lane)}</span>` : ''}
+            ${footTarget}
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    const countLabel = state.audit.filtered !== state.audit.total
+      ? `${entries.length} of ${state.audit.filtered} matching`
+      : `${entries.length} of ${state.audit.total}`;
+
+    container.innerHTML = `
+      <div class="md-layout">
+        <aside class="master-pane" id="auditMaster" aria-label="Logged pick requests">
+          <div class="master-head">Requests (<span class="tabular">${escHtml(countLabel)}</span>)</div>
+          <div class="master-list audit-master-list">${masterRowsHtml}</div>
+        </aside>
+        <div class="detail-pane" id="auditDetail" aria-label="Selected audit request details">
+          ${renderAuditDetailSlip(selected)}
+        </div>
+      </div>
+    `;
+
+    container.querySelectorAll('[data-selectaudit]').forEach(btn => {
+      btn.onclick = () => {
+        state.audit.selectedId = btn.dataset.selectaudit;
+        renderAuditPage();
+      };
+    });
+  }
+
   function renderAll() {
     renderNavigation();
     renderHarnesses();
@@ -1742,6 +2277,9 @@
     renderPolicyPage();
     renderDecisionPage();
     renderTryItOut();
+    if (state.step === 5 || state.audit.loaded) {
+      renderAuditPage();
+    }
   }
 
   // --- Wire Global Controls ---
@@ -1753,6 +2291,8 @@
         refreshSystemOneStatus();
       } else if (state.step === 4) {
         scheduleSimulate(true);
+      } else if (state.step === 5) {
+        fetchAuditLog(false);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
@@ -1764,6 +2304,10 @@
       renderNavigation();
       if (state.step === 3) {
         refreshSystemOneStatus();
+      } else if (state.step === 4) {
+        scheduleSimulate(true);
+      } else if (state.step === 5) {
+        fetchAuditLog(false);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -1777,11 +2321,32 @@
         refreshSystemOneStatus();
       } else if (state.step === 4) {
         scheduleSimulate(true);
+      } else if (state.step === 5) {
+        fetchAuditLog(false);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
       triggerSave();
     }
+  };
+
+  document.getElementById('auditSearch').oninput = e => {
+    state.audit.filters.q = e.target.value;
+    scheduleAuditFetch();
+  };
+
+  document.getElementById('auditLaneFilter').onchange = e => {
+    state.audit.filters.lane = e.target.value;
+    fetchAuditLog(false);
+  };
+
+  document.getElementById('auditHarnessFilter').onchange = e => {
+    state.audit.filters.harness = e.target.value;
+    fetchAuditLog(false);
+  };
+
+  document.getElementById('auditRefreshBtn').onclick = () => {
+    fetchAuditLog(false);
   };
 
   document.getElementById('saveBtn').onclick = triggerSave;
@@ -1862,11 +2427,13 @@
       stopTelemetryPolling();
     } else {
       triggerForegroundTelemetryCheck();
+      triggerForegroundAuditRefresh();
     }
   });
 
   window.addEventListener('focus', () => {
     triggerForegroundTelemetryCheck();
+    triggerForegroundAuditRefresh();
   });
 
   window.addEventListener('pagehide', stopTelemetryPolling);

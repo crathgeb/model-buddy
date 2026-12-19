@@ -11,7 +11,7 @@
 </head>
 <body>
 
-  <!-- PERSISTENT COMMITTED DARK SHELL + SEGMENTED 01-05 STEP RAIL -->
+  <!-- PERSISTENT COMMITTED DARK SHELL + SEGMENTED 01-06 STEP RAIL -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -48,6 +48,7 @@
         <button type="button" class="step-tab" data-step="2"><span class="step-num">03</span><span>Quota Policy</span></button>
         <button type="button" class="step-tab" data-step="3"><span class="step-num">04</span><span>Decision Making</span></button>
         <button type="button" class="step-tab" data-step="4"><span class="step-num">05</span><span>Try It Out</span></button>
+        <button type="button" class="step-tab" data-step="5"><span class="step-num">06</span><span>Audit Log</span></button>
       </div>
     </nav>
   </header>
@@ -284,10 +285,43 @@
       </div>
     </section>
 
+    <!-- ==================== PAGE 6: AUDIT LOG ==================== -->
+    <section class="wizard-page hidden" data-page="5" aria-labelledby="heading-step-6">
+      <div class="page-header">
+        <h2 id="heading-step-6">Audit Log</h2>
+        <p>Inspect every real <code>model-buddy pick</code> request—the original prompt, classification tags, chosen dispatch, quota snapshot at decision time, and skipped fallbacks. Step 05 simulations are not logged.</p>
+      </div>
+
+      <div class="panel audit-toolbar-panel">
+        <div class="audit-summary-band" id="auditSummaryBand" aria-live="polite"></div>
+        <div class="audit-filter-band">
+          <div class="audit-search-wrap">
+            <svg class="icon audit-search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+            <input type="search" class="audit-search-input" id="auditSearch" placeholder="Search prompts, models, reasons, tags..." aria-label="Search audit log" />
+          </div>
+          <select class="ap-select audit-filter-select" id="auditLaneFilter" aria-label="Filter audit log by lane">
+            <option value="">All lanes</option>
+          </select>
+          <select class="ap-select audit-filter-select" id="auditHarnessFilter" aria-label="Filter audit log by harness">
+            <option value="">All harnesses</option>
+          </select>
+          <div class="audit-filter-actions">
+            <button type="button" class="btn-secondary" id="auditRefreshBtn" aria-label="Refresh audit log">
+              <svg class="icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.4-3.55"/><path d="M13.2 2.8v2.6h-2.6"/></svg>
+              <span>Refresh</span>
+            </button>
+            <div class="audit-clear-area" id="auditClearArea"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="auditContent"></div>
+    </section>
+
     <!-- WIZARD FOOTER -->
     <footer class="wizard-footer">
       <button type="button" class="nav-btn" id="prevBtn"></button>
-      <span class="step-counter" id="stepCounter">Step 01 of 05</span>
+      <span class="step-counter" id="stepCounter">Step 01 of 06</span>
       <button type="button" class="nav-btn primary" id="nextBtn"></button>
     </footer>
   </main>

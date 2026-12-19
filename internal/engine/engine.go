@@ -106,6 +106,7 @@ type Engine struct {
 	Paths      store.Paths
 	Registry   *harness.Registry
 	Inflight   *store.InflightStore
+	Audit      *store.AuditStore
 	Classifier classifier.Classifier
 	Now        func() time.Time
 }
@@ -117,9 +118,20 @@ func New(cfg *config.Config, paths store.Paths, reg *harness.Registry, inflight 
 		Paths:      paths,
 		Registry:   reg,
 		Inflight:   inflight,
+		Audit:      store.NewAuditStore(paths),
 		Classifier: classifier.NewForConfigWithPaths(cfg.Classifier, paths),
 		Now:        time.Now,
 	}
+}
+
+func (e *Engine) auditStore() *store.AuditStore {
+	if e.Audit != nil {
+		return e.Audit
+	}
+	if e.Paths.StateDir != "" {
+		return store.NewAuditStore(e.Paths)
+	}
+	return nil
 }
 
 func (e *Engine) now() time.Time {
@@ -131,10 +143,22 @@ func (e *Engine) now() time.Time {
 
 // Pick executes the full decision pipeline:
 // Classify -> Gather Cached Catalogs & SWR/Fresh Quota -> Filter/Validate -> Pace -> Optional Reserve -> Explain.
-func (e *Engine) Pick(ctx context.Context, req PickRequest) (*PickResult, error) {
+func (e *Engine) Pick(ctx context.Context, req PickRequest) (result *PickResult, err error) {
 	if e.Config == nil {
 		return nil, errors.New("engine config is nil")
 	}
+
+	startWall := time.Now()
+	var (
+		lane    config.Lane
+		hasLane bool
+		clsRes  classifier.ClassifyResult
+		hasCls  bool
+		outcome *selectOutcome
+	)
+	defer func() {
+		e.recordPickAudit(req, startWall, lane, hasLane, clsRes, hasCls, outcome, result, err)
+	}()
 
 	// Validate --harness filter IDs up front (exit 2 on unknown harness).
 	allowHarness, err := e.buildHarnessAllowlist(req.HarnessFilter)
@@ -148,7 +172,7 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (*PickResult, error)
 	if cls == nil {
 		cls = classifier.NewForConfigWithPaths(e.Config.Classifier, e.Paths)
 	}
-	clsRes, err := cls.Classify(ctx, classifier.ClassifyRequest{
+	clsRes, err = cls.Classify(ctx, classifier.ClassifyRequest{
 		Prompt:       req.Prompt,
 		ExplicitLane: req.ExplicitLane,
 		ExplicitTags: req.ExplicitTags,
@@ -156,11 +180,14 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (*PickResult, error)
 	if err != nil {
 		return nil, err
 	}
+	hasCls = true
 
-	lane, ok := e.Config.FindLane(clsRes.LaneID)
+	var ok bool
+	lane, ok = e.Config.FindLane(clsRes.LaneID)
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", classifier.ErrUnknownLane, clsRes.LaneID)
 	}
+	hasLane = true
 
 	// 2. Collect cached catalogs and quota snapshots for harnesses referenced by this lane.
 	warnings := append([]string{}, req.ExtraWarnings...)
@@ -215,11 +242,10 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (*PickResult, error)
 	}
 
 	// 3. Select candidate & optionally reserve atomically under inflight.lock.
-	var result *PickResult
 	if req.Reserve && e.Inflight != nil {
 		err = e.Inflight.WithLock(func(tx *store.InflightTx) error {
 			active := tx.Active()
-			res, selErr := e.selectCandidate(
+			out, selErr := e.selectCandidateInternal(
 				e.Config,
 				lane,
 				clsRes,
@@ -232,6 +258,7 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (*PickResult, error)
 				active,
 				warnings,
 			)
+			outcome = out
 			if selErr != nil {
 				return selErr
 			}
@@ -240,13 +267,13 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (*PickResult, error)
 			if ttl <= 0 {
 				ttl = lane.EffectiveReserveTTL()
 			}
-			reservation, addErr := tx.Add(res.Harness, res.QuotaPool, ttl)
+			reservation, addErr := tx.Add(out.result.Harness, out.result.QuotaPool, ttl)
 			if addErr != nil {
 				return addErr
 			}
-			res.Reserved = true
-			res.ReservationID = reservation.ID
-			result = res
+			out.result.Reserved = true
+			out.result.ReservationID = reservation.ID
+			result = out.result
 			return nil
 		})
 		if err != nil {
@@ -260,7 +287,7 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (*PickResult, error)
 		active, _ = e.Inflight.Active()
 	}
 
-	return e.selectCandidate(
+	outcome, err = e.selectCandidateInternal(
 		e.Config,
 		lane,
 		clsRes,
@@ -273,6 +300,10 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (*PickResult, error)
 		active,
 		warnings,
 	)
+	if err != nil {
+		return nil, err
+	}
+	return outcome.result, nil
 }
 
 // Simulate runs the decision pipeline purely in memory using synthetic pool states,
@@ -371,6 +402,13 @@ type candidateChoice struct {
 	poolState quota.PoolState
 }
 
+type selectOutcome struct {
+	result     *PickResult
+	chosenPool *quota.PoolState
+	skipped    []SkippedCandidate
+	warnings   []string
+}
+
 func (e *Engine) selectCandidate(
 	cfg *config.Config,
 	lane config.Lane,
@@ -384,6 +422,38 @@ func (e *Engine) selectCandidate(
 	activeReservations []store.Reservation,
 	baseWarnings []string,
 ) (*PickResult, error) {
+	out, err := e.selectCandidateInternal(
+		cfg,
+		lane,
+		clsRes,
+		critical,
+		allowHarness,
+		excludeHarness,
+		excludeModel,
+		catalogs,
+		snapshots,
+		activeReservations,
+		baseWarnings,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return out.result, nil
+}
+
+func (e *Engine) selectCandidateInternal(
+	cfg *config.Config,
+	lane config.Lane,
+	clsRes classifier.ClassifyResult,
+	critical bool,
+	allowHarness map[string]bool,
+	excludeHarness map[string]bool,
+	excludeModel map[string]bool,
+	catalogs map[string][]harness.ModelSpec,
+	snapshots map[poolKey]harness.PoolSnapshot,
+	activeReservations []store.Reservation,
+	baseWarnings []string,
+) (*selectOutcome, error) {
 	now := e.now()
 	skipped := make([]SkippedCandidate, 0)
 	warnings := make([]string, 0, len(baseWarnings)+1)
@@ -497,7 +567,10 @@ func (e *Engine) selectCandidate(
 	forcedFallback := false
 	if chosen == nil {
 		if firstEligible == nil {
-			return nil, fmt.Errorf("%w: no enabled, unexcluded, catalog-valid fallback remains in lane %q", ErrNoEligibleFallback, lane.ID)
+			return &selectOutcome{
+				skipped:  skipped,
+				warnings: dedupeStrings(warnings),
+			}, fmt.Errorf("%w: no enabled, unexcluded, catalog-valid fallback remains in lane %q", ErrNoEligibleFallback, lane.ID)
 		}
 		chosen = firstEligible
 		forcedFallback = true
@@ -539,7 +612,8 @@ func (e *Engine) selectCandidate(
 		matchedTags = []string{}
 	}
 
-	return &PickResult{
+	dedupedWarnings := dedupeStrings(warnings)
+	res := &PickResult{
 		Harness:                  chosen.fb.Harness,
 		Model:                    chosen.fb.Model,
 		Effort:                   chosen.fb.Effort,
@@ -556,8 +630,120 @@ func (e *Engine) selectCandidate(
 		Reason:                   reason,
 		Skipped:                  skipped,
 		Fallbacks:                fallbacks,
-		Warnings:                 dedupeStrings(warnings),
+		Warnings:                 dedupedWarnings,
+	}
+	poolCopy := chosen.poolState
+	return &selectOutcome{
+		result:     res,
+		chosenPool: &poolCopy,
+		skipped:    skipped,
+		warnings:   dedupedWarnings,
 	}, nil
+}
+
+func (e *Engine) recordPickAudit(
+	req PickRequest,
+	startWall time.Time,
+	lane config.Lane,
+	hasLane bool,
+	clsRes classifier.ClassifyResult,
+	hasCls bool,
+	outcome *selectOutcome,
+	res *PickResult,
+	pickErr error,
+) {
+	st := e.auditStore()
+	if st == nil {
+		return
+	}
+
+	entry := store.AuditEntry{
+		Timestamp:     e.now(),
+		DurationMS:    time.Since(startWall).Milliseconds(),
+		Prompt:        req.Prompt,
+		ExplicitLane:  req.ExplicitLane,
+		ExplicitTags:  append([]string(nil), req.ExplicitTags...),
+		HarnessFilter: append([]string(nil), req.HarnessFilter...),
+		ExcludeFilter: append([]string(nil), req.ExcludeFilter...),
+		Critical:      req.Critical,
+		Reserve:       req.Reserve,
+		Fresh:         req.Fresh,
+		QuotaPolicy:   e.Config.QuotaPolicy,
+	}
+
+	if hasCls {
+		entry.Lane = clsRes.LaneID
+		entry.Classifier = clsRes.ClassifierUsed
+		entry.ClassifierFallbackReason = clsRes.FallbackReason
+		entry.MatchedTags = append([]string(nil), clsRes.MatchedTags...)
+	}
+	if hasLane {
+		entry.Lane = lane.ID
+		entry.LaneName = lane.Name
+	}
+
+	if res != nil {
+		entry.Lane = res.Lane
+		entry.Classifier = res.Classifier
+		entry.ClassifierFallbackReason = res.ClassifierFallbackReason
+		entry.MatchedTags = append([]string(nil), res.MatchedTags...)
+		entry.Harness = res.Harness
+		entry.Model = res.Model
+		entry.Effort = res.Effort
+		entry.QuotaPool = res.QuotaPool
+		entry.ForcedFallback = res.ForcedFallback
+		entry.Reserved = res.Reserved
+		entry.ReservationID = res.ReservationID
+		entry.CLIFlags = append([]string(nil), res.CLIFlags...)
+		entry.Command = append([]string(nil), res.Command...)
+		entry.Reason = res.Reason
+		entry.Skipped = toAuditSkipped(res.Skipped)
+		entry.Warnings = append([]string(nil), res.Warnings...)
+	} else if outcome != nil {
+		entry.Skipped = toAuditSkipped(outcome.skipped)
+		entry.Warnings = append([]string(nil), outcome.warnings...)
+	}
+
+	if outcome != nil && outcome.chosenPool != nil {
+		ps := outcome.chosenPool
+		entry.PoolSnapshot = &store.AuditPoolSnapshot{
+			PoolID:           ps.PoolID,
+			PoolLabel:        ps.PoolLabel,
+			WeeklyUsedPct:    ps.WeeklyUsedPct,
+			EffectiveWeekly:  ps.EffectiveWeekly,
+			Burst5hPct:       ps.Burst5hPct,
+			EffectiveBurst5h: ps.EffectiveBurst5h,
+			DaysLeft:         ps.DaysLeft,
+			Pace:             ps.Pace,
+			Level:            ps.Level,
+			Label:            ps.Label,
+			InFlightCount:    ps.InFlightCount,
+			Source:           ps.Source,
+			Stale:            ps.Stale,
+		}
+	}
+
+	if pickErr != nil {
+		entry.Error = pickErr.Error()
+	}
+
+	// Fail-open: audit write errors must never break engine.Pick().
+	_, _ = st.Append(entry)
+}
+
+func toAuditSkipped(in []SkippedCandidate) []store.AuditSkippedCandidate {
+	out := make([]store.AuditSkippedCandidate, len(in))
+	for i, s := range in {
+		out[i] = store.AuditSkippedCandidate{
+			Rank:      s.Rank,
+			Harness:   s.Harness,
+			Model:     s.Model,
+			Effort:    s.Effort,
+			QuotaPool: s.QuotaPool,
+			Reason:    s.Reason,
+		}
+	}
+	return out
 }
 
 func (e *Engine) formatCommand(harnessID, model, effort string, catalog []harness.ModelSpec) ([]string, []string) {

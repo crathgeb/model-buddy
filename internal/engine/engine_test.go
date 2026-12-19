@@ -587,6 +587,9 @@ func TestEngineSimulateHasZeroDiskSideEffects(t *testing.T) {
 	if _, err := os.Stat(paths.InflightFile()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Simulate must not write inflight.json, stat err=%v", err)
 	}
+	if _, err := os.Stat(paths.AuditFile()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Simulate must not write audit.jsonl, stat err=%v", err)
+	}
 }
 
 type stubFallbackClassifier struct {
@@ -683,6 +686,127 @@ func TestEnginePickSurfacesClassifierFallbackWarnings(t *testing.T) {
 		}
 		if strings.Contains(joined, "--start") {
 			t.Fatalf("hosted jev-api should not include local --start hint, got %v", res.Warnings)
+		}
+	})
+}
+
+func TestEnginePickWritesAuditLogAndFailOpen(t *testing.T) {
+	now := time.Date(2026, 12, 19, 14, 0, 0, 0, time.UTC)
+	coolCC := makeSnap("claude-code", "claude-main", 30, 10, 3.5, now)
+	hotCC := makeSnap("claude-code", "claude-main", 82, 20, 3.5, now)
+	coolGem := makeSnap("antigravity", "agy-gemini", 25, 12, 3.5, now)
+	cool3p := makeSnap("antigravity", "agy-claude", 15, 5, 3.5, now)
+
+	t.Run("logs normal, fallback, critical, and error decisions with pool snapshots", func(t *testing.T) {
+		eng, paths := newTestEnv(t, now, coolCC, coolGem, cool3p)
+
+		// 1. Normal reserved pick.
+		res1, err := eng.Pick(context.Background(), PickRequest{
+			Prompt:  "Debug race condition in OAuth middleware",
+			Reserve: true,
+		})
+		if err != nil {
+			t.Fatalf("normal Pick: %v", err)
+		}
+
+		// 2. Fallback pick when Claude runs hot (non-critical).
+		engHot, _ := newTestEnv(t, now, hotCC, coolGem, cool3p)
+		engHot.Paths = paths
+		engHot.Audit = store.NewAuditStore(paths)
+		engHot.Now = func() time.Time { return now.Add(1 * time.Minute) }
+		res2, err := engHot.Pick(context.Background(), PickRequest{
+			Prompt: "Debug deadlock in worker pool",
+		})
+		if err != nil {
+			t.Fatalf("fallback Pick: %v", err)
+		}
+
+		// 3. Critical override pick when Claude runs hot.
+		engHot.Now = func() time.Time { return now.Add(2 * time.Minute) }
+		res3, err := engHot.Pick(context.Background(), PickRequest{
+			Prompt:   "Critical security incident in auth",
+			Critical: true,
+		})
+		if err != nil {
+			t.Fatalf("critical Pick: %v", err)
+		}
+
+		// 4. Error pick (no_eligible_fallback).
+		engHot.Now = func() time.Time { return now.Add(3 * time.Minute) }
+		_, err = engHot.Pick(context.Background(), PickRequest{
+			Prompt:        "Fix bug",
+			ExplicitLane:  "hard",
+			ExcludeFilter: []string{"claude-code", "antigravity"},
+		})
+		if !errors.Is(err, ErrNoEligibleFallback) {
+			t.Fatalf("expected ErrNoEligibleFallback, got %v", err)
+		}
+
+		// Verify audit log contents (newest first).
+		list, err := store.NewAuditStore(paths).List(store.AuditFilter{Limit: 20})
+		if err != nil {
+			t.Fatalf("AuditStore.List: %v", err)
+		}
+		if list.Total != 4 || len(list.Entries) != 4 {
+			t.Fatalf("expected 4 audit entries, got total=%d len=%d", list.Total, len(list.Entries))
+		}
+		if list.Summary.Fallbacks != 1 || list.Summary.Errors != 1 {
+			t.Fatalf("expected summary fallbacks=1 errors=1, got %+v", list.Summary)
+		}
+
+		// Index 0: error entry.
+		errEntry := list.Entries[0]
+		if !strings.Contains(errEntry.Error, "no_eligible_fallback") || errEntry.Lane != "hard" || errEntry.LaneName != "Hard / Deep Work" {
+			t.Fatalf("unexpected error audit entry: %+v", errEntry)
+		}
+		if errEntry.PoolSnapshot != nil {
+			t.Fatalf("expected nil PoolSnapshot on error entry, got %+v", errEntry.PoolSnapshot)
+		}
+		if len(errEntry.Skipped) != 3 {
+			t.Fatalf("expected 3 skipped candidates captured on ErrNoEligibleFallback, got %+v", errEntry.Skipped)
+		}
+
+		// Index 1: critical override.
+		critEntry := list.Entries[1]
+		if !critEntry.Critical || critEntry.Harness != res3.Harness || critEntry.Model != res3.Model {
+			t.Fatalf("unexpected critical audit entry: %+v", critEntry)
+		}
+		if critEntry.PoolSnapshot == nil || critEntry.PoolSnapshot.PoolID != "claude-main" || critEntry.PoolSnapshot.WeeklyUsedPct != 82 {
+			t.Fatalf("unexpected critical PoolSnapshot: %+v", critEntry.PoolSnapshot)
+		}
+
+		// Index 2: fallback entry.
+		fbEntry := list.Entries[2]
+		if fbEntry.Harness != res2.Harness || fbEntry.Model != res2.Model || len(fbEntry.Skipped) != 1 {
+			t.Fatalf("unexpected fallback audit entry: %+v", fbEntry)
+		}
+		if fbEntry.PoolSnapshot == nil || fbEntry.PoolSnapshot.PoolID != "agy-gemini" || fbEntry.PoolSnapshot.WeeklyUsedPct != 25 {
+			t.Fatalf("unexpected fallback PoolSnapshot: %+v", fbEntry.PoolSnapshot)
+		}
+
+		// Index 3: normal reserved pick.
+		normEntry := list.Entries[3]
+		if normEntry.Harness != res1.Harness || !normEntry.Reserved || normEntry.ReservationID != res1.ReservationID {
+			t.Fatalf("unexpected normal audit entry: %+v", normEntry)
+		}
+		if normEntry.QuotaPolicy != "smart" || normEntry.PoolSnapshot == nil || normEntry.PoolSnapshot.PoolID != "claude-main" {
+			t.Fatalf("unexpected normal audit metadata/snapshot: %+v", normEntry)
+		}
+	})
+
+	t.Run("audit write failure fails open without breaking Pick", func(t *testing.T) {
+		eng, paths := newTestEnv(t, now, coolCC, coolGem, cool3p)
+		// Create a directory at audit.jsonl path so Append fails.
+		if err := os.MkdirAll(paths.AuditFile(), 0700); err != nil {
+			t.Fatalf("mkdir blocking audit.jsonl: %v", err)
+		}
+
+		res, err := eng.Pick(context.Background(), PickRequest{Prompt: "Debug race condition"})
+		if err != nil {
+			t.Fatalf("Pick must fail open when audit write fails, got err=%v", err)
+		}
+		if res.Harness != "claude-code" || res.Model != "opus" {
+			t.Fatalf("unexpected Pick result on fail-open: %+v", res)
 		}
 	})
 }

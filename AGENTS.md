@@ -4,7 +4,7 @@
 
 `model-buddy` is a shipped, single-binary **Go** (`1.25+`) application providing:
 - A fast CLI (`model-buddy pick`, `release`, `status`, `setup`, `record`) returning structured `(harness, model, effort)` decisions (`json`, `text`, `env`, `flags`).
-- An embedded 5-step Web UI (`model-buddy ui`, served via Go `embed.FS`) styled with the **Atelier Press** dark-mode visual system for configuring harnesses, routing lanes, quota policy, classifiers, and simulating decisions.
+- An embedded 6-step Web UI (`model-buddy ui`, served via Go `embed.FS`) styled with the **Atelier Press** dark-mode visual system for configuring harnesses, routing lanes, quota policy, classifiers, simulating decisions, and inspecting the request audit log.
 
 **Status:** Milestones **M0–M4 are complete** and shipped as a single binary.
 
@@ -14,7 +14,7 @@
 ├── cmd/model-buddy/           # CLI entrypoint, subcommands (pick, release, status, ui, setup, record, _refresh, _shim)
 ├── internal/
 │   ├── config/                # YAML schema, defaults, validation, atomic save (~/.config/model-buddy/config.yaml)
-│   ├── store/                 # XDG paths, atomic JSON/file IO, flock-based inflight TTL reservation store
+│   ├── store/                 # XDG paths, atomic JSON/file IO, flock-based inflight TTL & audit.jsonl stores
 │   ├── harness/               # HarnessAdapter interface, registry, antigravity, claude_code, codex, custom shell adapter
 │   ├── quota/                 # Option C pacing evaluator, PoolState calculation, stale-data fail-open policy
 │   ├── classifier/            # Classifier interface: fast_rules, system_one (/v1/systemone), harness_llm
@@ -36,12 +36,12 @@
 Read these before making design or implementation changes:
 - **[docs/spec.md](docs/spec.md)** — Authoritative engineering specification for shipped M1–M4 behavior (config schema, Option C pacing math, live `agy`/`claude`/`codex`/`custom` adapter contracts, TypeSafe `/v1/systemone` wire protocol, CLI/HTTP schemas, and verification matrix).
 - **[internal/ui/assets/](internal/ui/assets/)** — Live shipped embedded Web UI (`index.html`, `app.css`, `app.js`). *(Note: [mockups/model-buddy-ui-mock.html](mockups/model-buddy-ui-mock.html) is the historical M0 prototype; do not treat it as newer than the shipped embedded UI.)*
-- **[DESIGN.md](DESIGN.md)** — Locked Atelier Press Dark-Mode visual design system for the embedded 5-step Web UI (palette, typography, spacing, and component tokens).
+- **[DESIGN.md](DESIGN.md)** — Locked Atelier Press Dark-Mode visual design system for the embedded 6-step Web UI (palette, typography, spacing, and component tokens).
 - **[docs/model-buddy-plan.md](docs/model-buddy-plan.md)** — Product overview, core architecture, and completed M0–M4 milestone history.
 
 ## Shipped Product Decisions & Guardrails
 
-- **UX, functionality, and visual design are locked.** Do not alter the 5-step wizard structure, persistent top Save bar, Master/Detail Routing Lanes editor with tag chips and vertical cascading fallback rows (`Harness → Model → Effort`), 3-preset Quota Policy cards, 3-classifier Decision Making cards, Step 5 Try It Out simulator, or the Atelier Press visual tokens without explicit user approval.
+- **UX, functionality, and visual design are locked.** Do not alter the 6-step (`01`–`06`) stepper structure, persistent top Save bar, Master/Detail Routing Lanes editor with tag chips and vertical cascading fallback rows (`Harness → Model → Effort`), 3-preset Quota Policy cards, 3-classifier Decision Making cards, Step 5 Try It Out simulator, Step 6 Audit Log Master/Detail historical Routing Slip, or the Atelier Press visual tokens without explicit user approval.
 - **Atelier Press Dark Mode only:** Light Mode and the top-bar theme toggle were removed. The shipped UI is strictly dark (`data-mode="dark"`, `#101112` obsidian canvas, `#151618` committed top shell, `#f25c2a` surgical Signal Orange).
 - **Step 1 Harness panel interactions:**
   - Header uses a compact **icon-only Refresh button** (`28×28px`, spinning icon while refreshing) next to the enable/disable switch.
@@ -55,7 +55,7 @@ Read these before making design or implementation changes:
   - Pull models, effort levels, and per-pool quota snapshots dynamically from each harness adapter rather than hardcoding static model lists.
   - Treat Routing Lane classification tags as the single source of truth across Fast Rules, System One, and Harness LLM classifiers.
   - Ensure non-deterministic classifiers (System One, Harness LLM) always degrade cleanly to Fast Rules on timeout, malformed output, or unavailability.
-  - Follow XDG-compliant paths: config at `~/.config/model-buddy/config.yaml`, cache/state at `~/.local/state/model-buddy/` (atomic write-fsync-rename, `flock`-protected in-flight reservations).
+  - Follow XDG-compliant paths: config at `~/.config/model-buddy/config.yaml`, cache/state at `~/.local/state/model-buddy/` (atomic write-fsync-rename, `flock`-protected in-flight reservations and bounded `audit.jsonl` request audit log; `Simulate()` never writes to `audit.jsonl`).
 
 ## Standard Verification Commands
 

@@ -1,6 +1,6 @@
 ---
 name: Atelier Press
-description: Industrial-spec dark-mode visual design system for model-buddy's embedded 5-step Web UI — obsidian dark surfaces anchored by a committed dark top shell and surgical International Signal Orange accents.
+description: Industrial-spec dark-mode visual design system for model-buddy's embedded 6-step Web UI — obsidian dark surfaces anchored by a committed dark top shell and surgical International Signal Orange accents.
 colors:
   # Dark mode (Atelier Press — data-mode="dark")
   dark-canvas: "#101112"
@@ -153,7 +153,7 @@ components:
 
 # model-buddy — Visual Design System (`DESIGN.md`)
 
-Authoritative visual design specification for `model-buddy`'s shipped embedded 5-step Web UI (`model-buddy ui`, served via Go `embed.FS`). Live implementation: [internal/ui/assets/](internal/ui/assets/) (`index.html`, `app.css`, `app.js`). *(Historical M0 prototype: [mockups/model-buddy-ui-mock.html](mockups/model-buddy-ui-mock.html).)*
+Authoritative visual design specification for `model-buddy`'s shipped embedded 6-step Web UI (`model-buddy ui`, served via Go `embed.FS`). Live implementation: [internal/ui/assets/](internal/ui/assets/) (`index.html`, `app.css`, `app.js`). *(Historical M0 prototype: [mockups/model-buddy-ui-mock.html](mockups/model-buddy-ui-mock.html).)*
 
 ---
 
@@ -173,7 +173,7 @@ Authoritative visual design specification for `model-buddy`'s shipped embedded 5
 ### Key Characteristics
 
 - **Committed Dark Mode (`data-mode="dark"`):** The shipped UI is exclusively dark (`#101112` obsidian canvas, `#181a1d` machined panels, `#111214` recessed wells). Light Mode and theme-toggle controls were intentionally removed to keep the instrument focused and free of redundant chrome.
-- **Committed dark top rail:** Sticky `#151618` top shell housing the Signal Orange geometric brand mark, unsaved-changes indicator, primary Save CTA, and segmented `01`–`05` step index rail.
+- **Committed dark top rail:** Sticky `#151618` top shell housing the Signal Orange geometric brand mark, unsaved-changes indicator, primary Save CTA, and segmented `01`–`06` step index rail.
 - **Flat hairline architecture:** Zero nested cards-in-cards. Panels subdivide using crisp 1px borders and alternating `--surface` / `--surface-well` bands.
 - **Signature moves:** Mechanical detent range sliders (`25% / 50% / 75%` track ticks + machined `12×16px` square thumbs) and Step 5's two-column **Routing Slip** pairing plain-English dispatch explanations with a monospace telemetry strip.
 - **Single inline SVG icon vocabulary:** Every glyph uses a unified `1.75px`-stroke inline SVG library (`viewBox="0 0 16 16"`). Zero Unicode glyphs (`↻`, `⋮⋮`, `×`, `←`, `→`, `✓`) are used as icons.
@@ -220,7 +220,7 @@ Harness identities are deliberately separated from International Signal Orange s
 ### Named Rules
 
 - **The Surgical Orange Rule:** International Signal Orange (`#f25c2a`) is reserved strictly for active navigation state, selected options, primary CTAs (`Save Configuration`, `Next`), rank `#1` priority, matched tag highlights, `CRITICAL: YES`, focus rings, and the brand mark tile. Never flood large background panels with solid orange or reuse orange as a harness identity color.
-- **The Committed Shell Rule:** The sticky top navigation bar and segmented `01`–`05` step rail stay anchored on `--shell-bg: #151618`, `--shell-text: #f3f4f6`, `--shell-border: #282b30`, and `--shell-muted: #9398a1`.
+- **The Committed Shell Rule:** The sticky top navigation bar and segmented `01`–`06` step rail stay anchored on `--shell-bg: #151618`, `--shell-text: #f3f4f6`, `--shell-border: #282b30`, and `--shell-muted: #9398a1`.
 
 ---
 
@@ -229,7 +229,7 @@ Harness identities are deliberately separated from International Signal Orange s
 Two typefaces carry clearly separated jobs:
 
 - **UI Sans (`--sans`):** `Barlow` (Google Fonts weights `400`, `500`, `600`, `700`; fallback `-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`). Used for all headings, descriptions, button labels, harness/model names, and plain-English routing explanations.
-- **Data / Code Mono (`--mono`):** `JetBrains Mono` (Google Fonts weights `400`, `500`, `600`, `700`; fallback `ui-monospace, SFMono-Regular, Menlo, monospace`). Strictly reserved for structured technical data: step indices (`01`–`05`), fallback ranks (`1st`–`3rd`), latency/cost badges (`~1ms · $0`), CLI commands, effort lists, tag chips, telemetry setup/listening notes, Routing Slip telemetry (`LANE`, `POOL`, `USAGE`, `BURST 5H`, `CRITICAL`), and CLI JSON / `config.yaml` output.
+- **Data / Code Mono (`--mono`):** `JetBrains Mono` (Google Fonts weights `400`, `500`, `600`, `700`; fallback `ui-monospace, SFMono-Regular, Menlo, monospace`). Strictly reserved for structured technical data: step indices (`01`–`06`), fallback ranks (`1st`–`3rd`), latency/cost badges (`~1ms · $0`), CLI commands, effort lists, tag chips, telemetry setup/listening notes, Routing Slip telemetry (`TIME`, `LATENCY`, `POLICY`, `LANE`, `POOL`, `USAGE`, `BURST 5H`, `IN-FLIGHT`, `CRITICAL`, `RESERVED`), and CLI JSON / `config.yaml` output.
 
 ### Type Scale & Rules
 
@@ -255,7 +255,7 @@ Always apply `font-variant-numeric: tabular-nums` on quota percentages, reset co
 - **Spacing Scale:** `4px` base unit (`--sp-1: 4px`, `--sp-2: 8px`, `--sp-3: 12px`, `--sp-4: 16px`, `--sp-5: 20px`, `--sp-6: 24px`, `--sp-8: 32px`).
 - **Persistent Shell:** Sticky top bar (`z-index: 30`) composed of two stacked hairlined rows:
   1. Primary header (`brand` left; `dirtyIndicator` and `saveBtn` right).
-  2. Segmented 5-column equal-width step rail (`01 Harnesses` … `05 Try It Out`), collapsing to horizontally scrollable flex items at `≤840px`.
+  2. Segmented 6-column equal-width step rail (`01 Harnesses` … `05 Try It Out` → `06 Audit Log`), collapsing to horizontally scrollable flex items at `≤840px`.
 - **Page Grids:**
   - Step 1 (Harnesses): `grid-template-columns: repeat(2, minmax(0, 1fr))` (`16px` gap), stacking to `1fr` at `≤760px`.
   - Step 2 (Routing Lanes): Master/Detail grid `260px minmax(0, 1fr)` (`16px` gap), stacking to `1fr` at `≤840px`.
@@ -265,7 +265,8 @@ Always apply `font-variant-numeric: tabular-nums` on quota percentages, reset co
     2. `.sim-band` (Scenario presets + Critical toggle + flat 3-column `.slider-strip`)
     3. `.result-band` (Two-column `.routing-slip`: `minmax(0, 1fr) 235px`, stacking at `≤840px`)
     4. `.hood-band` (Collapsible `<details>` CLI JSON + YAML readout)
-- **Wizard Footer:** Separated by `1px solid var(--border)`, aligning `Back`, monospace `Step 0X of 05`, and primary `Next` / `Save & Finish` controls.
+  - Step 6 (Audit Log): Compact hairline-separated summary & filter `.panel` above a Master/Detail grid (`260px minmax(0, 1fr)`, matching Step 2's `.md-layout` proportions) pairing a newest-first request list with a historical **Routing Slip** detail pane (request input band → two-column `.routing-slip` → collapsible raw JSON & CLI command disclosure).
+- **Wizard Footer:** Separated by `1px solid var(--border)`, aligning `Back`, monospace `Step 0X of 06`, and primary `Next` / `Save & Finish` controls.
 
 ---
 
@@ -306,7 +307,7 @@ Every interactive control implements **default**, **hover**, **focus-visible** (
 
 ### 1. Committed Top Bar & Segmented Step Index Rail
 
-- **Default:** `#151618` rail, `1px solid var(--shell-border)` vertical dividers between `01`–`05` tabs; monospace index chip (`#1e2024` bg, muted text).
+- **Default:** `#151618` rail, `1px solid var(--shell-border)` vertical dividers between `01`–`06` tabs; monospace index chip (`#1e2024` bg, muted text).
 - **Hover:** Subtle `rgba(255, 255, 255, 0.03)` wash, `--shell-text` label.
 - **Active (`aria-current="step"`):** `rgba(242, 92, 42, 0.07)` wash, `2px` bottom `#f25c2a` bar, index chip flips to solid `#f25c2a` with `#111214` text.
 - **Unsaved Indicator (`#dirtyIndicator`):** `role="status" aria-live="polite"`, hidden until dirty; amber `#e5b03d` monospace chip with `6×6px` square status marker.
@@ -371,7 +372,15 @@ Every interactive control implements **default**, **hover**, **focus-visible** (
     - `235px` recessed `--surface-well` column separated by `1px solid var(--border)` (collapses to top-bordered block at `≤840px`).
     - Monospace tabular-nums key-value rows: `LANE`, `POOL`, `USAGE`, `BURST 5H`, and `CRITICAL` (`YES` in `--accent`, `NO` in `--text`).
 
-### 7. Custom Selects, Switches, Checkboxes & Disclosure
+### 7. Audit Log Master / Detail & Historical Routing Slip (Step 6)
+
+- **Summary & Filter Panel (`.audit-toolbar-panel`):** Flat `.panel` split by a 1px hairline into:
+  - `.audit-summary-band` (`--surface-well`): total request count, matching/fallback/error badges, and per-harness / per-lane monospace pills.
+  - `.audit-filter-band` (`--surface`): search input (`#auditSearch`), lane & harness `.ap-select` filters, Refresh button (`#auditRefreshBtn`), and an inline two-step Clear confirmation (`Clear` → `Confirm Clear` + `Cancel`, zero `window.confirm()`).
+- **Master List (`.master-pane`):** Hairline-divided newest-first `.audit-row` items showing `tabular-nums` timestamp, compact status pills (`FALLBACK`, `FORCED`, `CRITICAL`, `ERROR`), 2-line clamped prompt preview, lane pill, and chosen harness/model summary. Active row uses `--accent-soft` + `6×6px` `--accent` indicator square.
+- **Historical Routing Slip (`.detail-pane`):** Reuses Step 5's `.routing-slip` anatomy inside a single flat panel: `.audit-req-band` (prompt + CLI request flag pills) → `.result-band` (classification breadcrumb, dispatch tuple or `Dispatch Blocked`, rationale, `SKIP #N` / `WARN` trace lines, and recessed `235px` telemetry strip with `TIME`, `LATENCY`, `POLICY`, `LANE`, `POOL`, `USAGE`, `BURST 5H`, `IN-FLIGHT`, `CRITICAL`, `RESERVED`) → `.hood-band` collapsible raw JSON & CLI command readout.
+
+### 8. Custom Selects, Switches, Checkboxes & Disclosure
 
 - **Selects (`.ap-select`):** `appearance: none` with data-URI `1.75px`-stroke SVG chevron (`right: 9px`), `padding: 6px 28px 6px 9px`, hover `--border-strong`, focus `--accent`, disabled `opacity: 0.48`.
 - **Toggle Switches:** `38×20px` chamfered track (`--r-sm`), `14×14px` square slider (`2px` radius); checked state shifts to `--ok-soft` track + `--ok` border/knob.
@@ -390,9 +399,9 @@ Concrete maintenance guardrails for the shipped embedded UI (`internal/ui/assets
 - **Do** subdivide panels using flat hairline bands (`border-bottom: 1px solid var(--border)` + `--surface` / `--surface-well` alternation) instead of nesting bordered cards inside cards.
 - **Do** use the unified `1.75px`-stroke inline SVG icon set (`viewBox="0 0 16 16"`) for every control icon, and preserve accessible `aria-label` text on icon-only buttons (such as `.harness-refresh-btn`).
 - **Do** render all choice cards (`#policyCards`, `#classifierCards`) as `<button type="button">` with `aria-pressed`, mark the active step tab with `aria-current="step"`, and provide keyboard Move Up / Move Down buttons alongside drag-and-drop on fallback rows.
-- **Do** use `font-variant-numeric: tabular-nums` and `JetBrains Mono` for step indices (`01`–`05`), fallback ranks, quota metrics, latency pills, and the Routing Slip telemetry strip.
+- **Do** use `font-variant-numeric: tabular-nums` and `JetBrains Mono` for step indices (`01`–`06`), fallback ranks, quota metrics, latency pills, and the Routing Slip telemetry strip.
 - **Do** keep graceful offline fallbacks for `Barlow` and `JetBrains Mono` (`-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif` and `ui-monospace, SFMono-Regular, Menlo, monospace`) so `model-buddy ui` remains crisp offline.
-- **Do** keep all DOM IDs and data contracts synchronized with the Go HTTP API (`/api/config`, `/api/harnesses`, `/api/harnesses/{id}/refresh`, `/api/harnesses/{id}/setup`, `/api/quota`, `/api/simulate`, `/api/system-one`, `/api/system-one/{id}/install`, `/api/system-one/{id}/start`, `DELETE /api/system-one/{id}`).
+- **Do** keep all DOM IDs and data contracts synchronized with the Go HTTP API (`/api/config`, `/api/harnesses`, `/api/harnesses/{id}/refresh`, `/api/harnesses/{id}/setup`, `/api/quota`, `/api/simulate`, `/api/audit`, `/api/system-one`, `/api/system-one/{id}/install`, `/api/system-one/{id}/start`, `DELETE /api/system-one/{id}`).
 
 ### Don't
 
