@@ -37,3 +37,7 @@ go.work.sum
 # Local environment / secrets
 .env
 .env.*
+
+# Local plugin eval run outputs
+evals/results/
+plugin/evals/results/

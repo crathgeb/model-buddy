@@ -145,5 +145,6 @@ If System One or Harness LLM is unreachable, times out, or returns invalid outpu
 
 - Config: `~/.config/model-buddy/config.yaml` (honors `XDG_CONFIG_HOME`)
 - State & cache: `~/.local/state/model-buddy/` (honors `XDG_STATE_HOME`)
-- Run tests: `go test -race ./...`
+- CLI & engine tests: `go test -race -count=1 ./...`
+- Agent skill evals (`plugin/evals/`): `claude plugin eval ./plugin --allow-tools "Bash(model-buddy:*)"`
 - Full technical details: [docs/spec.md](docs/spec.md)
