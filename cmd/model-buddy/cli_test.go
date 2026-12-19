@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -712,5 +713,114 @@ func TestCLIConfigReadErrorVsInvalidConfigExitCodes(t *testing.T) {
 				t.Fatalf("%s with invalid config schema exit=%d, want %d (stderr=%s)", cmd.name, code, exitUsage, stderr.String())
 			}
 		})
+	}
+}
+
+func TestCLIVersionCommandAndFlags(t *testing.T) {
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	deps := newTestCLIDeps(t, now, sampleAgyUsage, nil)
+
+	origVersion, origCommit, origBuildDate, origReadBuildInfo := version, commit, buildDate, readBuildInfo
+	t.Cleanup(func() {
+		version = origVersion
+		commit = origCommit
+		buildDate = origBuildDate
+		readBuildInfo = origReadBuildInfo
+	})
+
+	// 1. Default built-in version must be 0.1.1, and help lists `model-buddy version [--json]`.
+	if origVersion != "0.1.1" {
+		t.Fatalf("default package version = %q, want 0.1.1", origVersion)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runCLI([]string{"help"}, strings.NewReader(""), &stdout, &stderr, deps); code != exitOK || !strings.Contains(stdout.String(), "model-buddy version [--json]") {
+		t.Fatalf("expected help output to list model-buddy version [--json]; code=%d out=%s", code, stdout.String())
+	}
+
+	// 2. Without ldflags commit/buildDate or vcs.revision: plain output and omitempty JSON.
+	version = "0.1.1"
+	commit = ""
+	buildDate = ""
+	readBuildInfo = func() (*debug.BuildInfo, bool) { return nil, false }
+
+	for _, args := range [][]string{{"version"}, {"--version"}, {"-v"}} {
+		stdout.Reset()
+		stderr.Reset()
+		code := runCLI(args, strings.NewReader(""), &stdout, &stderr, deps)
+		if code != exitOK || stdout.String() != "model-buddy 0.1.1\n" {
+			t.Fatalf("args %v code=%d out=%q stderr=%q, want %q", args, code, stdout.String(), stderr.String(), "model-buddy 0.1.1\n")
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCLI([]string{"version", "--json"}, strings.NewReader(""), &stdout, &stderr, deps); code != exitOK {
+		t.Fatalf("version --json exit=%d stderr=%s", code, stderr.String())
+	}
+	var plainMap map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &plainMap); err != nil {
+		t.Fatalf("unmarshal version --json: %v", err)
+	}
+	if plainMap["version"] != "0.1.1" {
+		t.Fatalf("json version = %v, want 0.1.1", plainMap["version"])
+	}
+	if _, hasCommit := plainMap["commit"]; hasCommit {
+		t.Fatalf("expected empty commit to be omitted in JSON, got %v", plainMap)
+	}
+	if _, hasBuildDate := plainMap["build_date"]; hasBuildDate {
+		t.Fatalf("expected empty build_date to be omitted in JSON, got %v", plainMap)
+	}
+
+	// 3. Fallback to runtime/debug.ReadBuildInfo() vcs.revision short SHA when commit is empty.
+	readBuildInfo = func() (*debug.BuildInfo, bool) {
+		return &debug.BuildInfo{
+			Settings: []debug.BuildSetting{
+				{Key: "vcs", Value: "git"},
+				{Key: "vcs.revision", Value: "2f71d69abcdef0123456789abcdef01234567890"},
+			},
+		}, true
+	}
+	for _, args := range [][]string{{"version"}, {"--version"}, {"-v"}} {
+		stdout.Reset()
+		stderr.Reset()
+		code := runCLI(args, strings.NewReader(""), &stdout, &stderr, deps)
+		if code != exitOK || stdout.String() != "model-buddy 0.1.1 (2f71d69)\n" {
+			t.Fatalf("args %v with vcs.revision fallback code=%d out=%q", args, code, stdout.String())
+		}
+	}
+
+	// 4. Explicit ldflags values override vcs.revision and populate JSON fields.
+	commit = "abc1234"
+	buildDate = "2026-12-19T14:40:00Z"
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCLI([]string{"--version"}, strings.NewReader(""), &stdout, &stderr, deps); code != exitOK || stdout.String() != "model-buddy 0.1.1 (abc1234)\n" {
+		t.Fatalf("--version with ldflags commit code=%d out=%q", code, stdout.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCLI([]string{"version", "--json"}, strings.NewReader(""), &stdout, &stderr, deps); code != exitOK {
+		t.Fatalf("version --json with ldflags exit=%d stderr=%s", code, stderr.String())
+	}
+	var fullOut versionOutput
+	if err := json.Unmarshal(stdout.Bytes(), &fullOut); err != nil {
+		t.Fatalf("unmarshal full version --json: %v", err)
+	}
+	if fullOut.Version != "0.1.1" || fullOut.Commit != "abc1234" || fullOut.BuildDate != "2026-12-19T14:40:00Z" {
+		t.Fatalf("unexpected version --json output: %+v", fullOut)
+	}
+
+	// 5. Invalid flags or unexpected positional args exit 2.
+	for _, badArgs := range [][]string{
+		{"version", "--bogus"},
+		{"version", "extra"},
+		{"--version", "extra"},
+		{"-v", "extra"},
+	} {
+		stdout.Reset()
+		stderr.Reset()
+		if got := runCLI(badArgs, strings.NewReader(""), &stdout, &stderr, deps); got != exitUsage {
+			t.Errorf("args %v exit=%d, want %d", badArgs, got, exitUsage)
+		}
 	}
 }

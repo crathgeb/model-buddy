@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -26,6 +27,14 @@ const (
 	exitNoChoice = 3
 
 	maxStdinPromptBytes = 64 * 1024 // 64 KiB cap per docs/spec.md §7.2
+)
+
+var (
+	version   = "0.1.1"
+	commit    = ""
+	buildDate = ""
+
+	readBuildInfo = debug.ReadBuildInfo
 )
 
 type cliDeps struct {
@@ -75,6 +84,14 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, deps cliDe
 		return runSetup(subArgs, stdout, stderr, deps)
 	case "record":
 		return runRecord(subArgs, stdout, stderr, deps)
+	case "version":
+		return runVersion(subArgs, stdout, stderr)
+	case "-v", "--version":
+		if len(subArgs) > 0 {
+			fmt.Fprintf(stderr, "error: unexpected argument %q\n", subArgs[0])
+			return exitUsage
+		}
+		return runVersion(nil, stdout, stderr)
 	case "_refresh":
 		return runInternalRefresh(subArgs, stderr, deps)
 	case "_shim":
@@ -98,7 +115,72 @@ Usage:
   model-buddy ui [--port 4317] [--host 127.0.0.1] [--no-open] [--config <path>]
   model-buddy setup <claude-code [--uninstall] | antigravity | system-one <id> [--remove] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>]>
   model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]
-  model-buddy release <reservation_id> [--json]`)
+  model-buddy release <reservation_id> [--json]
+  model-buddy version [--json]`)
+}
+
+type versionOutput struct {
+	Version   string `json:"version"`
+	Commit    string `json:"commit,omitempty"`
+	BuildDate string `json:"build_date,omitempty"`
+}
+
+func currentVersionInfo() versionOutput {
+	v := strings.TrimSpace(version)
+	if v == "" {
+		v = "dev"
+	}
+	c := strings.TrimSpace(commit)
+	if c == "" && readBuildInfo != nil {
+		if info, ok := readBuildInfo(); ok && info != nil {
+			for _, s := range info.Settings {
+				if s.Key == "vcs.revision" {
+					rev := strings.TrimSpace(s.Value)
+					if len(rev) > 7 {
+						rev = rev[:7]
+					}
+					c = rev
+					break
+				}
+			}
+		}
+	}
+	return versionOutput{
+		Version:   v,
+		Commit:    c,
+		BuildDate: strings.TrimSpace(buildDate),
+	}
+}
+
+func runVersion(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var jsonOut bool
+	fs.BoolVar(&jsonOut, "json", false, "output structured JSON")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if fs.NArg() > 0 {
+		emitError(stdout, stderr, jsonOut, fmt.Errorf("unexpected argument %q", fs.Arg(0)))
+		return exitUsage
+	}
+
+	info := currentVersionInfo()
+	if jsonOut {
+		if err := writeJSON(stdout, info); err != nil {
+			emitError(stdout, stderr, true, err)
+			return exitRuntime
+		}
+		return exitOK
+	}
+
+	if info.Commit != "" {
+		fmt.Fprintf(stdout, "model-buddy %s (%s)\n", info.Version, info.Commit)
+	} else {
+		fmt.Fprintf(stdout, "model-buddy %s\n", info.Version)
+	}
+	return exitOK
 }
 
 type stringListFlag []string
