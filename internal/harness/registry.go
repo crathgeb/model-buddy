@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/crathgeb/model-buddy/internal/config"
 	"github.com/crathgeb/model-buddy/internal/store"
 )
 
@@ -62,17 +63,45 @@ func (r *Registry) IDs() []string {
 	return out
 }
 
-// DefaultRegistry creates a Registry pre-populated with claude-code and antigravity.
+// DefaultRegistry creates a Registry pre-populated with built-in adapters:
+// claude-code, antigravity, and codex.
 func DefaultRegistry(paths store.Paths, inflight *store.InflightStore, extraModels map[string][]string) *Registry {
 	cc := NewClaudeCodeAdapter(paths, inflight)
-	if extras := extraModels["claude-code"]; len(extras) > 0 {
+	if extras := extraModels[ClaudeHarnessID]; len(extras) > 0 {
 		cc.ExtraModels = extras
 	}
 	agy := NewAntigravityAdapter(paths, inflight)
-	if extras := extraModels["antigravity"]; len(extras) > 0 {
+	if extras := extraModels[AgyHarnessID]; len(extras) > 0 {
 		agy.ExtraModels = extras
 	}
-	return NewRegistry(cc, agy)
+	codex := NewCodexAdapter(paths, inflight)
+	if extras := extraModels[CodexHarnessID]; len(extras) > 0 {
+		codex.ExtraModels = extras
+	}
+	return NewRegistry(cc, agy, codex)
+}
+
+// RegistryForConfig builds DefaultRegistry and registers any user-configured
+// custom shell harnesses (type: "custom") from cfg in deterministic ID order.
+func RegistryForConfig(paths store.Paths, inflight *store.InflightStore, cfg *config.Config) *Registry {
+	extras := map[string][]string{}
+	if cfg != nil {
+		for id, hc := range cfg.Harnesses {
+			extras[id] = hc.ExtraModels
+		}
+	}
+	reg := DefaultRegistry(paths, inflight, extras)
+	if cfg == nil {
+		return reg
+	}
+
+	for _, id := range sortedMapKeys(cfg.Harnesses) {
+		hc := cfg.Harnesses[id]
+		if hc.Type == "custom" {
+			reg.Register(NewCustomShellAdapter(id, hc, paths, inflight))
+		}
+	}
+	return reg
 }
 
 // LoadModelCatalog reads ~/.local/state/model-buddy/models/<harness>.json.
@@ -179,10 +208,12 @@ func ResolvePoolForModel(harnessID, modelID string, catalog []ModelSpec) string 
 		}
 	}
 	switch harnessID {
-	case "claude-code":
+	case ClaudeHarnessID:
 		return ClaudePoolID
-	case "antigravity":
+	case AgyHarnessID:
 		return fallbackAgyPoolForModel(modelID)
+	case CodexHarnessID:
+		return CodexPoolID
 	default:
 		return harnessID + "-main"
 	}

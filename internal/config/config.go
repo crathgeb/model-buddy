@@ -27,9 +27,22 @@ type Config struct {
 }
 
 // HarnessConfig configures an individual harness adapter.
+// Built-in harnesses (claude-code, antigravity, codex) use Type == "".
+// User-defined shell adapters set Type == "custom" along with optional
+// shell command and CLI flag overrides.
 type HarnessConfig struct {
 	Enabled     bool     `yaml:"enabled" json:"enabled"`
 	ExtraModels []string `yaml:"extra_models" json:"extra_models"`
+	Type        string   `yaml:"type,omitempty" json:"type,omitempty"`
+	DisplayName string   `yaml:"display_name,omitempty" json:"display_name,omitempty"`
+	Binary      string   `yaml:"binary,omitempty" json:"binary,omitempty"`
+	DiscoverCmd string   `yaml:"discover_cmd,omitempty" json:"discover_cmd,omitempty"`
+	UsageCmd    string   `yaml:"usage_cmd,omitempty" json:"usage_cmd,omitempty"`
+	TimeoutMS   int      `yaml:"timeout_ms,omitempty" json:"timeout_ms,omitempty"`
+	ModelFlag   string   `yaml:"model_flag,omitempty" json:"model_flag,omitempty"`
+	EffortFlag  string   `yaml:"effort_flag,omitempty" json:"effort_flag,omitempty"`
+	DefaultPool string   `yaml:"default_pool,omitempty" json:"default_pool,omitempty"`
+	SourceLabel string   `yaml:"source_label,omitempty" json:"source_label,omitempty"`
 }
 
 // ClassifierConfig selects and configures task classification.
@@ -201,7 +214,28 @@ func (c *Config) ValidateAndNormalize() error {
 		c.Harnesses = map[string]HarnessConfig{}
 	}
 	for id, hc := range c.Harnesses {
+		if strings.TrimSpace(id) == "" {
+			return errors.New("harness id must not be empty")
+		}
 		hc.ExtraModels = normalizeStringSlice(hc.ExtraModels, false)
+		hc.Type = strings.ToLower(strings.TrimSpace(hc.Type))
+		hc.DisplayName = strings.TrimSpace(hc.DisplayName)
+		hc.Binary = strings.TrimSpace(hc.Binary)
+		hc.DiscoverCmd = strings.TrimSpace(hc.DiscoverCmd)
+		hc.UsageCmd = strings.TrimSpace(hc.UsageCmd)
+		hc.ModelFlag = strings.TrimSpace(hc.ModelFlag)
+		hc.EffortFlag = strings.TrimSpace(hc.EffortFlag)
+		hc.DefaultPool = strings.TrimSpace(hc.DefaultPool)
+		hc.SourceLabel = strings.TrimSpace(hc.SourceLabel)
+
+		switch hc.Type {
+		case "", "custom":
+		default:
+			return fmt.Errorf("harness %q has invalid type %q (must be empty or \"custom\")", id, hc.Type)
+		}
+		if hc.TimeoutMS < 0 {
+			return fmt.Errorf("harness %q timeout_ms must be non-negative (got %d)", id, hc.TimeoutMS)
+		}
 		c.Harnesses[id] = hc
 	}
 

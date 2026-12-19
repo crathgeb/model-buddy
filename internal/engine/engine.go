@@ -700,6 +700,8 @@ func inferHarnessForSimulatedPool(poolID string) string {
 		return harness.ClaudeHarnessID
 	case strings.HasPrefix(poolID, "agy"):
 		return harness.AgyHarnessID
+	case strings.HasPrefix(poolID, "codex"):
+		return harness.CodexHarnessID
 	default:
 		if idx := strings.IndexByte(poolID, '-'); idx > 0 {
 			return poolID[:idx]
@@ -714,10 +716,9 @@ func cloneConfig(src *config.Config) *config.Config {
 	for k, v := range src.Harnesses {
 		extras := make([]string, len(v.ExtraModels))
 		copy(extras, v.ExtraModels)
-		cp.Harnesses[k] = config.HarnessConfig{
-			Enabled:     v.Enabled,
-			ExtraModels: extras,
-		}
+		hCopy := v
+		hCopy.ExtraModels = extras
+		cp.Harnesses[k] = hCopy
 	}
 	cp.Lanes = make([]config.Lane, len(src.Lanes))
 	for i, l := range src.Lanes {

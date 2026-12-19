@@ -191,3 +191,53 @@ func TestOrphanedDefaultLaneFallback(t *testing.T) {
 		t.Errorf("expected fallback to lanes[0].ID (hard), got %q", cfg.DefaultLane)
 	}
 }
+
+func TestCustomHarnessConfigRoundTripAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	cfg := Default()
+	cfg.Harnesses["my-cli"] = HarnessConfig{
+		Enabled:     true,
+		ExtraModels: []string{"my-manual-model"},
+		Type:        " CUSTOM ",
+		DisplayName: " My Custom CLI ",
+		Binary:      " my-cli ",
+		DiscoverCmd: "my-cli models --json",
+		UsageCmd:    "my-cli usage --json",
+		TimeoutMS:   2500,
+		ModelFlag:   "-m",
+		EffortFlag:  "-e",
+		DefaultPool: "my-pool",
+		SourceLabel: "my-cli usage",
+	}
+
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save custom harness config: %v", err)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load custom harness config: %v", err)
+	}
+	got, ok := loaded.Harnesses["my-cli"]
+	if !ok {
+		t.Fatalf("missing custom harness my-cli after round-trip")
+	}
+	if got.Type != "custom" || got.DisplayName != "My Custom CLI" || got.Binary != "my-cli" ||
+		got.DiscoverCmd != "my-cli models --json" || got.UsageCmd != "my-cli usage --json" ||
+		got.TimeoutMS != 2500 || got.ModelFlag != "-m" || got.EffortFlag != "-e" ||
+		got.DefaultPool != "my-pool" || got.SourceLabel != "my-cli usage" {
+		t.Fatalf("unexpected normalized custom harness config: %+v", got)
+	}
+
+	// Reject invalid harness type or negative timeout_ms.
+	badType := Default()
+	badType.Harnesses["bad"] = HarnessConfig{Enabled: true, Type: "wasm"}
+	if err := badType.ValidateAndNormalize(); err == nil {
+		t.Errorf("expected validation error for unsupported harness type")
+	}
+
+	badTimeout := Default()
+	badTimeout.Harnesses["bad"] = HarnessConfig{Enabled: true, Type: "custom", TimeoutMS: -100}
+	if err := badTimeout.ValidateAndNormalize(); err == nil {
+		t.Errorf("expected validation error for negative timeout_ms")
+	}
+}

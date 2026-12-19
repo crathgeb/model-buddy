@@ -37,13 +37,7 @@ func defaultDeps() cliDeps {
 	return cliDeps{
 		paths: store.DefaultPaths(),
 		registryFactory: func(paths store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry {
-			extras := map[string][]string{}
-			if cfg != nil {
-				for id, hc := range cfg.Harnesses {
-					extras[id] = hc.ExtraModels
-				}
-			}
-			return harness.DefaultRegistry(paths, inflight, extras)
+			return harness.RegistryForConfig(paths, inflight, cfg)
 		},
 		now: time.Now,
 	}
@@ -76,6 +70,8 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, deps cliDe
 		return runSetup(subArgs, stdout, stderr, deps)
 	case "record":
 		return runRecord(subArgs, stdout, stderr, deps)
+	case "mcp":
+		return runMCP(subArgs, stdin, stdout, stderr, deps)
 	case "_refresh":
 		return runInternalRefresh(subArgs, stderr, deps)
 	case "_shim":
@@ -97,6 +93,7 @@ Usage:
   model-buddy pick [flags]
   model-buddy status [--refresh] [--json] [--config <path>]
   model-buddy ui [--port 4317] [--host 127.0.0.1] [--no-open] [--config <path>]
+  model-buddy mcp [--config <path>]
   model-buddy setup <claude-code [--uninstall] | antigravity>
   model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]
   model-buddy release <reservation_id> [--json]`)

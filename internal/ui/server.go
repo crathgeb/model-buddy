@@ -186,13 +186,7 @@ func NewServer(opts Options) (*Server, error) {
 }
 
 func defaultRegistryFactory(paths store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry {
-	extras := map[string][]string{}
-	if cfg != nil {
-		for id, hc := range cfg.Harnesses {
-			extras[id] = hc.ExtraModels
-		}
-	}
-	return harness.DefaultRegistry(paths, inflight, extras)
+	return harness.RegistryForConfig(paths, inflight, cfg)
 }
 
 // Handler returns the root http.Handler (including CSRF Origin guard).
@@ -781,6 +775,16 @@ func failOpenSnapshots(harnessID string) []harness.PoolSnapshot {
 				Stale:     true,
 			},
 		}
+	case harness.CodexHarnessID:
+		return []harness.PoolSnapshot{
+			{
+				HarnessID: harnessID,
+				PoolID:    harness.CodexPoolID,
+				PoolLabel: harness.CodexPoolLabel,
+				Source:    "none",
+				Stale:     true,
+			},
+		}
 	default:
 		return []harness.PoolSnapshot{}
 	}
@@ -827,10 +831,9 @@ func cloneConfig(src *config.Config) *config.Config {
 	for k, v := range src.Harnesses {
 		extras := make([]string, len(v.ExtraModels))
 		copy(extras, v.ExtraModels)
-		cp.Harnesses[k] = config.HarnessConfig{
-			Enabled:     v.Enabled,
-			ExtraModels: extras,
-		}
+		hCopy := v
+		hCopy.ExtraModels = extras
+		cp.Harnesses[k] = hCopy
 	}
 	cp.Lanes = make([]config.Lane, len(src.Lanes))
 	for i, l := range src.Lanes {
