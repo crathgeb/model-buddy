@@ -2,7 +2,7 @@
 
 > **Status:** Authoritative engineering specification — **Milestones M1–M4 implemented and shipped**.  
 > **Companion Specs:** [docs/model-buddy-plan.md](model-buddy-plan.md) (product overview & completed milestones), [DESIGN.md](../DESIGN.md) (locked Atelier Press Dark-Mode visual design system), [internal/ui/assets/](../internal/ui/assets/) (shipped embedded 5-step Web UI; [mockups/model-buddy-ui-mock.html](../mockups/model-buddy-ui-mock.html) is the historical M0 prototype).  
-> **Runtime Target:** Single-binary Go `1.25+` (`darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`), zero external runtime dependencies for Core CLI, Fast Rules classifier, MCP server, and embedded Web UI (`embed.FS`).
+> **Runtime Target:** Single-binary Go `1.25+` (`darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`), zero external runtime dependencies for Core CLI, Fast Rules classifier, and embedded Web UI (`embed.FS`).
 
 ---
 
@@ -21,8 +21,8 @@
 │   ├── classifier/            # Classifier interface: fast_rules, system_one, harness_llm
 │   ├── sysone/                # System One 3-model registry (kev, openjev, jev-api), real installers, PID daemons, health checks
 │   ├── engine/                # Core Pick() & Simulate() pipeline: Classify -> Filter/Validate -> Walk Fallbacks -> Pace -> Reserve -> Explain
-│   ├── ui/                    # Localhost net/http API + embed.FS Atelier Press dark-mode web UI (internal/ui/assets/)
-│   └── mcp/                   # Stdio MCP server wrapping internal/engine
+│   └── ui/                    # Localhost net/http API + embed.FS Atelier Press dark-mode web UI (internal/ui/assets/)
+├── plugin/                    # CLI-only installable agent plugin & model-buddy skill
 ├── docs/
 │   ├── model-buddy-plan.md    # High-level product plan & milestones
 │   └── spec.md                # This engineering specification
@@ -39,8 +39,8 @@ Keep the dependency graph minimal to preserve fast compile times, small binary s
 - **HTTP server & routing:** Go stdlib `net/http` (`http.ServeMux` method+path patterns) + `embed.FS`. Do **not** introduce heavy API codegen frameworks (e.g., Goa) for the private localhost UI endpoints.
 - **YAML:** `gopkg.in/yaml.v3`.
 - **File locking:** `golang.org/x/sys/unix` (`Flock`) on Unix/macOS (with build-tagged fallback for non-Unix targets).
-- **MCP server (M4):** Official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk`) over `stdio`.
 - **CLI parsing:** Go stdlib `flag` (per-subcommand `flag.NewFlagSet`) — no heavy CLI framework required.
+- *(Only two direct module dependencies in `go.mod`: `gopkg.in/yaml.v3` and `golang.org/x/sys`. The optional MCP server was removed/deferred in favor of the CLI-first agent skill workflow.)*
 
 ---
 
@@ -592,7 +592,6 @@ type ClassifyResult struct {
 | `model-buddy pick` | `--lane <id>`, `--prompt <str\|->`, `--tags <a,b>`, `--harness <id>` *(repeatable)*, `--exclude <harness[:model]>` *(repeatable)*, `--critical`, `--reserve`, `--ttl <dur>`, `--fresh`, `--format <json\|text\|env\|flags>`, `--json`, `--config <path>` | Runs `engine.Pick()` with SWR quota caching (or synchronous refresh with `--fresh`), caller-side constraints, and live-catalog drift validation; optionally records an in-flight reservation and outputs in the requested format. |
 | `model-buddy status` | `--refresh`, `--json`, `--config <path>` | Displays enabled harnesses, discovered model counts, per-pool weekly/5h usage, pace level, active in-flight count, staleness warnings, and live-catalog model drift warnings. |
 | `model-buddy ui` | `--port <int>` (default `4317`), `--host <ip>` (default `127.0.0.1`), `--no-open`, `--config <path>` | Serves embedded Atelier Press Web UI + local HTTP API; opens browser unless `--no-open`. |
-| `model-buddy mcp` | `--config <path>` | Runs stdio MCP server (`M4`). |
 | `model-buddy setup <target>` | `claude-code [--uninstall] [--settings <path>] [--json]`, `antigravity [--json]`, `system-one <id> [--remove \| --start] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>] [--json]` | Configures local telemetry shims, verifies CLI adapters, or installs/starts/removes System One models (`kev`, `openjev`, `jev-api`). |
 | `model-buddy record` | `--harness <id>`, `--pool <id>`, `--ttl <dur>` (default `10m`), `--json` | Explicitly records an in-flight dispatch reservation in `inflight.json` and prints its `reservation_id`. |
 | `model-buddy release <reservation_id>` | `--json` | Removes `<reservation_id>` from `inflight.json` under exclusive `flock`. **Idempotent**: exits `0` if already released, expired, or not found. |
@@ -693,36 +692,11 @@ type ClassifyResult struct {
 
 ---
 
-## 9. MCP Server Contract (`internal/mcp`, M4)
+## 9. Agent Integration & Deferred MCP Server
 
-`model-buddy mcp` runs an MCP server over `stdio` (all logs strictly on `stderr`; never write non-JSON-RPC bytes to `stdout`).
+`model-buddy` is **CLI-first**: coding agents integrate directly with the `model-buddy` CLI (`pick --json`, `status --json`, `release`) via the installable agent plugin and skill in `plugin/`.
 
-### 9.1 Exposed Tools
-
-1. **`recommend_model`**
-   - Description: `"Select the best (harness, model, effort) tuple for a sub-agent task based on configured routing lanes and live subscription quota pacing."`
-   - Input JSON Schema:
-     ```json
-     {
-       "type": "object",
-       "properties": {
-         "prompt":   { "type": "string", "description": "Task description for the sub-agent" },
-         "lane":     { "type": "string", "description": "Optional explicit lane ID (bypasses classifier)" },
-         "tags":     { "type": "array", "items": { "type": "string" }, "description": "Optional explicit task tags" },
-         "critical": { "type": "boolean", "default": false, "description": "Allow consuming reserved quota headroom" },
-         "reserve":  { "type": "boolean", "default": true, "description": "Record a short-TTL in-flight reservation" }
-       }
-     }
-     ```
-   - Returns: JSON text matching the `model-buddy pick --json` schema.
-
-2. **`quota_status`**
-   - Description: `"Return live per-pool weekly and 5-hour quota usage, pace status, reset times, and active in-flight counts across enabled harnesses."`
-   - Input JSON Schema: `{ "type": "object", "properties": { "refresh": { "type": "boolean", "default": false } } }`
-
-3. **`list_lanes`**
-   - Description: `"List configured routing lanes, their classification tags, and ordered (harness, model, effort) fallback chains."`
-   - Input JSON Schema: `{ "type": "object", "properties": {} }`
+> **Note (MCP Server Deferred):** The stdio MCP server (`model-buddy mcp` / `internal/mcp`) was removed in favor of the CLI-first skill workflow to keep the binary minimal (`gopkg.in/yaml.v3` and `golang.org/x/sys` only) and avoid extra server lifecycle overhead. If an MCP server is revisited in the future, it can wrap the same `internal/engine` package (`recommend_model`, `quota_status`, `list_lanes`).
 
 ---
 
@@ -773,6 +747,6 @@ type ClassifyResult struct {
 - `HarnessLLMClassifier` tests with fake CLI stub: valid JSON parse, malformed output degradation, timeout degradation.
 - `internal/sysone` 3-model catalog (`kev`, `openjev`, `jev-api`), real installer/daemon lifecycle, SHA-256 verification, remove, and honest health check tests + Step 4 UI endpoints (`/api/system-one`, `/install`, `/start`, `DELETE`) wired end-to-end.
 
-### M4 — MCP Server & Extensibility
-- `model-buddy mcp` golden stdio JSON-RPC tests for `initialize`, `tools/list`, and `tools/call` on `recommend_model`, `quota_status`, and `list_lanes` (verifying `stdout` contains only valid JSON-RPC frames).
+### M4 — Extensibility & Agent Packaging
 - Codex CLI adapter (`~/.codex/sessions/` JSONL `rate_limits` parser) and generic custom shell harness adapter (`command` returning JSON catalog/usage).
+- CLI-first agent plugin & marketplace packaging (`plugin/`, `.claude-plugin/marketplace.json`) validated with `agy plugin validate --strict ./plugin` and `claude plugin validate`. *(The earlier `model-buddy mcp` stdio server was removed/deferred in favor of CLI-first integration.)*

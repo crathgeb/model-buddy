@@ -2,7 +2,7 @@
 
 `model-buddy` is a single Go binary that picks the best harness, model, and effort level for a coding task based on your routing lanes and live subscription limits.
 
-Use it from scripts and agents via the CLI, connect it to an agent host over MCP, or configure and test everything in the local web UI.
+Use it from scripts and coding agents via the CLI, or configure and test everything in the local web UI.
 
 ## Install
 
@@ -83,47 +83,26 @@ model-buddy setup system-one kev
 
 Exit codes: `0` ok, `1` error, `2` bad flags or config, `3` no eligible fallback.
 
-## MCP Server
-
-Add `model-buddy mcp` to your MCP client configuration:
-
-```json
-{
-  "mcpServers": {
-    "model-buddy": {
-      "command": "model-buddy",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-Tools:
-- `recommend_model` — Pick a harness, model, and effort level for a prompt, lane, or tag list.
-- `quota_status` — Show live weekly and 5-hour usage across enabled harnesses.
-- `list_lanes` — List configured routing lanes, tags, and fallback order.
-
 ## Agent Plugin & Skill
 
-The `plugin/` folder bundles the `model-buddy` MCP server config and a skill teaching agents when and how to route tasks, read quota status, and release reservations. Make sure `model-buddy` is built and on your `PATH` first.
-
-- **Antigravity:**
-
-  ```bash
-  agy plugin install ./plugin
-  ```
+The `plugin/` folder bundles a skill teaching coding agents when and how to run the `model-buddy` CLI to pick models, read live quota status, and release in-flight reservations. Make sure `model-buddy` is built and on your `PATH` first.
 
 - **Claude Code:**
 
   ```bash
-  # Load the full plugin (MCP server + skill)
-  claude --plugin-dir ./plugin
+  claude plugin marketplace add crathgeb/model-buddy
+  claude plugin install model-buddy@model-buddy
+  ```
 
-  # Or install just the skill into your user skills folder
-  ln -s "$(pwd)/plugin/skills/model-buddy" ~/.claude/skills/model-buddy
+- **Antigravity:**
+
+  ```bash
+  agy plugin install https://github.com/crathgeb/model-buddy/tree/main/plugin
   ```
 
 - **Codex & other Agent Skills hosts:**
+
+  Copy or symlink `plugin/skills/model-buddy` into your host's skills directory:
 
   ```bash
   # Codex

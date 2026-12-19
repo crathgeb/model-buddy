@@ -5,5 +5,8 @@
   "author": {
     "name": "crathgeb"
   },
-  "mcpServers": "./mcp_config.json"
+  "license": "MIT",
+  "repository": "https://github.com/crathgeb/model-buddy",
+  "homepage": "https://github.com/crathgeb/model-buddy",
+  "icon": ".claude-plugin/icon.png"
 }

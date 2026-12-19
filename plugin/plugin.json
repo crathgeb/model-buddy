@@ -4,5 +4,9 @@
   "description": "Route sub-agent tasks to the best (harness, model, effort) based on configured lanes and live quota pacing.",
   "author": {
     "name": "crathgeb"
-  }
+  },
+  "license": "MIT",
+  "repository": "https://github.com/crathgeb/model-buddy",
+  "homepage": "https://github.com/crathgeb/model-buddy",
+  "logo": "assets/logo.svg"
 }

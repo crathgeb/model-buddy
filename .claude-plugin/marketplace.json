@@ -1,0 +1,14 @@
+{
+  "name": "model-buddy",
+  "description": "model-buddy: pick the best harness, model, and effort level based on routing lanes and live quota pacing",
+  "owner": {
+    "name": "crathgeb"
+  },
+  "plugins": [
+    {
+      "name": "model-buddy",
+      "source": "./plugin",
+      "description": "Teaches coding agents how to use the model-buddy CLI to pick models, check live subscription quotas, and manage in-flight reservations."
+    }
+  ]
+}

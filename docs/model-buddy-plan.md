@@ -18,7 +18,7 @@ It solves two problems at once:
 ### Core Principles
 - **Simple to configure, smart under the hood:** Users configure harnesses, tagged routing lanes with ordered fallbacks, and one high-level quota style via an embedded Web UI—no complex matrices or math sliders on the main screen.
 - **Dynamic, not hardcoded:** Available models, supported effort levels, and quota pools are pulled from each harness rather than statically maintained.
-- **Fast & callable everywhere:** Instant Go CLI returning structured JSON (`json`, `text`, `env`, `flags`) for deterministic scripts/harnesses, plus a stdio MCP server wrapping the same decision engine.
+- **Fast & callable everywhere:** Instant Go CLI returning structured JSON (`json`, `text`, `env`, `flags`) for deterministic scripts, harnesses, and CLI-first coding agent skills.
 - **Pluggable classification:** Supports pure deterministic rules (`~1ms`), local/hosted **System One** decision models (`~110–180ms`), or a **Harness LLM** (`~1–2s`), all driven by the same lane tags and guaranteed to degrade cleanly to Fast Rules.
 
 ---
@@ -96,7 +96,6 @@ model-buddy pick [--lane <id>] [--prompt <str|->] [--tags a,b] [--harness <id>] 
 model-buddy release <reservation_id> [--json]      # Idempotently release an in-flight reservation early
 model-buddy status [--refresh] [--json]            # Live harness & per-pool quota/pace view + drift warnings
 model-buddy ui [--port 4317] [--host 127.0.0.1] [--no-open]   # Embedded Atelier Press dark-mode 5-step Web UI
-model-buddy mcp [--config <path>]                  # Stdio MCP server (recommend_model, quota_status, list_lanes)
 model-buddy setup claude-code [--uninstall]        # Non-destructive Claude statusLine telemetry shim
 model-buddy setup antigravity                      # Verifies `agy` CLI & caches initial models/usage
 model-buddy setup system-one <kev|openjev|jev-api> [--remove | --start] [--api-key-env <ENV>] [--endpoint <url>]
@@ -115,8 +114,8 @@ model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]
 │   ├── classifier/          # Classifier interface: deterministic, system_one (/v1/systemone), harness_llm
 │   ├── sysone/              # System One 3-model registry (kev, openjev, jev-api), real installers, PID daemons, health checks
 │   ├── engine/              # Core Pick() & Simulate() pipelines, catalog drift validation, explanation builder
-│   ├── mcp/                 # Stdio MCP server (official Go MCP SDK) exposing engine tools
 │   └── ui/                  # Localhost net/http API + embed.FS Atelier Press dark-mode assets (internal/ui/assets/)
+├── plugin/                  # CLI-only installable agent plugin & model-buddy skill
 ├── docs/
 │   ├── spec.md              # Authoritative engineering specification
 │   └── model-buddy-plan.md  # This product specification & milestone summary
@@ -154,7 +153,7 @@ model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]
   - `shims/claude-statusline.sh` — non-destructive Claude Code telemetry wrapper
   - `system-one/<model-id>/` — managed System One repos, venvs, scripts, PID/log files, and manifests
 
-See [docs/spec.md](spec.md) for full CLI JSON output, HTTP API, MCP tool, and `config.yaml` schemas.
+See [docs/spec.md](spec.md) for full CLI JSON output, HTTP API, and `config.yaml` schemas.
 
 ---
 
@@ -168,6 +167,6 @@ See [docs/spec.md](spec.md) for full CLI JSON output, HTTP API, MCP tool, and `c
   - Implemented localhost HTTP API (`/api/config`, `/api/harnesses`, `/api/harnesses/{id}/refresh`, `/api/harnesses/{id}/setup`, `/api/quota`, `/api/simulate`, plus `/api/system-one/*`) with CSRF Origin guard and embedded the Atelier Press dark-mode 5-step UI (`internal/ui/assets/`) via `embed.FS`—including Step 1 icon-only header refresh, one-click Claude Code telemetry setup/uninstall, and automatic live telemetry polling.
 - **M3 — System One & Harness LLM Classifiers *(Complete)***
   - Implemented the canonical TypeSafe `/v1/systemone` client (`timeout_ms: 2500` default, with legacy fallback), `internal/sysone` 3-model catalog (`kev` Recommended, `openjev`, `jev-api`; `laya-onnx` removed) with real installers, PID-managed daemons, and honest health checks, `model-buddy setup system-one` + Step 4 UI controls, `HarnessLLMClassifier`, and automatic fallback to Fast Rules.
-- **M4 — MCP Server & Extensibility *(Complete)***
-  - Implemented `model-buddy mcp` stdio server (`recommend_model`, `quota_status`, `list_lanes`) via the official Go MCP SDK with strict stdout JSON-RPC isolation.
+- **M4 — Extensibility & CLI-First Agent Packaging *(Complete)***
   - Added the built-in `codex` harness adapter (`~/.codex/sessions/` JSONL `rate_limits` parser) and generic `type: "custom"` shell harness adapter.
+  - Packaged the CLI-first agent plugin and skill (`plugin/`, `.claude-plugin/marketplace.json`) for Antigravity, Claude Code, and Codex. *(The earlier `model-buddy mcp` stdio server was removed/deferred in favor of CLI-first integration and a minimal dependency footprint.)*

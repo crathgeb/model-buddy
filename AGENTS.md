@@ -4,7 +4,6 @@
 
 `model-buddy` is a shipped, single-binary **Go** (`1.25+`) application providing:
 - A fast CLI (`model-buddy pick`, `release`, `status`, `setup`, `record`) returning structured `(harness, model, effort)` decisions (`json`, `text`, `env`, `flags`).
-- A stdio MCP server (`model-buddy mcp`) exposing `recommend_model`, `quota_status`, and `list_lanes` backed by the same decision engine.
 - An embedded 5-step Web UI (`model-buddy ui`, served via Go `embed.FS`) styled with the **Atelier Press** dark-mode visual system for configuring harnesses, routing lanes, quota policy, classifiers, and simulating decisions.
 
 **Status:** Milestones **M0–M4 are complete** and shipped as a single binary.
@@ -12,7 +11,7 @@
 ## Package Layout
 
 ```text
-├── cmd/model-buddy/           # CLI entrypoint, subcommands (pick, release, status, ui, mcp, setup, record, _refresh, _shim)
+├── cmd/model-buddy/           # CLI entrypoint, subcommands (pick, release, status, ui, setup, record, _refresh, _shim)
 ├── internal/
 │   ├── config/                # YAML schema, defaults, validation, atomic save (~/.config/model-buddy/config.yaml)
 │   ├── store/                 # XDG paths, atomic JSON/file IO, flock-based inflight TTL reservation store
@@ -21,8 +20,8 @@
 │   ├── classifier/            # Classifier interface: fast_rules, system_one (/v1/systemone), harness_llm
 │   ├── sysone/                # System One 3-model registry (kev, openjev, jev-api), real installers, PID daemons, health checks
 │   ├── engine/                # Core Pick() & Simulate() pipelines, catalog drift validation, explanation builder
-│   ├── ui/                    # Localhost net/http API + embed.FS assets (internal/ui/assets/{index.html,app.css,app.js})
-│   └── mcp/                   # Stdio MCP server (official Go MCP SDK) wrapping internal/engine
+│   └── ui/                    # Localhost net/http API + embed.FS assets (internal/ui/assets/{index.html,app.css,app.js})
+├── plugin/                    # CLI-only installable agent plugin & model-buddy skill
 ├── docs/
 │   ├── spec.md                # Authoritative engineering specification (M1–M4 implemented)
 │   └── model-buddy-plan.md    # Product specification & completed M0–M4 roadmap
@@ -35,7 +34,7 @@
 ## Authoritative References
 
 Read these before making design or implementation changes:
-- **[docs/spec.md](docs/spec.md)** — Authoritative engineering specification for shipped M1–M4 behavior (config schema, Option C pacing math, live `agy`/`claude`/`codex`/`custom` adapter contracts, TypeSafe `/v1/systemone` wire protocol, CLI/HTTP/MCP schemas, and verification matrix).
+- **[docs/spec.md](docs/spec.md)** — Authoritative engineering specification for shipped M1–M4 behavior (config schema, Option C pacing math, live `agy`/`claude`/`codex`/`custom` adapter contracts, TypeSafe `/v1/systemone` wire protocol, CLI/HTTP schemas, and verification matrix).
 - **[internal/ui/assets/](internal/ui/assets/)** — Live shipped embedded Web UI (`index.html`, `app.css`, `app.js`). *(Note: [mockups/model-buddy-ui-mock.html](mockups/model-buddy-ui-mock.html) is the historical M0 prototype; do not treat it as newer than the shipped embedded UI.)*
 - **[DESIGN.md](DESIGN.md)** — Locked Atelier Press Dark-Mode visual design system for the embedded 5-step Web UI (palette, typography, spacing, and component tokens).
 - **[docs/model-buddy-plan.md](docs/model-buddy-plan.md)** — Product overview, core architecture, and completed M0–M4 milestone history.
@@ -52,7 +51,7 @@ Read these before making design or implementation changes:
   - Exactly 3 models: **`kev`** *(Recommended, local `jaredpalmer/kev` via `git` + `uv` / MLX)*, **`openjev`** *(Linux + NVIDIA CUDA local or remote `--endpoint`)*, and **`jev-api`** *(Hosted TypeSafe AI API, default `TYPESAFE_API_KEY`)*. `laya-onnx` has been removed.
   - Uses real installers, PID-managed detached daemons (`start.sh`, `stop.sh`, `server.pid`, `server.log`), honest health checks, and the canonical **TypeSafe `/v1/systemone` wire protocol** (`state`, `model`, `questions.lane.choice` → `answers.lane.choice`, with legacy fallback) at `timeout_ms: 2500` default.
 - **Core engineering invariants:**
-  - Keep everything in a single Go binary with zero external runtime requirements for core CLI, Fast Rules, MCP server, and embedded UI.
+  - Keep everything in a single Go binary with zero external runtime requirements for core CLI, Fast Rules, and embedded UI (CLI-first; MCP server deferred).
   - Pull models, effort levels, and per-pool quota snapshots dynamically from each harness adapter rather than hardcoding static model lists.
   - Treat Routing Lane classification tags as the single source of truth across Fast Rules, System One, and Harness LLM classifiers.
   - Ensure non-deterministic classifiers (System One, Harness LLM) always degrade cleanly to Fast Rules on timeout, malformed output, or unavailability.

@@ -1,60 +1,10 @@
-# model-buddy CLI and MCP Reference
+# model-buddy CLI Reference
 
-Detailed schemas, flags, output formats, and exit codes for `model-buddy`.
-
-## MCP Server
-
-Server command: `model-buddy mcp` (newline-delimited JSON-RPC 2.0 over stdio; logs on stderr).
-
-### `recommend_model`
-
-Selects the best `(harness, model, effort)` tuple for a task.
-
-**Input schema:**
-
-| Field | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `prompt` | `string` | `""` | Task description for the sub-agent |
-| `lane` | `string` | `""` | Explicit lane ID (bypasses classifier) |
-| `tags` | `string[]` | `[]` | Explicit task tags |
-| `critical` | `boolean` | `false` | Allow consuming reserved quota headroom |
-| `reserve` | `boolean` | `true` | Record a short-TTL in-flight reservation |
-
-Returns a JSON-encoded `PickResult` (see below).
-
-### `quota_status`
-
-Returns live per-pool weekly and 5-hour quota usage, pace status, reset times, and active in-flight counts across enabled harnesses.
-
-**Input schema:**
-
-| Field | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `refresh` | `boolean` | `false` | Bypass caches and synchronously refresh models and quota |
-
-**Output fields:** `quota_policy`, `classifier_mode`, `inflight_count`, `harnesses[]` (`id`, `name`, `enabled`, `source_label`, `model_count`, `pools[]`, `warnings[]`), `pools[]`, `warnings[]`.
-
-Each pool in `pools[]` includes:
-- `harness_id`, `pool_id`, `pool_label`
-- `weekly_used_pct`, `effective_weekly_pct`, `weekly_reset_at`
-- `burst_5h_pct`, `effective_burst_5h_pct`, `burst_5h_reset_at`
-- `inflight_count`, `days_left`, `elapsed_frac`, `pace`
-- `level` (`cool` | `hot` | `reserve` | `expiring` | `blocked`), `label`
-- `source`, `fetched_at`, `stale`
-
-### `list_lanes`
-
-Lists configured routing lanes, classification tags, and ordered fallback chains.
-
-**Input schema:** `{}` (no parameters).
-
-**Output fields:** `default_lane`, `quota_policy`, `classifier_mode`, `lanes[]` (`id`, `name`, `default`, `reserve_ttl`, `tags[]`, `fallbacks[]` of `{harness, model, effort}`).
-
----
+Detailed commands, flags, `PickResult` JSON schema, output formats, quota pace levels, reservation commands, and exit codes for `model-buddy`.
 
 ## `PickResult` JSON Schema
 
-Returned by both `recommend_model` (MCP) and `model-buddy pick --json` (CLI):
+Returned by `model-buddy pick --json` (or `--format json`):
 
 ```json
 {
@@ -70,8 +20,8 @@ Returned by both `recommend_model` (MCP) and `model-buddy pick --json` (CLI):
   "forced_fallback": false,
   "reserved": true,
   "reservation_id": "res_01...",
-  "cli_flags": ["--model", "gemini-4-neon", "--effort", "high"],
-  "command": ["agy", "--model", "gemini-4-neon", "--effort", "high"],
+  "cli_flags": ["--model", "gemini-4-neon-high"],
+  "command": ["agy", "--model", "gemini-4-neon-high"],
   "reason": "...",
   "skipped": [
     {
@@ -79,7 +29,7 @@ Returned by both `recommend_model` (MCP) and `model-buddy pick --json` (CLI):
       "harness": "claude-code",
       "model": "opus",
       "effort": "high",
-      "quota_pool": "claude-weekly",
+      "quota_pool": "claude-main",
       "reason": "..."
     }
   ],
@@ -97,11 +47,14 @@ Returned by both `recommend_model` (MCP) and `model-buddy pick --json` (CLI):
 
 Key fields to inspect:
 - `harness`, `model`, `effort`: Selected target tuple.
+- `quota_pool`: Quota pool backing the selected model.
+- `lane`, `matched_tags`, `classifier`, `classifier_fallback_reason`: Classification decision and any automatic fallback to Fast Rules.
 - `command` / `cli_flags`: Pre-built CLI argv / flags for the chosen harness.
 - `reserved` & `reservation_id`: If `reserved` is `true`, release `reservation_id` via `model-buddy release <reservation_id>` when the sub-agent completes.
 - `forced_fallback`: `true` when every eligible pool was blocked/throttled and `model-buddy` fell back to the first eligible candidate anyway.
 - `skipped`: Higher-ranked candidates skipped due to disabled harnesses, filters, catalog drift, or quota pacing.
-- `warnings`: Stale/missing telemetry, classifier fallback notices, or catalog drift warnings.
+- `fallbacks`: Remaining lower-ranked candidates in the lane.
+- `warnings`: Stale/missing telemetry, stdin truncation, classifier fallback notices, or catalog drift warnings.
 
 ---
 
@@ -119,7 +72,7 @@ Pick a `(harness, model, effort)` for a task.
 | `--harness <id>` | `""` | Allowlist harness ID (repeatable) |
 | `--exclude <id\|id:model>` | `""` | Exclude a harness or specific `harness:model` (repeatable) |
 | `--critical` | `false` | Allow consuming reserved quota headroom |
-| `--reserve` | `false` | Record a short-TTL in-flight reservation (off by default in CLI) |
+| `--reserve` | `false` | Record a short-TTL in-flight reservation |
 | `--ttl <duration>` | lane default | Override reservation TTL (e.g. `5m`, `15m`) |
 | `--fresh` | `false` | Bypass stale-while-revalidate cache and refresh quota synchronously |
 | `--format <fmt>` | `text` | Output format: `json`, `text`, `env`, or `flags` |
@@ -143,6 +96,20 @@ Default reservation TTLs by lane: `hard` (`15m`), `everyday` (`8m`), `quick` (`2
   - `MODEL_BUDDY_CLI_FLAGS`
   - `MODEL_BUDDY_COMMAND`
 
+### `model-buddy status [--refresh] [--json] [--config <path>]`
+
+Shows configured quota policy, classifier mode, active in-flight count, per-harness pool usage/pace, and warnings.
+
+JSON output fields include `config_path`, `quota_policy`, `classifier_mode`, `inflight_count`, `harnesses[]` (`id`, `name`, `enabled`, `source_label`, `discovery_cmd`, `model_count`, `pools[]`, `warnings[]`), and top-level `warnings[]`.
+
+Each pool in `pools[]` includes:
+- `harness_id`, `pool_id`, `pool_label`
+- `weekly_used_pct`, `effective_weekly_pct`, `weekly_reset_at`
+- `burst_5h_pct`, `effective_burst_5h_pct`, `burst_5h_reset_at`
+- `inflight_count`, `days_left`, `elapsed_frac`, `pace`
+- `level` (`cool` | `hot` | `reserve` | `expiring` | `blocked`), `label`
+- `source`, `fetched_at`, `stale`
+
 ### `model-buddy release <reservation_id> [--json]`
 
 Releases an active in-flight reservation early. Idempotent if already released or expired.
@@ -150,10 +117,6 @@ Releases an active in-flight reservation early. Idempotent if already released o
 ### `model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]`
 
 Manually records an in-flight reservation against a specific harness and quota pool (useful when launching work outside `pick`). Prints the reservation ID (or JSON with `reservation_id`, `harness`, `pool`, `created_at`, `expires_at`).
-
-### `model-buddy status [--refresh] [--json] [--config <path>]`
-
-Shows configured quota policy, classifier mode, active in-flight count, per-harness pool usage/pace, and warnings.
 
 ### `model-buddy setup`
 
