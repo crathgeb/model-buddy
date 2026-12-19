@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -525,4 +527,127 @@ func decodeToolCallResult(t *testing.T, frame jsonRPCFrame) callToolRPCResult {
 		t.Fatalf("expected non-empty content in tool call result")
 	}
 	return res
+}
+
+func TestStdioMCPRecommendModelSystemOneAndDegradation(t *testing.T) {
+	base := t.TempDir()
+	paths := store.Paths{
+		ConfigDir: filepath.Join(base, "cfg"),
+		StateDir:  filepath.Join(base, "state"),
+	}
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+
+	mockSysOne := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"selected":"hard","confidence":0.95,"matched_tags":["architecture"]}`))
+	}))
+	defer mockSysOne.Close()
+
+	cfg := config.Default()
+	cfg.Classifier.Mode = "system_one"
+	cfg.Classifier.SystemOne = config.SystemOneConfig{
+		ActiveModel: "kev",
+		Endpoint:    mockSysOne.URL + "/v1/systemone",
+		TimeoutMS:   500,
+	}
+	if err := config.Save(paths.ConfigFile(), cfg); err != nil {
+		t.Fatalf("save config: %v", err)
+	}
+
+	var stderr bytes.Buffer
+	srv := NewServer(Options{
+		ConfigPath: paths.ConfigFile(),
+		Paths:      paths,
+		Stderr:     &stderr,
+		Now:        func() time.Time { return now },
+		RegistryFactory: func(p store.Paths, inflight *store.InflightStore, c *config.Config) *harness.Registry {
+			cc := harness.NewClaudeCodeAdapter(p, inflight)
+			cc.Now = func() time.Time { return now }
+			cc.ClaudeSettingsPath = filepath.Join(base, "missing-claude-settings.json")
+
+			agy := harness.NewAntigravityAdapter(p, inflight)
+			agy.Now = func() time.Time { return now }
+			agy.SpawnRefresh = func(string) error { return nil }
+			agy.ExecCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				if len(args) > 0 && args[0] == "models" {
+					return []byte("gemini-4-neon-high Gemini Neon (High)\ngemini-4-carbon-medium Gemini Carbon (Medium)\ngemini-4-hydrogen-low Gemini Hydrogen (Low)\nclaude-opus-5-5-high Claude Opus 5.5 (High)\n"), nil
+				}
+				return []byte(goldenMCPAgyUsage), nil
+			}
+			return harness.NewRegistry(cc, agy)
+		},
+	})
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	errCh := make(chan error, 1)
+	go func() {
+		defer outW.Close()
+		errCh <- srv.Serve(ctx, inR, outW)
+	}()
+
+	reader := bufio.NewReader(outR)
+	send := func(frame string) {
+		t.Helper()
+		if _, err := io.WriteString(inW, frame+"\n"); err != nil {
+			t.Fatalf("write stdin: %v", err)
+		}
+	}
+	recv := func(wantID string) jsonRPCFrame {
+		t.Helper()
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatalf("read stdout: %v (stderr=%s)", err, stderr.String())
+			}
+			var f jsonRPCFrame
+			if err := json.Unmarshal([]byte(strings.TrimSpace(line)), &f); err != nil {
+				t.Fatalf("non-JSON-RPC line on stdout: %q", line)
+			}
+			if string(f.ID) == wantID {
+				return f
+			}
+		}
+	}
+
+	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`)
+	_ = recv("1")
+	send(`{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}`)
+
+	// 1. Reachable system_one returns classifier="system_one".
+	send(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"recommend_model","arguments":{"prompt":"ambiguous architecture work","reserve":false}}}`)
+	rec1 := decodeToolCallResult(t, recv("2"))
+	if rec1.IsError {
+		t.Fatalf("recommend_model #2 error: %+v", rec1)
+	}
+	var pick1 engine.PickResult
+	if err := json.Unmarshal([]byte(rec1.Content[0].Text), &pick1); err != nil {
+		t.Fatalf("unmarshal pick1: %v", err)
+	}
+	if pick1.Classifier != "system_one" || pick1.Lane != "hard" {
+		t.Fatalf("expected system_one hard lane, got %+v", pick1)
+	}
+
+	// 2. Unreachable system_one degrades cleanly to deterministic Fast Rules.
+	mockSysOne.Close()
+	send(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"recommend_model","arguments":{"prompt":"Fix typo in readme docs","reserve":false}}}`)
+	rec2 := decodeToolCallResult(t, recv("3"))
+	if rec2.IsError {
+		t.Fatalf("recommend_model #3 degraded should not error: %+v", rec2)
+	}
+	var pick2 engine.PickResult
+	if err := json.Unmarshal([]byte(rec2.Content[0].Text), &pick2); err != nil {
+		t.Fatalf("unmarshal pick2: %v", err)
+	}
+	if pick2.Classifier != "deterministic" || pick2.Lane != "quick" || pick2.ClassifierFallbackReason == "" {
+		t.Fatalf("expected degraded deterministic quick lane, got %+v", pick2)
+	}
+
+	_ = inW.Close()
+	if err := <-errCh; err != nil {
+		t.Fatalf("Serve error: %v", err)
+	}
 }

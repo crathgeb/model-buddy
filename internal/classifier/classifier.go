@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/crathgeb/model-buddy/internal/config"
+	"github.com/crathgeb/model-buddy/internal/store"
 )
 
 // ErrUnknownLane is returned when an explicit --lane does not exist in config.Lanes.
@@ -122,13 +123,27 @@ func (f *FastRulesClassifier) Classify(_ context.Context, req ClassifyRequest, l
 	}, nil
 }
 
-// NewForConfig returns the appropriate Classifier for cfg, guaranteeing degradation
-// to FastRulesClassifier when non-deterministic modes are unavailable/unconfigured.
+// NewForConfig returns the appropriate Classifier for cfg using default state paths,
+// guaranteeing degradation to FastRulesClassifier when non-deterministic modes are
+// unavailable, misconfigured, or fail.
 func NewForConfig(cfg config.ClassifierConfig) Classifier {
+	return NewForConfigWithPaths(cfg, store.DefaultPaths())
+}
+
+// NewForConfigWithPaths returns the appropriate Classifier for cfg using paths.
+func NewForConfigWithPaths(cfg config.ClassifierConfig, paths store.Paths) Classifier {
 	fast := NewFastRulesClassifier()
-	switch cfg.Mode {
+	switch strings.TrimSpace(cfg.Mode) {
 	case "", "deterministic":
 		return fast
+	case "system_one":
+		cls := NewSystemOneClassifier(cfg.SystemOne, paths)
+		cls.Fallback = fast
+		return cls
+	case "llm":
+		cls := NewHarnessLLMClassifier(cfg.LLM)
+		cls.Fallback = fast
+		return cls
 	default:
 		return &degradingClassifier{
 			mode:     cfg.Mode,

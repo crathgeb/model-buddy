@@ -16,6 +16,7 @@ import (
 	"github.com/crathgeb/model-buddy/internal/config"
 	"github.com/crathgeb/model-buddy/internal/harness"
 	"github.com/crathgeb/model-buddy/internal/store"
+	"github.com/crathgeb/model-buddy/internal/sysone"
 )
 
 const testAgyModelsOut = `gemini-4-neon-high            Gemini Neon (High)
@@ -600,6 +601,8 @@ func TestOriginCSRFGuard(t *testing.T) {
 		{http.MethodPut, "/api/config", `{}`},
 		{http.MethodPost, "/api/simulate", `{}`},
 		{http.MethodPost, "/api/harnesses/antigravity/refresh", ``},
+		{http.MethodPost, "/api/system-one/laya-onnx/install", `{}`},
+		{http.MethodDelete, "/api/system-one/laya-onnx", ``},
 		{http.MethodDelete, "/api/config", ``},
 	}
 
@@ -647,5 +650,185 @@ func TestOriginCSRFGuard(t *testing.T) {
 	env.srv.Handler().ServeHTTP(getRec, getReq)
 	if getRec.Code != http.StatusOK {
 		t.Errorf("GET /api/config should not be blocked by mutating CSRF guard, got %d", getRec.Code)
+	}
+}
+
+func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
+	env := newTestEnv(t)
+
+	// 1. GET /api/system-one returns all 4 catalog models initially uninstalled.
+	getReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/system-one", nil)
+	getRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/system-one status = %d, want 200: %s", getRec.Code, getRec.Body.String())
+	}
+	var initial sysone.StatusSnapshot
+	if err := json.Unmarshal(getRec.Body.Bytes(), &initial); err != nil {
+		t.Fatalf("decode GET /api/system-one: %v", err)
+	}
+	if initial.Active != "" || len(initial.Models) != 4 {
+		t.Fatalf("unexpected initial system-one status: active=%q len=%d", initial.Active, len(initial.Models))
+	}
+	for _, m := range initial.Models {
+		if m.Installed || m.Active || m.Healthy {
+			t.Errorf("expected initial model %q uninstalled/inactive/unhealthy, got %+v", m.ID, m)
+		}
+	}
+
+	// 2. Unknown model ID -> 404 on install and delete.
+	unkInstall := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/no-such-model/install", strings.NewReader(`{}`))
+	unkInstallRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(unkInstallRec, unkInstall)
+	if unkInstallRec.Code != http.StatusNotFound {
+		t.Fatalf("POST unknown install status = %d, want 404", unkInstallRec.Code)
+	}
+
+	unkDel := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:4317/api/system-one/no-such-model", nil)
+	unkDelRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(unkDelRec, unkDel)
+	if unkDelRec.Code != http.StatusNotFound {
+		t.Fatalf("DELETE unknown status = %d, want 404", unkDelRec.Code)
+	}
+
+	// 3. Invalid JSON or invalid endpoint/api_key_env -> 400.
+	badBodyReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/jev-api/install", strings.NewReader(`{invalid`))
+	badBodyRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(badBodyRec, badBodyReq)
+	if badBodyRec.Code != http.StatusBadRequest {
+		t.Fatalf("POST invalid JSON status = %d, want 400", badBodyRec.Code)
+	}
+
+	badEnvReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/jev-api/install", strings.NewReader(`{"api_key_env":"INVALID-KEY!"}`))
+	badEnvRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(badEnvRec, badEnvReq)
+	if badEnvRec.Code != http.StatusBadRequest {
+		t.Fatalf("POST invalid api_key_env status = %d, want 400", badEnvRec.Code)
+	}
+
+	// 4. POST /api/system-one/laya-onnx/install (empty body allowed) installs and atomically updates config.yaml.
+	instReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/laya-onnx/install", nil)
+	instReq.Header.Set("Origin", "http://127.0.0.1:4317")
+	instRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(instRec, instReq)
+	if instRec.Code != http.StatusOK {
+		t.Fatalf("POST install laya-onnx status = %d, want 200: %s", instRec.Code, instRec.Body.String())
+	}
+	var afterLaya sysone.StatusSnapshot
+	if err := json.Unmarshal(instRec.Body.Bytes(), &afterLaya); err != nil {
+		t.Fatalf("decode install laya-onnx: %v", err)
+	}
+	if afterLaya.Active != sysone.ModelLayaONNX {
+		t.Fatalf("afterLaya.Active = %q, want laya-onnx", afterLaya.Active)
+	}
+	cfgOnDisk, err := config.Load(env.paths.ConfigFile())
+	if err != nil {
+		t.Fatalf("load config after install: %v", err)
+	}
+	if cfgOnDisk.Classifier.SystemOne.ActiveModel != sysone.ModelLayaONNX || cfgOnDisk.Classifier.SystemOne.Endpoint != "local://laya-onnx" {
+		t.Fatalf("config.yaml not updated after laya-onnx install: %+v", cfgOnDisk.Classifier.SystemOne)
+	}
+
+	// 5. POST /api/system-one/jev-api/install with custom api_key_env & endpoint.
+	t.Setenv("MY_OPENROUTER_TEST_KEY", "sk-test-token")
+	jevReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/jev-api/install", strings.NewReader(`{"api_key_env":"MY_OPENROUTER_TEST_KEY","endpoint":"https://openrouter.ai/api/v1/systemone"}`))
+	jevReq.Header.Set("Origin", "http://localhost:4317")
+	jevRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(jevRec, jevReq)
+	if jevRec.Code != http.StatusOK {
+		t.Fatalf("POST install jev-api status = %d, want 200: %s", jevRec.Code, jevRec.Body.String())
+	}
+	var afterJev sysone.StatusSnapshot
+	if err := json.Unmarshal(jevRec.Body.Bytes(), &afterJev); err != nil {
+		t.Fatalf("decode install jev-api: %v", err)
+	}
+	if afterJev.Active != sysone.ModelJevAPI {
+		t.Fatalf("afterJev.Active = %q, want jev-api", afterJev.Active)
+	}
+	var foundJev sysone.ModelStatus
+	for _, m := range afterJev.Models {
+		if m.ID == sysone.ModelJevAPI {
+			foundJev = m
+		}
+	}
+	if !foundJev.Installed || !foundJev.Active || !foundJev.Healthy {
+		t.Fatalf("expected jev-api installed/active/healthy, got %+v", foundJev)
+	}
+
+	// 6. DELETE /api/system-one/jev-api removes files and clears active model in config.yaml.
+	delReq := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:4317/api/system-one/jev-api", nil)
+	delReq.Header.Set("Origin", "http://127.0.0.1:4317")
+	delRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("DELETE jev-api status = %d, want 200: %s", delRec.Code, delRec.Body.String())
+	}
+	var afterDel sysone.StatusSnapshot
+	if err := json.Unmarshal(delRec.Body.Bytes(), &afterDel); err != nil {
+		t.Fatalf("decode delete jev-api: %v", err)
+	}
+	if afterDel.Active != "" {
+		t.Fatalf("expected active cleared after deleting active model, got %q", afterDel.Active)
+	}
+	cfgAfterDel, err := config.Load(env.paths.ConfigFile())
+	if err != nil {
+		t.Fatalf("load config after delete: %v", err)
+	}
+	if cfgAfterDel.Classifier.SystemOne.ActiveModel != "" {
+		t.Fatalf("expected config active_model cleared, got %q", cfgAfterDel.Classifier.SystemOne.ActiveModel)
+	}
+	if _, statErr := os.Stat(env.paths.SystemOneDir(sysone.ModelJevAPI)); !os.IsNotExist(statErr) {
+		t.Fatalf("expected jev-api dir removed, stat err=%v", statErr)
+	}
+}
+
+func TestSimulateWithSystemOneClassifierAndDegradation(t *testing.T) {
+	env := newTestEnv(t)
+
+	mockSysOne := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"selected":"hard","confidence":0.92,"matched_tags":["architecture"]}`))
+	}))
+	defer mockSysOne.Close()
+
+	// Happy path via POST /api/simulate with system_one mode.
+	body := map[string]any{
+		"prompt":     "Untangle opaque legacy module",
+		"classifier": "system_one",
+		"system_one": map[string]any{
+			"active_model": "kev",
+			"endpoint":     mockSysOne.URL + "/v1/systemone",
+			"timeout_ms":   500,
+		},
+	}
+	raw, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/simulate", bytes.NewReader(raw))
+	rec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/simulate system_one status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var simResp SimulateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &simResp); err != nil {
+		t.Fatalf("decode simulate response: %v", err)
+	}
+	if simResp.Classifier != "system_one" || simResp.Lane != "hard" || simResp.ClassifierFallbackReason != "" {
+		t.Fatalf("unexpected system_one simulate result: %+v", simResp.PickResult)
+	}
+
+	// Unreachable system_one degrades cleanly to deterministic Fast Rules.
+	mockSysOne.Close()
+	req2 := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/simulate", bytes.NewReader(raw))
+	rec2 := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("POST /api/simulate degraded status = %d: %s", rec2.Code, rec2.Body.String())
+	}
+	var degraded SimulateResponse
+	if err := json.Unmarshal(rec2.Body.Bytes(), &degraded); err != nil {
+		t.Fatalf("decode degraded simulate response: %v", err)
+	}
+	if degraded.Classifier != "deterministic" || degraded.ClassifierFallbackReason == "" {
+		t.Fatalf("expected deterministic fallback with reason, got %+v", degraded.PickResult)
 	}
 }

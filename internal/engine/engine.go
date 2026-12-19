@@ -114,7 +114,7 @@ func New(cfg *config.Config, paths store.Paths, reg *harness.Registry, inflight 
 		Paths:      paths,
 		Registry:   reg,
 		Inflight:   inflight,
-		Classifier: classifier.NewForConfig(cfg.Classifier),
+		Classifier: classifier.NewForConfigWithPaths(cfg.Classifier, paths),
 		Now:        time.Now,
 	}
 }
@@ -143,7 +143,7 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (*PickResult, error)
 	// 1. Classify task -> lane.
 	cls := e.Classifier
 	if cls == nil {
-		cls = classifier.NewForConfig(e.Config.Classifier)
+		cls = classifier.NewForConfigWithPaths(e.Config.Classifier, e.Paths)
 	}
 	clsRes, err := cls.Classify(ctx, classifier.ClassifyRequest{
 		Prompt:       req.Prompt,
@@ -300,7 +300,7 @@ func (e *Engine) Simulate(ctx context.Context, req SimulateRequest) (*PickResult
 	}
 	excludeHarness, excludeModel := parseExcludeFilters(req.ExcludeFilter)
 
-	cls := classifier.NewForConfig(simCfg.Classifier)
+	cls := classifier.NewForConfigWithPaths(simCfg.Classifier, e.Paths)
 	clsRes, err := cls.Classify(ctx, classifier.ClassifyRequest{
 		Prompt:       req.Prompt,
 		ExplicitLane: req.ExplicitLane,

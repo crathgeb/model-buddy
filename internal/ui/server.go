@@ -23,6 +23,7 @@ import (
 	"github.com/crathgeb/model-buddy/internal/harness"
 	"github.com/crathgeb/model-buddy/internal/quota"
 	"github.com/crathgeb/model-buddy/internal/store"
+	"github.com/crathgeb/model-buddy/internal/sysone"
 )
 
 const (
@@ -46,6 +47,7 @@ type Options struct {
 	ConfigPath       string
 	Paths            store.Paths
 	RegistryFactory  RegistryFactory
+	SysOne           *sysone.Manager
 	Now              func() time.Time
 }
 
@@ -56,6 +58,7 @@ type Server struct {
 	configPath      string
 	paths           store.Paths
 	registryFactory RegistryFactory
+	sysOne          *sysone.Manager
 	nowFn           func() time.Time
 
 	mu      sync.Mutex
@@ -172,12 +175,18 @@ func NewServer(opts Options) (*Server, error) {
 	if regFactory == nil {
 		regFactory = defaultRegistryFactory
 	}
+	sysOneMgr := opts.SysOne
+	if sysOneMgr == nil {
+		sysOneMgr = sysone.NewManager(paths)
+		sysOneMgr.Now = nowFn
+	}
 
 	s := &Server{
 		host:            host,
 		configPath:      cfgPath,
 		paths:           paths,
 		registryFactory: regFactory,
+		sysOne:          sysOneMgr,
 		nowFn:           nowFn,
 	}
 	s.port.Store(int64(opts.Port))
@@ -289,6 +298,9 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("POST /api/harnesses/{id}/refresh", s.handleRefreshHarness)
 	mux.HandleFunc("GET /api/quota", s.handleGetQuota)
 	mux.HandleFunc("POST /api/simulate", s.handleSimulate)
+	mux.HandleFunc("GET /api/system-one", s.handleGetSystemOne)
+	mux.HandleFunc("POST /api/system-one/{id}/install", s.handleInstallSystemOne)
+	mux.HandleFunc("DELETE /api/system-one/{id}", s.handleDeleteSystemOne)
 
 	return s.originGuard(mux)
 }
@@ -576,7 +588,7 @@ func (s *Server) handleSimulate(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		case errors.Is(err, engine.ErrNoEligibleFallback):
-			cls := classifier.NewForConfig(previewCfg.Classifier)
+			cls := classifier.NewForConfigWithPaths(previewCfg.Classifier, s.paths)
 			clsRes, _ := cls.Classify(r.Context(), classifier.ClassifyRequest{
 				Prompt:       req.Prompt,
 				ExplicitLane: req.ExplicitLane,
@@ -614,6 +626,131 @@ func (s *Server) handleSimulate(w http.ResponseWriter, r *http.Request) {
 		PickResult: res,
 		YAML:       string(yamlBytes),
 	})
+}
+
+type installSystemOneRequest struct {
+	APIKeyEnv string `json:"api_key_env,omitempty"`
+	Endpoint  string `json:"endpoint,omitempty"`
+}
+
+func (s *Server) handleGetSystemOne(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	cfg, err := config.Load(s.configPath)
+	s.mu.Unlock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	status := s.sysOne.Status(r.Context(), cfg.Classifier.SystemOne)
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleInstallSystemOne(w http.ResponseWriter, r *http.Request) {
+	modelID := strings.TrimSpace(r.PathValue("id"))
+	if _, ok := sysone.CatalogByID(modelID); !ok {
+		writeJSONError(w, http.StatusNotFound, fmt.Sprintf("unknown system-one model %q", modelID))
+		return
+	}
+
+	var req installSystemOneRequest
+	if err := decodeOptionalJSONBody(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	manifest, err := s.sysOne.Install(r.Context(), modelID, sysone.InstallOptions{
+		APIKeyEnv: req.APIKeyEnv,
+		Endpoint:  req.Endpoint,
+	})
+	if err != nil {
+		if errors.Is(err, sysone.ErrUnknownModel) {
+			writeJSONError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	s.mu.Lock()
+	cfg, loadErr := config.Load(s.configPath)
+	if loadErr != nil {
+		s.mu.Unlock()
+		writeJSONError(w, http.StatusInternalServerError, loadErr.Error())
+		return
+	}
+	cfg.Classifier.SystemOne.ActiveModel = manifest.ID
+	cfg.Classifier.SystemOne.Endpoint = manifest.Endpoint
+	if manifest.APIKeyEnv != "" {
+		cfg.Classifier.SystemOne.APIKeyEnv = manifest.APIKeyEnv
+	}
+	saveErr := config.Save(s.configPath, cfg)
+	sysOneCfg := cfg.Classifier.SystemOne
+	s.mu.Unlock()
+	if saveErr != nil {
+		writeJSONError(w, http.StatusInternalServerError, saveErr.Error())
+		return
+	}
+
+	status := s.sysOne.Status(r.Context(), sysOneCfg)
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleDeleteSystemOne(w http.ResponseWriter, r *http.Request) {
+	modelID := strings.TrimSpace(r.PathValue("id"))
+	if _, ok := sysone.CatalogByID(modelID); !ok {
+		writeJSONError(w, http.StatusNotFound, fmt.Sprintf("unknown system-one model %q", modelID))
+		return
+	}
+
+	if _, err := s.sysOne.Remove(modelID); err != nil {
+		if errors.Is(err, sysone.ErrUnknownModel) {
+			writeJSONError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	s.mu.Lock()
+	cfg, loadErr := config.Load(s.configPath)
+	if loadErr != nil {
+		s.mu.Unlock()
+		writeJSONError(w, http.StatusInternalServerError, loadErr.Error())
+		return
+	}
+	if cfg.Classifier.SystemOne.ActiveModel == modelID {
+		cfg.Classifier.SystemOne.ActiveModel = ""
+		cfg.Classifier.SystemOne.Endpoint = ""
+		if saveErr := config.Save(s.configPath, cfg); saveErr != nil {
+			s.mu.Unlock()
+			writeJSONError(w, http.StatusInternalServerError, saveErr.Error())
+			return
+		}
+	}
+	sysOneCfg := cfg.Classifier.SystemOne
+	s.mu.Unlock()
+
+	status := s.sysOne.Status(r.Context(), sysOneCfg)
+	writeJSON(w, http.StatusOK, status)
+}
+
+func decodeOptionalJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	if r.Body == nil {
+		return nil
+	}
+	limited := http.MaxBytesReader(w, r.Body, maxRequestBody)
+	dec := json.NewDecoder(limited)
+	if err := dec.Decode(dst); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return fmt.Errorf("invalid json body: %w", err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return errors.New("invalid json body: unexpected trailing data")
+	}
+	return nil
 }
 
 func (s *Server) buildHarnessView(

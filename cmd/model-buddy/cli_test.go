@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,6 +18,7 @@ import (
 	"github.com/crathgeb/model-buddy/internal/engine"
 	"github.com/crathgeb/model-buddy/internal/harness"
 	"github.com/crathgeb/model-buddy/internal/store"
+	"github.com/crathgeb/model-buddy/internal/sysone"
 )
 
 type mockCLIAgyAdapter struct {
@@ -369,5 +372,169 @@ func TestCLIUISubcommandUsageAndValidation(t *testing.T) {
 	code = runCLI([]string{"ui", "--port", "-1"}, strings.NewReader(""), &stdout, &stderr, deps)
 	if code != exitUsage {
 		t.Fatalf("expected invalid --port to exit %d, got %d (stderr=%s)", exitUsage, code, stderr.String())
+	}
+}
+
+func TestCLISetupSystemOneLifecycle(t *testing.T) {
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	deps := newTestCLIDeps(t, now, sampleAgyUsage, nil)
+	cfgPath := filepath.Join(t.TempDir(), "custom-config.yaml")
+
+	var stdout, stderr bytes.Buffer
+
+	// 1. Usage text mentions setup system-one.
+	code := runCLI([]string{"help"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || !strings.Contains(stdout.String(), "system-one") {
+		t.Fatalf("help should document setup system-one; code=%d out=%s", code, stdout.String())
+	}
+
+	// 2. Install local model laya-onnx with flags after positional <id>.
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"setup", "system-one", "laya-onnx", "--config", cfgPath, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("setup system-one laya-onnx exit=%d stderr=%s", code, stderr.String())
+	}
+	var instOut struct {
+		Action   string                `json:"action"`
+		Model    string                `json:"model"`
+		Endpoint string                `json:"endpoint"`
+		Status   sysone.StatusSnapshot `json:"status"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &instOut); err != nil {
+		t.Fatalf("decode install json: %v (out=%s)", err, stdout.String())
+	}
+	if instOut.Action != "installed" || instOut.Model != "laya-onnx" || instOut.Endpoint != "local://laya-onnx" || instOut.Status.Active != "laya-onnx" {
+		t.Fatalf("unexpected install output: %+v", instOut)
+	}
+	if _, err := os.Stat(filepath.Join(deps.paths.SystemOneDir("laya-onnx"), "manifest.json")); err != nil {
+		t.Fatalf("expected manifest.json on disk: %v", err)
+	}
+
+	// 3. Configure hosted jev-api with --api-key-env and --endpoint.
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{
+		"setup", "system-one", "jev-api",
+		"--api-key-env", "MY_SYS_ONE_KEY",
+		"--endpoint", "https://openrouter.ai/api/v1/systemone",
+		"--config", cfgPath,
+		"--json",
+	}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("setup system-one jev-api exit=%d stderr=%s", code, stderr.String())
+	}
+	loadedCfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if loadedCfg.Classifier.SystemOne.ActiveModel != "jev-api" || loadedCfg.Classifier.SystemOne.APIKeyEnv != "MY_SYS_ONE_KEY" {
+		t.Fatalf("unexpected config after jev-api setup: %+v", loadedCfg.Classifier.SystemOne)
+	}
+
+	// 4. Remove jev-api clears active model in config.yaml and deletes files.
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"setup", "system-one", "jev-api", "--remove", "--config", cfgPath, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("setup system-one jev-api --remove exit=%d stderr=%s", code, stderr.String())
+	}
+	loadedCfg, err = config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load config after remove: %v", err)
+	}
+	if loadedCfg.Classifier.SystemOne.ActiveModel != "" {
+		t.Fatalf("expected active_model cleared after remove, got %q", loadedCfg.Classifier.SystemOne.ActiveModel)
+	}
+	if _, statErr := os.Stat(deps.paths.SystemOneDir("jev-api")); !os.IsNotExist(statErr) {
+		t.Fatalf("expected jev-api dir removed, stat err=%v", statErr)
+	}
+
+	// 5. Unknown model ID exits with exitUsage (2).
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"setup", "system-one", "does-not-exist", "--config", cfgPath}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitUsage {
+		t.Fatalf("expected exit %d for unknown system-one model, got %d", exitUsage, code)
+	}
+}
+
+func TestCLIPickClassifierEndToEndAndGuaranteedDegradation(t *testing.T) {
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	deps := newTestCLIDeps(t, now, sampleAgyUsage, nil)
+
+	// 1. Live System One server succeeds and returns classifier: "system_one".
+	mockSysOne := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"selected":"hard","confidence":0.95,"matched_tags":["architecture"]}`))
+	}))
+	defer mockSysOne.Close()
+
+	cfgLive := config.Default()
+	cfgLive.Classifier.Mode = "system_one"
+	cfgLive.Classifier.SystemOne = config.SystemOneConfig{
+		ActiveModel: "kev",
+		Endpoint:    mockSysOne.URL + "/v1/systemone",
+		TimeoutMS:   500,
+	}
+	cfgLivePath := filepath.Join(t.TempDir(), "live-sysone.yaml")
+	if err := config.Save(cfgLivePath, cfgLive); err != nil {
+		t.Fatalf("save cfgLive: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{"pick", "--config", cfgLivePath, "--prompt", "untangle gnarly subsystem", "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("pick live system_one exit=%d stderr=%s", code, stderr.String())
+	}
+	var liveRes engine.PickResult
+	if err := json.Unmarshal(stdout.Bytes(), &liveRes); err != nil {
+		t.Fatalf("decode liveRes: %v", err)
+	}
+	if liveRes.Classifier != "system_one" || liveRes.Lane != "hard" || liveRes.ClassifierFallbackReason != "" {
+		t.Fatalf("unexpected live system_one pick result: %+v", liveRes)
+	}
+
+	// 2. Unreachable System One server degrades cleanly to Fast Rules without failing pick.
+	mockSysOne.Close()
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"pick", "--config", cfgLivePath, "--prompt", "Debug race condition in OAuth token refresh", "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("pick unreachable system_one must NOT fail; exit=%d stderr=%s", code, stderr.String())
+	}
+	var degSysOne engine.PickResult
+	if err := json.Unmarshal(stdout.Bytes(), &degSysOne); err != nil {
+		t.Fatalf("decode degSysOne: %v", err)
+	}
+	if degSysOne.Classifier != "deterministic" || degSysOne.Lane != "hard" || degSysOne.ClassifierFallbackReason == "" {
+		t.Fatalf("expected deterministic fallback with reason, got %+v", degSysOne)
+	}
+
+	// 3. Misconfigured Harness LLM classifier degrades cleanly to Fast Rules without failing pick.
+	cfgBadLLM := config.Default()
+	cfgBadLLM.Classifier.Mode = "llm"
+	cfgBadLLM.Classifier.LLM = config.LLMConfig{
+		Harness:   "nonexistent-harness",
+		Model:     "missing-model",
+		TimeoutMS: 200,
+	}
+	cfgBadLLMPath := filepath.Join(t.TempDir(), "bad-llm.yaml")
+	if err := config.Save(cfgBadLLMPath, cfgBadLLM); err != nil {
+		t.Fatalf("save cfgBadLLM: %v", err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"pick", "--config", cfgBadLLMPath, "--prompt", "Fix typo in readme docs", "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("pick misconfigured llm must NOT fail; exit=%d stderr=%s", code, stderr.String())
+	}
+	var degLLM engine.PickResult
+	if err := json.Unmarshal(stdout.Bytes(), &degLLM); err != nil {
+		t.Fatalf("decode degLLM: %v", err)
+	}
+	if degLLM.Classifier != "deterministic" || degLLM.Lane != "quick" || degLLM.ClassifierFallbackReason == "" {
+		t.Fatalf("expected deterministic fallback for bad llm, got %+v", degLLM)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/crathgeb/model-buddy/internal/harness"
 	"github.com/crathgeb/model-buddy/internal/quota"
 	"github.com/crathgeb/model-buddy/internal/store"
+	"github.com/crathgeb/model-buddy/internal/sysone"
 )
 
 const (
@@ -94,7 +95,7 @@ Usage:
   model-buddy status [--refresh] [--json] [--config <path>]
   model-buddy ui [--port 4317] [--host 127.0.0.1] [--no-open] [--config <path>]
   model-buddy mcp [--config <path>]
-  model-buddy setup <claude-code [--uninstall] | antigravity>
+  model-buddy setup <claude-code [--uninstall] | antigravity | system-one <id> [--remove] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>]>
   model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]
   model-buddy release <reservation_id> [--json]`)
 }
@@ -490,7 +491,7 @@ func runStatus(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 
 func runSetup(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "error: usage: model-buddy setup <claude-code [--uninstall] | antigravity>")
+		fmt.Fprintln(stderr, "error: usage: model-buddy setup <claude-code [--uninstall] | antigravity | system-one <id> [--remove]>")
 		return exitUsage
 	}
 
@@ -593,10 +594,165 @@ func runSetup(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 		}
 		return exitOK
 
+	case "system-one":
+		return runSetupSystemOne(targetArgs, stdout, stderr, deps)
+
 	default:
-		fmt.Fprintf(stderr, "error: unknown setup target %q (expected claude-code or antigravity)\n", target)
+		fmt.Fprintf(stderr, "error: unknown setup target %q (expected claude-code, antigravity, or system-one)\n", target)
 		return exitUsage
 	}
+}
+
+func runSetupSystemOne(args []string, stdout, stderr io.Writer, deps cliDeps) int {
+	reordered := reorderFlagsBeforePositionals(args, map[string]bool{
+		"--api-key-env": true,
+		"-api-key-env":  true,
+		"--endpoint":    true,
+		"-endpoint":     true,
+		"--config":      true,
+		"-config":       true,
+	})
+
+	fs := flag.NewFlagSet("setup system-one", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var (
+		removeFlag bool
+		apiKeyEnv  string
+		endpoint   string
+		configPath string
+		jsonOut    bool
+	)
+	fs.BoolVar(&removeFlag, "remove", false, "remove installed System One model files")
+	fs.StringVar(&apiKeyEnv, "api-key-env", "", "environment variable name for API key (hosted jev-api)")
+	fs.StringVar(&endpoint, "endpoint", "", "override System One /v1/systemone endpoint URL")
+	fs.StringVar(&configPath, "config", "", "path to config.yaml")
+	fs.BoolVar(&jsonOut, "json", false, "output structured JSON")
+
+	if err := fs.Parse(reordered); err != nil {
+		return exitUsage
+	}
+
+	positional := fs.Args()
+	if len(positional) != 1 || strings.TrimSpace(positional[0]) == "" {
+		emitError(stdout, stderr, jsonOut, errors.New("usage: model-buddy setup system-one <id> [--remove] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>] [--json]"))
+		return exitUsage
+	}
+	modelID := strings.TrimSpace(positional[0])
+
+	if configPath == "" {
+		configPath = deps.paths.ConfigFile()
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		emitError(stdout, stderr, jsonOut, err)
+		return exitUsage
+	}
+
+	mgr := sysone.NewManager(deps.paths)
+	mgr.Now = deps.now
+	ctx := context.Background()
+
+	if removeFlag {
+		wasInstalled, err := mgr.Remove(modelID)
+		if err != nil {
+			emitError(stdout, stderr, jsonOut, err)
+			if errors.Is(err, sysone.ErrUnknownModel) {
+				return exitUsage
+			}
+			return exitRuntime
+		}
+
+		if cfg.Classifier.SystemOne.ActiveModel == modelID {
+			cfg.Classifier.SystemOne.ActiveModel = ""
+			cfg.Classifier.SystemOne.Endpoint = ""
+			if err := config.Save(configPath, cfg); err != nil {
+				emitError(stdout, stderr, jsonOut, err)
+				return exitRuntime
+			}
+		}
+
+		status := mgr.Status(ctx, cfg.Classifier.SystemOne)
+		if jsonOut {
+			_ = writeJSON(stdout, map[string]any{
+				"action":      "removed",
+				"model":       modelID,
+				"removed":     wasInstalled,
+				"config_path": configPath,
+				"status":      status,
+			})
+		} else if wasInstalled {
+			fmt.Fprintf(stdout, "Removed System One model %q\n", modelID)
+		} else {
+			fmt.Fprintf(stdout, "System One model %q was not installed\n", modelID)
+		}
+		return exitOK
+	}
+
+	manifest, err := mgr.Install(ctx, modelID, sysone.InstallOptions{
+		APIKeyEnv: apiKeyEnv,
+		Endpoint:  endpoint,
+	})
+	if err != nil {
+		emitError(stdout, stderr, jsonOut, err)
+		if errors.Is(err, sysone.ErrUnknownModel) || errors.Is(err, sysone.ErrInvalidInput) {
+			return exitUsage
+		}
+		return exitRuntime
+	}
+
+	cfg.Classifier.SystemOne.ActiveModel = manifest.ID
+	cfg.Classifier.SystemOne.Endpoint = manifest.Endpoint
+	if manifest.APIKeyEnv != "" {
+		cfg.Classifier.SystemOne.APIKeyEnv = manifest.APIKeyEnv
+	}
+	if err := config.Save(configPath, cfg); err != nil {
+		emitError(stdout, stderr, jsonOut, err)
+		return exitRuntime
+	}
+
+	status := mgr.Status(ctx, cfg.Classifier.SystemOne)
+	if jsonOut {
+		_ = writeJSON(stdout, map[string]any{
+			"action":      "installed",
+			"model":       manifest.ID,
+			"endpoint":    manifest.Endpoint,
+			"api_key_env": manifest.APIKeyEnv,
+			"config_path": configPath,
+			"manifest":    manifest,
+			"status":      status,
+		})
+	} else {
+		fmt.Fprintf(stdout, "Installed System One model %s (%s)\n", manifest.Name, manifest.Endpoint)
+		if manifest.APIKeyEnv != "" {
+			fmt.Fprintf(stdout, "API key environment variable: %s\n", manifest.APIKeyEnv)
+		}
+	}
+	return exitOK
+}
+
+// reorderFlagsBeforePositionals allows flags to appear after positional arguments
+// (e.g. `setup system-one laya-onnx --remove --json`) while preserving Go flag parsing.
+func reorderFlagsBeforePositionals(args []string, valueFlags map[string]bool) []string {
+	flags := make([]string, 0, len(args))
+	pos := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			flags = append(flags, a)
+			if !strings.Contains(a, "=") && valueFlags[a] && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		pos = append(pos, a)
+	}
+	return append(flags, pos...)
 }
 
 func runRecord(args []string, stdout, stderr io.Writer, deps cliDeps) int {
