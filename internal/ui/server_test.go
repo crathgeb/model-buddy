@@ -98,9 +98,6 @@ func newTestEnv(t *testing.T) *testEnv {
 	sysOneMgr.ProcessAlive = func(int) bool { return true }
 	sysOneMgr.StopProcess = func(int) error { return nil }
 	sysOneMgr.ProbeEndpoint = func(_ context.Context, endpoint string) bool {
-		if strings.Contains(endpoint, ":8786") {
-			return env.sysOneHealthy[sysone.ModelLayaONNX]
-		}
 		if strings.Contains(endpoint, ":8009") {
 			return env.sysOneHealthy[sysone.ModelKev]
 		}
@@ -195,6 +192,9 @@ func TestGetIndexAndEmbeddedAssets(t *testing.T) {
 			t.Errorf("GET / body missing expected marker %q", needle)
 		}
 	}
+	if strings.Contains(body, "modeToggleBtn") {
+		t.Errorf("GET / body should not include light mode toggle button")
+	}
 
 	// GET /assets/app.css
 	recCSS := httptest.NewRecorder()
@@ -202,8 +202,12 @@ func TestGetIndexAndEmbeddedAssets(t *testing.T) {
 	if recCSS.Code != http.StatusOK {
 		t.Fatalf("GET /assets/app.css status = %d, want 200", recCSS.Code)
 	}
-	if !strings.Contains(recCSS.Body.String(), "#f25c2a") || !strings.Contains(recCSS.Body.String(), `[data-mode="light"]`) {
-		t.Errorf("app.css missing Atelier Press design tokens")
+	cssBody := recCSS.Body.String()
+	if !strings.Contains(cssBody, "#f25c2a") || !strings.Contains(cssBody, `[data-mode="dark"]`) {
+		t.Errorf("app.css missing Atelier Press dark mode design tokens")
+	}
+	if strings.Contains(cssBody, `[data-mode="light"]`) || strings.Contains(cssBody, ".mode-btn") {
+		t.Errorf("app.css should not contain light mode overrides or mode toggle styles")
 	}
 
 	// GET /assets/app.js
@@ -642,9 +646,9 @@ func TestOriginCSRFGuard(t *testing.T) {
 		{http.MethodPost, "/api/harnesses/antigravity/refresh", ``},
 		{http.MethodPost, "/api/harnesses/claude-code/setup", ``},
 		{http.MethodDelete, "/api/harnesses/claude-code/setup", ``},
-		{http.MethodPost, "/api/system-one/laya-onnx/install", `{}`},
-		{http.MethodPost, "/api/system-one/laya-onnx/start", `{}`},
-		{http.MethodDelete, "/api/system-one/laya-onnx", ``},
+		{http.MethodPost, "/api/system-one/kev/install", `{}`},
+		{http.MethodPost, "/api/system-one/kev/start", `{}`},
+		{http.MethodDelete, "/api/system-one/kev", ``},
 		{http.MethodDelete, "/api/config", ``},
 	}
 
@@ -698,7 +702,7 @@ func TestOriginCSRFGuard(t *testing.T) {
 func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 	env := newTestEnv(t)
 
-	// 1. GET /api/system-one returns all 4 catalog models initially uninstalled.
+	// 1. GET /api/system-one returns all 3 catalog models (kev first, openjev, jev-api) initially uninstalled.
 	getReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/system-one", nil)
 	getRec := httptest.NewRecorder()
 	env.srv.Handler().ServeHTTP(getRec, getReq)
@@ -709,8 +713,12 @@ func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 	if err := json.Unmarshal(getRec.Body.Bytes(), &initial); err != nil {
 		t.Fatalf("decode GET /api/system-one: %v", err)
 	}
-	if initial.Active != "" || len(initial.Models) != 4 {
+	if initial.Active != "" || len(initial.Models) != 3 {
 		t.Fatalf("unexpected initial system-one status: active=%q len=%d", initial.Active, len(initial.Models))
+	}
+	if initial.Models[0].ID != sysone.ModelKev || initial.Models[0].Badge != "Recommended" ||
+		initial.Models[1].ID != sysone.ModelOpenJev || initial.Models[2].ID != sysone.ModelJevAPI {
+		t.Fatalf("unexpected catalog order/metadata: %+v", initial.Models)
 	}
 	for _, m := range initial.Models {
 		if m.Installed || m.Active || m.Healthy {
@@ -718,19 +726,28 @@ func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 		}
 	}
 
-	// 2. Unknown model ID -> 404 on install and delete.
-	unkInstall := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/no-such-model/install", strings.NewReader(`{}`))
-	unkInstallRec := httptest.NewRecorder()
-	env.srv.Handler().ServeHTTP(unkInstallRec, unkInstall)
-	if unkInstallRec.Code != http.StatusNotFound {
-		t.Fatalf("POST unknown install status = %d, want 404", unkInstallRec.Code)
-	}
+	// 2. Unknown or removed model ID (including laya-onnx) -> 404 on install, start, and delete.
+	for _, badID := range []string{"no-such-model", "laya-onnx"} {
+		unkInstall := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/"+badID+"/install", strings.NewReader(`{}`))
+		unkInstallRec := httptest.NewRecorder()
+		env.srv.Handler().ServeHTTP(unkInstallRec, unkInstall)
+		if unkInstallRec.Code != http.StatusNotFound {
+			t.Fatalf("POST unknown install %q status = %d, want 404", badID, unkInstallRec.Code)
+		}
 
-	unkDel := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:4317/api/system-one/no-such-model", nil)
-	unkDelRec := httptest.NewRecorder()
-	env.srv.Handler().ServeHTTP(unkDelRec, unkDel)
-	if unkDelRec.Code != http.StatusNotFound {
-		t.Fatalf("DELETE unknown status = %d, want 404", unkDelRec.Code)
+		unkStart := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/"+badID+"/start", strings.NewReader(`{}`))
+		unkStartRec := httptest.NewRecorder()
+		env.srv.Handler().ServeHTTP(unkStartRec, unkStart)
+		if unkStartRec.Code != http.StatusNotFound {
+			t.Fatalf("POST unknown start %q status = %d, want 404", badID, unkStartRec.Code)
+		}
+
+		unkDel := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:4317/api/system-one/"+badID, nil)
+		unkDelRec := httptest.NewRecorder()
+		env.srv.Handler().ServeHTTP(unkDelRec, unkDel)
+		if unkDelRec.Code != http.StatusNotFound {
+			t.Fatalf("DELETE unknown %q status = %d, want 404", badID, unkDelRec.Code)
+		}
 	}
 
 	// 3. Invalid JSON or invalid endpoint/api_key_env -> 400.
@@ -748,70 +765,70 @@ func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 		t.Fatalf("POST invalid api_key_env status = %d, want 400", badEnvRec.Code)
 	}
 
-	// 4. POST /api/system-one/laya-onnx/install (empty body allowed) installs, starts daemon, bumps legacy timeout_ms <= 500 to 2500, and atomically updates config.yaml.
+	// 4. POST /api/system-one/kev/install (empty body allowed) installs, starts daemon, bumps legacy timeout_ms <= 500 to 2500, and atomically updates config.yaml.
 	legacyCfg := config.Default()
 	legacyCfg.Classifier.SystemOne.TimeoutMS = 500
 	if err := config.Save(env.paths.ConfigFile(), legacyCfg); err != nil {
 		t.Fatalf("seed legacy config: %v", err)
 	}
-	instReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/laya-onnx/install", nil)
+	instReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/kev/install", nil)
 	instReq.Header.Set("Origin", "http://127.0.0.1:4317")
 	instRec := httptest.NewRecorder()
 	env.srv.Handler().ServeHTTP(instRec, instReq)
 	if instRec.Code != http.StatusOK {
-		t.Fatalf("POST install laya-onnx status = %d, want 200: %s", instRec.Code, instRec.Body.String())
+		t.Fatalf("POST install kev status = %d, want 200: %s", instRec.Code, instRec.Body.String())
 	}
-	var afterLaya sysone.StatusSnapshot
-	if err := json.Unmarshal(instRec.Body.Bytes(), &afterLaya); err != nil {
-		t.Fatalf("decode install laya-onnx: %v", err)
+	var afterKev sysone.StatusSnapshot
+	if err := json.Unmarshal(instRec.Body.Bytes(), &afterKev); err != nil {
+		t.Fatalf("decode install kev: %v", err)
 	}
-	if afterLaya.Active != sysone.ModelLayaONNX {
-		t.Fatalf("afterLaya.Active = %q, want laya-onnx", afterLaya.Active)
+	if afterKev.Active != sysone.ModelKev {
+		t.Fatalf("afterKev.Active = %q, want kev", afterKev.Active)
 	}
-	var foundLaya sysone.ModelStatus
-	for _, m := range afterLaya.Models {
-		if m.ID == sysone.ModelLayaONNX {
-			foundLaya = m
+	var foundKev sysone.ModelStatus
+	for _, m := range afterKev.Models {
+		if m.ID == sysone.ModelKev {
+			foundKev = m
 		}
 	}
-	if !foundLaya.Installed || !foundLaya.Active || !foundLaya.Healthy {
-		t.Fatalf("expected laya-onnx installed/active/healthy, got %+v", foundLaya)
+	if !foundKev.Installed || !foundKev.Active || !foundKev.Healthy {
+		t.Fatalf("expected kev installed/active/healthy, got %+v", foundKev)
 	}
 	cfgOnDisk, err := config.Load(env.paths.ConfigFile())
 	if err != nil {
 		t.Fatalf("load config after install: %v", err)
 	}
-	if cfgOnDisk.Classifier.SystemOne.ActiveModel != sysone.ModelLayaONNX || cfgOnDisk.Classifier.SystemOne.Endpoint != "http://127.0.0.1:8786/v1/systemone" {
-		t.Fatalf("config.yaml not updated after laya-onnx install: %+v", cfgOnDisk.Classifier.SystemOne)
+	if cfgOnDisk.Classifier.SystemOne.ActiveModel != sysone.ModelKev || cfgOnDisk.Classifier.SystemOne.Endpoint != "http://127.0.0.1:8009/v1/systemone" {
+		t.Fatalf("config.yaml not updated after kev install: %+v", cfgOnDisk.Classifier.SystemOne)
 	}
 	if cfgOnDisk.Classifier.SystemOne.TimeoutMS != config.DefaultSystemOneTimeoutMS {
-		t.Fatalf("expected legacy timeout_ms 500 to be bumped to %d on laya-onnx install, got %d", config.DefaultSystemOneTimeoutMS, cfgOnDisk.Classifier.SystemOne.TimeoutMS)
+		t.Fatalf("expected legacy timeout_ms 500 to be bumped to %d on kev install, got %d", config.DefaultSystemOneTimeoutMS, cfgOnDisk.Classifier.SystemOne.TimeoutMS)
 	}
 
 	// 4b. Simulate stopped daemon -> GET /api/system-one reports healthy=false, POST /start restarts it.
-	env.sysOneHealthy[sysone.ModelLayaONNX] = false
+	env.sysOneHealthy[sysone.ModelKev] = false
 	stoppedRec := httptest.NewRecorder()
 	env.srv.Handler().ServeHTTP(stoppedRec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/system-one", nil))
 	var stoppedSnap sysone.StatusSnapshot
 	_ = json.Unmarshal(stoppedRec.Body.Bytes(), &stoppedSnap)
 	for _, m := range stoppedSnap.Models {
-		if m.ID == sysone.ModelLayaONNX && (!m.Installed || m.Healthy) {
-			t.Fatalf("expected stopped laya-onnx installed=true healthy=false, got %+v", m)
+		if m.ID == sysone.ModelKev && (!m.Installed || m.Healthy) {
+			t.Fatalf("expected stopped kev installed=true healthy=false, got %+v", m)
 		}
 	}
 
-	startReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/laya-onnx/start", strings.NewReader(`{"activate":true}`))
+	startReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/system-one/kev/start", strings.NewReader(`{"activate":true}`))
 	startReq.Header.Set("Origin", "http://127.0.0.1:4317")
 	startRec := httptest.NewRecorder()
 	env.srv.Handler().ServeHTTP(startRec, startReq)
 	if startRec.Code != http.StatusOK {
-		t.Fatalf("POST start laya-onnx status = %d, want 200: %s", startRec.Code, startRec.Body.String())
+		t.Fatalf("POST start kev status = %d, want 200: %s", startRec.Code, startRec.Body.String())
 	}
 	var startedSnap sysone.StatusSnapshot
 	_ = json.Unmarshal(startRec.Body.Bytes(), &startedSnap)
 	for _, m := range startedSnap.Models {
-		if m.ID == sysone.ModelLayaONNX && !m.Healthy {
-			t.Fatalf("expected laya-onnx healthy after start, got %+v", m)
+		if m.ID == sysone.ModelKev && !m.Healthy {
+			t.Fatalf("expected kev healthy after start, got %+v", m)
 		}
 	}
 

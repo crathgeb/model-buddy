@@ -272,7 +272,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		Handler:           s.handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		// WriteTimeout is intentionally omitted (0) so long-running System One
-		// installs (downloading ~1.7 GB ONNX weights) are never cut off mid-request.
+		// installs (downloading ~1.6 GB model weights) are never cut off mid-request.
 	}
 
 	errCh := make(chan error, 1)

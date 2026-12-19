@@ -25,17 +25,15 @@ import (
 )
 
 const (
-	ModelLayaONNX = "laya-onnx"
-	ModelKev      = "kev"
-	ModelOpenJev  = "openjev"
-	ModelJevAPI   = "jev-api"
+	ModelKev     = "kev"
+	ModelOpenJev = "openjev"
+	ModelJevAPI  = "jev-api"
 
 	DefaultAPIKeyEnv          = "TYPESAFE_API_KEY"
 	DefaultHealthTimeout      = 400 * time.Millisecond
 	DefaultInstallTimeout     = 15 * time.Minute
 	DefaultHealthPollInterval = 250 * time.Millisecond
 
-	defaultLayaPort    = 8786
 	defaultKevPort     = 8009
 	defaultOpenJevPort = 8788
 
@@ -57,7 +55,7 @@ var (
 	envVarPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
-// CatalogEntry describes one of the 4 System One catalog models.
+// CatalogEntry describes one of the 3 System One catalog models.
 type CatalogEntry struct {
 	ID               string `json:"id"`
 	Name             string `json:"name"`
@@ -72,22 +70,12 @@ type CatalogEntry struct {
 
 var catalogEntries = []CatalogEntry{
 	{
-		ID:              ModelLayaONNX,
-		Name:            "Laya (ONNX)",
-		Badge:           "Recommended",
-		Runtime:         "receptron/laya-onnx · Local ONNX (Node, no Python)",
-		Size:            "~1.7 GB",
-		Latency:         "~60ms · $0",
-		DefaultEndpoint: "http://127.0.0.1:8786/v1/systemone",
-		Hosted:          false,
-	},
-	{
 		ID:              ModelKev,
 		Name:            "Kev (Qwen3.5 System One)",
-		Badge:           "High accuracy",
-		Runtime:         "jaredpalmer/kev · Local Qwen3.5 (uv)",
+		Badge:           "Recommended",
+		Runtime:         "jaredpalmer/kev · Local Qwen3.5 (uv / MLX)",
 		Size:            "~1.6 GB",
-		Latency:         "~90ms · $0",
+		Latency:         "~180ms · $0",
 		DefaultEndpoint: "http://127.0.0.1:8009/v1/systemone",
 		Hosted:          false,
 	},
@@ -114,7 +102,7 @@ var catalogEntries = []CatalogEntry{
 	},
 }
 
-// Catalog returns a copy of all 4 System One catalog entries in display order.
+// Catalog returns a copy of all 3 System One catalog entries in display order.
 func Catalog() []CatalogEntry {
 	out := make([]CatalogEntry, len(catalogEntries))
 	copy(out, catalogEntries)
@@ -419,8 +407,6 @@ func (m *Manager) Install(ctx context.Context, id string, opts InstallOptions) (
 	}
 
 	switch entry.ID {
-	case ModelLayaONNX:
-		return m.installLayaONNX(ctx, entry, endpoint)
 	case ModelKev:
 		return m.installKev(ctx, entry, endpoint)
 	case ModelOpenJev:
@@ -488,111 +474,6 @@ func (m *Manager) installArtifacts(
 	}
 	if err := store.AtomicWriteJSON(m.ManifestPath(entry.ID), manifest, store.FilePerm); err != nil {
 		return nil, fmt.Errorf("write system-one manifest: %w", err)
-	}
-	return manifest, nil
-}
-
-func (m *Manager) installLayaONNX(ctx context.Context, entry CatalogEntry, endpoint string) (*InstallManifest, error) {
-	if _, err := m.lookPath("node"); err != nil {
-		return nil, fmt.Errorf("laya-onnx requires Node.js on PATH (install Node.js 20+ from https://nodejs.org): %w", err)
-	}
-	if _, err := m.lookPath("npm"); err != nil {
-		return nil, fmt.Errorf("laya-onnx requires npm on PATH (install Node.js 20+ from https://nodejs.org): %w", err)
-	}
-
-	port, err := extractEndpointPort(endpoint, defaultLayaPort)
-	if err != nil {
-		return nil, err
-	}
-
-	dir := m.Paths.SystemOneDir(entry.ID)
-	wasInstalled := m.IsInstalled(entry.ID)
-	if err := os.MkdirAll(dir, store.DirPerm); err != nil {
-		return nil, fmt.Errorf("create system-one dir %s: %w", dir, err)
-	}
-
-	cleanupOnErr := func(pid int) {
-		if pid > 0 {
-			_ = m.stopProcess(pid)
-		}
-		_ = os.Remove(filepath.Join(dir, "server.pid"))
-		if !wasInstalled {
-			_ = os.RemoveAll(dir)
-		}
-	}
-
-	// Stop any previously running daemon for this model before reinstalling.
-	m.stopFromPIDFile(filepath.Join(dir, "server.pid"))
-
-	pkgJSON := []byte("{\n  \"name\": \"model-buddy-laya\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n")
-	pkgPath := filepath.Join(dir, "package.json")
-	if err := store.AtomicWriteFile(pkgPath, pkgJSON, store.FilePerm); err != nil {
-		cleanupOnErr(0)
-		return nil, fmt.Errorf("write laya package.json: %w", err)
-	}
-
-	if out, err := m.runCmd(ctx, dir, nil, "npm", "install", "--no-audit", "--no-fund", "@receptron/laya"); err != nil {
-		cleanupOnErr(0)
-		return nil, fmt.Errorf("npm install @receptron/laya failed: %v%s", err, formatCmdOutput(out))
-	}
-
-	serverBytes := []byte(layaServerMJS)
-	serverPath := filepath.Join(dir, "server.mjs")
-	if err := store.AtomicWriteFile(serverPath, serverBytes, store.FilePerm); err != nil {
-		cleanupOnErr(0)
-		return nil, fmt.Errorf("write laya server.mjs: %w", err)
-	}
-
-	startBytes := []byte(fmt.Sprintf(`#!/bin/sh
-set -eu
-DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-cd "$DIR"
-export LAYA_PORT="${LAYA_PORT:-%d}"
-echo $$ > "$DIR/server.pid"
-exec node "$DIR/server.mjs"
-`, port))
-	startPath := filepath.Join(dir, "start.sh")
-	if err := store.AtomicWriteFile(startPath, startBytes, store.ExecPerm); err != nil {
-		cleanupOnErr(0)
-		return nil, fmt.Errorf("write laya start.sh: %w", err)
-	}
-
-	stopBytes := []byte(stopScriptTemplate)
-	stopPath := filepath.Join(dir, "stop.sh")
-	if err := store.AtomicWriteFile(stopPath, stopBytes, store.ExecPerm); err != nil {
-		cleanupOnErr(0)
-		return nil, fmt.Errorf("write laya stop.sh: %w", err)
-	}
-
-	pidPath := filepath.Join(dir, "server.pid")
-	logPath := filepath.Join(dir, "server.log")
-	handle, err := m.launchAndWaitHealth(ctx, entry.ID, dir, startPath, pidPath, logPath, endpoint, []string{fmt.Sprintf("LAYA_PORT=%d", port)}, true)
-	if err != nil {
-		cleanupOnErr(handle.PID)
-		return nil, err
-	}
-
-	manifest := &InstallManifest{
-		ID:          entry.ID,
-		Name:        entry.Name,
-		Runtime:     entry.Runtime,
-		Endpoint:    endpoint,
-		Hosted:      false,
-		PIDFile:     pidPath,
-		LogFile:     logPath,
-		StartScript: startPath,
-		StopScript:  stopPath,
-		Artifacts: []ArtifactRecord{
-			recordLocalFile("package.json", pkgJSON),
-			recordLocalFile("server.mjs", serverBytes),
-			recordLocalFile("start.sh", startBytes),
-			recordLocalFile("stop.sh", stopBytes),
-		},
-		InstalledAt: m.now(),
-	}
-	if err := store.AtomicWriteJSON(m.ManifestPath(entry.ID), manifest, store.FilePerm); err != nil {
-		cleanupOnErr(handle.PID)
-		return nil, fmt.Errorf("write laya manifest: %w", err)
 	}
 	return manifest, nil
 }
@@ -729,10 +610,10 @@ func (m *Manager) installOpenJev(ctx context.Context, entry CatalogEntry, endpoi
 
 	// Local OpenJev requires Linux + NVIDIA CUDA (fla-core).
 	if m.goos() == "darwin" {
-		return nil, errors.New("OpenJev requires Linux + NVIDIA CUDA (fla-core); use Laya (ONNX) or Kev locally on macOS, or pass a remote --endpoint URL")
+		return nil, errors.New("OpenJev requires Linux + NVIDIA CUDA (fla-core); use Kev or Hosted Jev API, or pass a remote --endpoint URL")
 	}
 	if _, err := m.lookPath("nvidia-smi"); err != nil {
-		return nil, errors.New("OpenJev requires Linux + NVIDIA CUDA (fla-core); use Laya (ONNX) or Kev locally on macOS, or pass a remote --endpoint URL")
+		return nil, errors.New("OpenJev requires Linux + NVIDIA CUDA (fla-core); use Kev or Hosted Jev API, or pass a remote --endpoint URL")
 	}
 	if _, err := m.lookPath("git"); err != nil {
 		return nil, fmt.Errorf("openjev requires git on PATH: %w", err)
@@ -933,7 +814,7 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 
 	m.stopFromPIDFile(pidPath)
 
-	strictHealth := entry.ID == ModelLayaONNX || entry.ID == ModelOpenJev
+	strictHealth := entry.ID == ModelOpenJev
 	handle, err := m.launchAndWaitHealth(ctx, entry.ID, dir, startPath, pidPath, logPath, endpoint, nil, strictHealth)
 	if err != nil {
 		if handle.PID > 0 {
@@ -1044,7 +925,7 @@ func (m *Manager) stopFromPIDFile(pidPath string) {
 	_ = os.Remove(pidPath)
 }
 
-// Status returns the full System One status payload for all 4 catalog models.
+// Status returns the full System One status payload for all 3 catalog models.
 func (m *Manager) Status(ctx context.Context, cfg config.SystemOneConfig) StatusSnapshot {
 	activeID := strings.TrimSpace(cfg.ActiveModel)
 	models := make([]ModelStatus, 0, len(catalogEntries))
@@ -1164,8 +1045,7 @@ func (m *Manager) checkInstalledHealth(
 		return found
 	}
 
-	strictHealth := entry.ID == ModelLayaONNX
-	return m.probeEndpointWithMode(ctx, endpoint, strictHealth)
+	return m.probeEndpointWithMode(ctx, endpoint, false)
 }
 
 func (m *Manager) probeEndpointWithMode(ctx context.Context, endpoint string, strict200 bool) bool {
@@ -1490,7 +1370,7 @@ func validateEndpoint(entry CatalogEntry, endpoint string) error {
 	if endpoint == "" {
 		return fmt.Errorf("%w: endpoint must not be empty", ErrInvalidInput)
 	}
-	if !entry.Hosted && entry.ID == ModelLayaONNX && strings.HasPrefix(endpoint, "local://") {
+	if !entry.Hosted && strings.HasPrefix(endpoint, "local://") {
 		if strings.TrimSpace(strings.TrimPrefix(endpoint, "local://")) == "" {
 			return fmt.Errorf("%w: invalid local endpoint %q", ErrInvalidInput, endpoint)
 		}
@@ -1543,135 +1423,6 @@ if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
   fi
 fi
 rm -f "$PID_FILE"
-`
-
-const layaServerMJS = `import http from 'node:http';
-import * as layaPkg from '@receptron/laya';
-
-const PORT = Number(process.env.LAYA_PORT || 8786);
-const HOST = '127.0.0.1';
-const MAX_BODY_BYTES = 1024 * 1024;
-
-function resolveLayaLoader(pkg) {
-  const candidates = [pkg.Laya, pkg.default?.Laya, pkg.default, pkg];
-  for (const c of candidates) {
-    if (c && typeof c.load === 'function') {
-      return () => c.load();
-    }
-    if (typeof c === 'function') {
-      return () => c();
-    }
-  }
-  throw new Error('@receptron/laya does not export a load() function');
-}
-
-function normalizeRequest(body) {
-  let state = typeof body?.state === 'string' ? body.state : '';
-  let questions = body?.questions && typeof body.questions === 'object' ? body.questions : null;
-
-  if (!state && typeof body?.input === 'string') {
-    state = body.input;
-  }
-  if (!questions && Array.isArray(body?.options)) {
-    const criteria = {};
-    for (const opt of body.options) {
-      if (!opt || !opt.id) continue;
-      const tags = Array.isArray(opt.tags) && opt.tags.length > 0 ? ': ' + opt.tags.join(', ') : '';
-      criteria[String(opt.id)] = String(opt.label || opt.id) + tags;
-    }
-    questions = {
-      lane: {
-        type: 'choice',
-        instructions: 'Select the routing lane that best matches the task.',
-        criteria,
-      },
-    };
-  }
-  return { state, questions };
-}
-
-async function readJSONBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let total = 0;
-    req.on('data', (chunk) => {
-      total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
-        reject(new Error('request body too large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      try {
-        const raw = Buffer.concat(chunks).toString('utf8');
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch (err) {
-        reject(new Error('invalid JSON body: ' + err.message));
-      }
-    });
-    req.on('error', reject);
-  });
-}
-
-function sendJSON(res, statusCode, payload) {
-  const data = JSON.stringify(payload);
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(data),
-  });
-  res.end(data);
-}
-
-console.log('[laya-onnx] Loading ONNX model via @receptron/laya...');
-const loadLaya = resolveLayaLoader(layaPkg);
-const model = await loadLaya();
-console.log('[laya-onnx] Model loaded and ready.');
-
-const server = http.createServer(async (req, res) => {
-  try {
-    const urlPath = (req.url || '/').split('?')[0];
-    if (req.method === 'GET' && urlPath === '/health') {
-      sendJSON(res, 200, { ok: true, model: 'laya-onnx' });
-      return;
-    }
-    if (req.method === 'POST' && urlPath === '/v1/systemone') {
-      const body = await readJSONBody(req);
-      const { state, questions } = normalizeRequest(body);
-      if (!questions || typeof questions !== 'object') {
-        sendJSON(res, 400, { error: 'missing questions or options field' });
-        return;
-      }
-      let result;
-      if (typeof model.systemOne === 'function') {
-        result = await model.systemOne(state, questions);
-      } else if (typeof model.predict === 'function') {
-        result = await model.predict(state, questions);
-      } else {
-        throw new Error('loaded laya model has neither systemOne() nor predict()');
-      }
-      const answers = result && typeof result === 'object' && result.answers ? result.answers : result;
-      sendJSON(res, 200, { model: 'laya-onnx', answers });
-      return;
-    }
-    sendJSON(res, 404, { error: 'not found' });
-  } catch (err) {
-    console.error('[laya-onnx] request error:', err);
-    sendJSON(res, 500, { error: err?.message || 'internal error' });
-  }
-});
-
-server.listen(PORT, HOST, () => {
-  console.log('[laya-onnx] Listening on http://' + HOST + ':' + PORT);
-});
-
-for (const sig of ['SIGTERM', 'SIGINT']) {
-  process.on(sig, () => {
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 2000).unref();
-  });
-}
 `
 
 const openJevServerPy = `import json

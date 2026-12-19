@@ -1,6 +1,6 @@
 /* ==========================================================================
    ATELIER PRESS — DESIGN TOKENS
-   Dark mode default (data-mode="dark"), Composed light mode (data-mode="light")
+   Atelier Press Dark Mode (data-mode="dark")
    ========================================================================== */
 :root,
 [data-mode="dark"] {
@@ -80,66 +80,6 @@
   --detent-mark: #3a3f47;
   --scrollbar-thumb: #2e3239;
   --scrollbar-thumb-hover: #41464f;
-}
-
-[data-mode="light"] {
-  color-scheme: light;
-
-  /* Canvas & Surfaces */
-  --bg: #ebede8;
-  --bg-subtle: #e2e4de;
-  --surface: #ffffff;
-  --surface-hover: #f5f6f3;
-  --surface-well: #eff1ec;
-
-  /* Committed Dark Top Shell (unchanged anchor across modes) */
-  --shell-bg: #151618;
-  --shell-text: #f3f4f6;
-  --shell-muted: #989da6;
-  --shell-border: #2a2d33;
-
-  /* Borders */
-  --border: #d0d3cc;
-  --border-strong: #a7aca2;
-
-  /* Text */
-  --text: #131517;
-  --text-secondary: #373b40;
-  --muted: #5d626a;
-
-  /* Surgical Signal Orange Accent (WCAG AA with white fg) */
-  --accent: #d94616;
-  --primary-bg: #d94616;
-  --primary-fg: #ffffff;
-  --primary-hover: #bf3b10;
-  --accent-soft: rgba(217, 70, 22, 0.09);
-  --accent-border: rgba(217, 70, 22, 0.42);
-
-  /* Harness & Pool Identities */
-  --claude: #9e6b14;
-  --claude-soft: rgba(158, 107, 20, 0.12);
-  --agy: #1e5ec2;
-  --agy-soft: rgba(30, 94, 194, 0.11);
-  --pool3: #6c43b5;
-  --pool3-soft: rgba(108, 67, 181, 0.11);
-
-  /* Semantic States */
-  --ok: #127848;
-  --ok-soft: rgba(18, 120, 72, 0.11);
-  --warn: #996306;
-  --warn-soft: rgba(153, 99, 6, 0.12);
-  --danger: #bd2727;
-  --danger-soft: rgba(189, 39, 39, 0.11);
-
-  /* Control Chrome */
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%235d626a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
-  --thumb-bg: #181a1d;
-  --thumb-border: #ffffff;
-  --thumb-groove: rgba(255, 255, 255, 0.5);
-  --tick-color: rgba(19, 21, 23, 0.85);
-  --detent-mark: #b4b9af;
-  --scrollbar-thumb: #c0c4bc;
-  --scrollbar-thumb-hover: #9ca197;
 }
 
 /* ==========================================================================
@@ -312,28 +252,6 @@ code {
   border-radius: 1px;
   background: #e5b03d;
   flex-shrink: 0;
-}
-
-.mode-btn {
-  background: transparent;
-  border: 1px solid var(--shell-border);
-  color: var(--shell-muted);
-  border-radius: var(--r-md);
-  height: 34px;
-  padding: 0 10px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
-}
-
-.mode-btn:hover {
-  border-color: #484d57;
-  color: var(--shell-text);
-  background: rgba(255, 255, 255, 0.04);
 }
 
 .save-btn {

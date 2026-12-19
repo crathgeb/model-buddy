@@ -400,7 +400,7 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 			return nil
 		}
 		mgr.ProbeEndpoint = func(_ context.Context, endpoint string) bool {
-			if strings.Contains(endpoint, ":8786") {
+			if strings.Contains(endpoint, ":8009") {
 				return healthy
 			}
 			return true
@@ -425,12 +425,12 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 		t.Fatalf("help should document setup system-one; code=%d out=%s", code, stdout.String())
 	}
 
-	// 2. Install local model laya-onnx with flags after positional <id>.
+	// 2. Install local model kev with flags after positional <id>.
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"setup", "system-one", "laya-onnx", "--config", cfgPath, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	code = runCLI([]string{"setup", "system-one", "kev", "--config", cfgPath, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
 	if code != exitOK {
-		t.Fatalf("setup system-one laya-onnx exit=%d stderr=%s", code, stderr.String())
+		t.Fatalf("setup system-one kev exit=%d stderr=%s", code, stderr.String())
 	}
 	var instOut struct {
 		Action   string                `json:"action"`
@@ -441,15 +441,18 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &instOut); err != nil {
 		t.Fatalf("decode install json: %v (out=%s)", err, stdout.String())
 	}
-	if instOut.Action != "installed" || instOut.Model != "laya-onnx" || instOut.Endpoint != "http://127.0.0.1:8786/v1/systemone" || instOut.Status.Active != "laya-onnx" {
+	if instOut.Action != "installed" || instOut.Model != "kev" || instOut.Endpoint != "http://127.0.0.1:8009/v1/systemone" || instOut.Status.Active != "kev" {
 		t.Fatalf("unexpected install output: %+v", instOut)
 	}
-	if _, err := os.Stat(filepath.Join(deps.paths.SystemOneDir("laya-onnx"), "manifest.json")); err != nil {
+	if len(instOut.Status.Models) != 3 || instOut.Status.Models[0].ID != "kev" {
+		t.Fatalf("expected 3-model catalog with kev first, got %+v", instOut.Status.Models)
+	}
+	if _, err := os.Stat(filepath.Join(deps.paths.SystemOneDir("kev"), "manifest.json")); err != nil {
 		t.Fatalf("expected manifest.json on disk: %v", err)
 	}
 	afterLocalCfg, err := config.Load(cfgPath)
 	if err != nil {
-		t.Fatalf("load config after laya-onnx install: %v", err)
+		t.Fatalf("load config after kev install: %v", err)
 	}
 	if afterLocalCfg.Classifier.SystemOne.TimeoutMS != config.DefaultSystemOneTimeoutMS {
 		t.Fatalf("expected legacy timeout_ms 500 to be bumped to %d on local install, got %d", config.DefaultSystemOneTimeoutMS, afterLocalCfg.Classifier.SystemOne.TimeoutMS)
@@ -462,9 +465,9 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"setup", "system-one", "laya-onnx", "--config", cfgPath, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	code = runCLI([]string{"setup", "system-one", "kev", "--config", cfgPath, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
 	if code != exitOK {
-		t.Fatalf("reinstall laya-onnx exit=%d stderr=%s", code, stderr.String())
+		t.Fatalf("reinstall kev exit=%d stderr=%s", code, stderr.String())
 	}
 	preservedCfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -474,13 +477,13 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 		t.Fatalf("expected custom timeout_ms 4000 preserved, got %d", preservedCfg.Classifier.SystemOne.TimeoutMS)
 	}
 
-	// 2b. Simulate daemon stopped -> `setup system-one laya-onnx --start` restarts it cleanly.
+	// 2b. Simulate daemon stopped -> `setup system-one kev --start` restarts it cleanly.
 	healthy = false
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"setup", "system-one", "laya-onnx", "--start", "--config", cfgPath, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	code = runCLI([]string{"setup", "system-one", "kev", "--start", "--config", cfgPath, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
 	if code != exitOK || !healthy || !strings.Contains(stdout.String(), `"action": "started"`) {
-		t.Fatalf("setup system-one laya-onnx --start exit=%d healthy=%v out=%s stderr=%s", code, healthy, stdout.String(), stderr.String())
+		t.Fatalf("setup system-one kev --start exit=%d healthy=%v out=%s stderr=%s", code, healthy, stdout.String(), stderr.String())
 	}
 
 	// 3. Configure hosted jev-api with --api-key-env and --endpoint (does not bump legacy 500ms).
@@ -533,12 +536,14 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 		t.Fatalf("expected jev-api dir removed, stat err=%v", statErr)
 	}
 
-	// 5. Unknown model ID exits with exitUsage (2).
-	stdout.Reset()
-	stderr.Reset()
-	code = runCLI([]string{"setup", "system-one", "does-not-exist", "--config", cfgPath}, strings.NewReader(""), &stdout, &stderr, deps)
-	if code != exitUsage {
-		t.Fatalf("expected exit %d for unknown system-one model, got %d", exitUsage, code)
+	// 5. Unknown or removed model ID (including laya-onnx) exits with exitUsage (2).
+	for _, unknownID := range []string{"does-not-exist", "laya-onnx"} {
+		stdout.Reset()
+		stderr.Reset()
+		code = runCLI([]string{"setup", "system-one", unknownID, "--config", cfgPath}, strings.NewReader(""), &stdout, &stderr, deps)
+		if code != exitUsage {
+			t.Fatalf("expected exit %d for unknown system-one model %q, got %d", exitUsage, unknownID, code)
+		}
 	}
 }
 

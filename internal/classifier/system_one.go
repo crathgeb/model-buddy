@@ -62,7 +62,7 @@ type systemOneResponse struct {
 }
 
 // SystemOneClassifier routes task descriptions via a System One /v1/systemone
-// HTTP service (Laya ONNX, Kev, OpenJev, Hosted Jev API) or a managed local runner.
+// HTTP service (Kev, OpenJev, Hosted Jev API) or a managed local runner.
 // Any error, timeout, malformed response, or unknown lane automatically degrades
 // to FastRulesClassifier with FallbackReason populated.
 type SystemOneClassifier struct {
@@ -142,7 +142,7 @@ func (s *SystemOneClassifier) Classify(ctx context.Context, req ClassifyRequest,
 		if entry, ok := sysone.CatalogByID(activeModel); ok {
 			endpoint = entry.DefaultEndpoint
 		} else if strings.TrimSpace(s.RunnerPath) != "" {
-			endpoint = "local://" + sysone.ModelLayaONNX
+			endpoint = "local://" + sysone.ModelKev
 		} else {
 			return s.degrade(ctx, req, lanes, defaultLane, fmt.Sprintf("system_one model %q unknown and no endpoint configured", activeModel))
 		}
@@ -162,7 +162,7 @@ func (s *SystemOneClassifier) Classify(ctx context.Context, req ClassifyRequest,
 			modelID = activeModel
 		}
 		if modelID == "" {
-			modelID = sysone.ModelLayaONNX
+			modelID = sysone.ModelKev
 		}
 		var reason string
 		resp, reason = s.invokeLocalRunner(ctx, modelID, payloadBytes)

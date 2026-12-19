@@ -769,7 +769,7 @@ func runSetupSystemOne(args []string, stdout, stderr io.Writer, deps cliDeps) in
 }
 
 // reorderFlagsBeforePositionals allows flags to appear after positional arguments
-// (e.g. `setup system-one laya-onnx --remove --json`) while preserving Go flag parsing.
+// (e.g. `setup system-one kev --remove --json`) while preserving Go flag parsing.
 func reorderFlagsBeforePositionals(args []string, valueFlags map[string]bool) []string {
 	flags := make([]string, 0, len(args))
 	pos := make([]string, 0, len(args))

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -39,37 +38,46 @@ func newFastTestManager(t *testing.T) *Manager {
 
 func TestCatalogEntriesHonestMetadata(t *testing.T) {
 	entries := Catalog()
-	if len(entries) != 4 {
-		t.Fatalf("expected 4 catalog entries, got %d", len(entries))
+	if len(entries) != 3 {
+		t.Fatalf("expected 3 catalog entries, got %d", len(entries))
+	}
+
+	wantOrder := []string{ModelKev, ModelOpenJev, ModelJevAPI}
+	for i, wantID := range wantOrder {
+		if entries[i].ID != wantID {
+			t.Fatalf("entries[%d].ID = %q, want %q", i, entries[i].ID, wantID)
+		}
 	}
 
 	want := map[string]struct {
+		badge    string
 		size     string
+		latency  string
 		endpoint string
 		runtime  string
 		hosted   bool
 		apiEnv   string
 	}{
-		ModelLayaONNX: {
-			size:     "~1.7 GB",
-			endpoint: "http://127.0.0.1:8786/v1/systemone",
-			runtime:  "receptron/laya-onnx · Local ONNX (Node, no Python)",
-			hosted:   false,
-		},
 		ModelKev: {
+			badge:    "Recommended",
 			size:     "~1.6 GB",
+			latency:  "~180ms · $0",
 			endpoint: "http://127.0.0.1:8009/v1/systemone",
-			runtime:  "jaredpalmer/kev · Local Qwen3.5 (uv)",
+			runtime:  "jaredpalmer/kev · Local Qwen3.5 (uv / MLX)",
 			hosted:   false,
 		},
 		ModelOpenJev: {
+			badge:    "Open weights",
 			size:     "~8 GB",
+			latency:  "~110ms · $0",
 			endpoint: "http://127.0.0.1:8788/v1/systemone",
 			runtime:  "ejhshen/OpenJev · CUDA Python (Qwen3.5-4B)",
 			hosted:   false,
 		},
 		ModelJevAPI: {
+			badge:    "No download",
 			size:     "0 MB",
+			latency:  "~150ms · API $",
 			endpoint: "https://api.typesafe.ai/v1/systemone",
 			runtime:  "TypeSafe AI · Hosted /v1/systemone API",
 			hosted:   true,
@@ -82,11 +90,14 @@ func TestCatalogEntriesHonestMetadata(t *testing.T) {
 		if !ok {
 			t.Fatalf("unexpected catalog ID %q", e.ID)
 		}
-		if e.Size != exp.size || e.DefaultEndpoint != exp.endpoint || e.Runtime != exp.runtime || e.Hosted != exp.hosted || e.DefaultAPIKeyEnv != exp.apiEnv {
+		if e.Badge != exp.badge || e.Size != exp.size || e.Latency != exp.latency || e.DefaultEndpoint != exp.endpoint || e.Runtime != exp.runtime || e.Hosted != exp.hosted || e.DefaultAPIKeyEnv != exp.apiEnv {
 			t.Errorf("catalog[%q] = %+v, want %+v", e.ID, e, exp)
 		}
 	}
 
+	if _, ok := CatalogByID("laya-onnx"); ok {
+		t.Fatal("expected CatalogByID(laya-onnx) to return false")
+	}
 	if _, ok := CatalogByID("nonexistent"); ok {
 		t.Fatal("expected CatalogByID(nonexistent) to return false")
 	}
@@ -133,16 +144,16 @@ func TestSHA256VerificationAndDownload(t *testing.T) {
 	}
 }
 
-func TestInstallLayaONNXLifecycleStartHealthAndRemove(t *testing.T) {
+func TestInstallKevLifecycleStartHealthAndRemove(t *testing.T) {
 	mgr := newFastTestManager(t)
 
-	// Spin up a real local httptest server pretending to be the Laya HTTP daemon.
+	// Spin up a real local httptest server pretending to be the Kev HTTP daemon.
 	var healthy atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" && healthy.Load() {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"ok":true,"model":"laya-onnx"}`))
+			_, _ = w.Write([]byte(`{"ok":true,"model":"kev"}`))
 			return
 		}
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -150,16 +161,22 @@ func TestInstallLayaONNXLifecycleStartHealthAndRemove(t *testing.T) {
 	defer srv.Close()
 	mgr.HTTPClient = srv.Client()
 
+	var mu sync.Mutex
 	var cmds [][]string
 	mgr.LookPath = func(file string) (string, error) {
-		if file == "node" || file == "npm" {
+		if file == "git" || file == "uv" {
 			return "/usr/local/bin/" + file, nil
 		}
 		return "", errors.New("not found")
 	}
 	mgr.ExecCmd = func(_ context.Context, dir string, _ []string, name string, args ...string) ([]byte, error) {
+		mu.Lock()
 		cmds = append(cmds, append([]string{name}, args...))
-		return []byte("added 12 packages"), nil
+		mu.Unlock()
+		if name == "git" && len(args) >= 4 && args[0] == "clone" {
+			_ = os.MkdirAll(filepath.Join(args[3], ".git"), store.DirPerm)
+		}
+		return []byte("ok"), nil
 	}
 
 	const fakePID = 424242
@@ -167,8 +184,7 @@ func TestInstallLayaONNXLifecycleStartHealthAndRemove(t *testing.T) {
 	var stoppedPID atomic.Int32
 	mgr.StartDaemon = func(dir, scriptPath, logPath string, env []string) (DaemonHandle, error) {
 		startedCount.Add(1)
-		_ = os.WriteFile(logPath, []byte("[laya-onnx] Model loaded and ready.\n"), store.FilePerm)
-		// Simulate server becoming healthy right after startup.
+		_ = os.WriteFile(logPath, []byte("[kev] Listening on 127.0.0.1:8009\n"), store.FilePerm)
 		healthy.Store(true)
 		return DaemonHandle{PID: fakePID}, nil
 	}
@@ -180,56 +196,57 @@ func TestInstallLayaONNXLifecycleStartHealthAndRemove(t *testing.T) {
 	}
 
 	endpoint := srv.URL + "/v1/systemone"
-	manifest, err := mgr.Install(context.Background(), ModelLayaONNX, InstallOptions{Endpoint: endpoint})
+	manifest, err := mgr.Install(context.Background(), ModelKev, InstallOptions{Endpoint: endpoint})
 	if err != nil {
-		t.Fatalf("Install laya-onnx failed: %v", err)
+		t.Fatalf("Install kev failed: %v", err)
 	}
-	if manifest.ID != ModelLayaONNX || manifest.Endpoint != endpoint || manifest.PIDFile == "" || manifest.StartScript == "" {
-		t.Fatalf("unexpected laya manifest: %+v", manifest)
+	if manifest.ID != ModelKev || manifest.Endpoint != endpoint || manifest.PIDFile == "" || manifest.StartScript == "" {
+		t.Fatalf("unexpected kev manifest: %+v", manifest)
 	}
-	if len(cmds) != 1 || cmds[0][0] != "npm" || cmds[0][1] != "install" || cmds[0][4] != "@receptron/laya" {
-		t.Fatalf("unexpected npm command: %v", cmds)
+	if len(cmds) != 2 || cmds[0][0] != "git" || cmds[0][1] != "clone" || cmds[1][0] != "uv" || cmds[1][1] != "sync" {
+		t.Fatalf("unexpected kev install commands: %v", cmds)
 	}
 
-	// Verify real generated files exist and server.mjs parses cleanly with node --check (when node is available).
-	dir := mgr.Paths.SystemOneDir(ModelLayaONNX)
-	for _, f := range []string{"package.json", "server.mjs", "start.sh", "stop.sh", "server.pid", "manifest.json"} {
+	dir := mgr.Paths.SystemOneDir(ModelKev)
+	for _, f := range []string{"start.sh", "stop.sh", "server.pid", "manifest.json"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("expected %s to exist: %v", f, err)
 		}
 	}
-	if nodeBin, err := exec.LookPath("node"); err == nil {
-		if out, err := exec.Command(nodeBin, "--check", filepath.Join(dir, "server.mjs")).CombinedOutput(); err != nil {
-			t.Fatalf("generated server.mjs failed node --check: %v\n%s", err, string(out))
-		}
+	startBytes, err := os.ReadFile(manifest.StartScript)
+	if err != nil {
+		t.Fatalf("read kev start.sh: %v", err)
+	}
+	if !strings.Contains(string(startBytes), "KEV_DTYPE") || !strings.Contains(string(startBytes), "kev.serve") {
+		t.Fatalf("unexpected kev start.sh content:\n%s", string(startBytes))
 	}
 
-	cfg := config.SystemOneConfig{ActiveModel: ModelLayaONNX, Endpoint: endpoint}
-	if !mgr.CheckHealth(context.Background(), ModelLayaONNX, cfg) {
-		t.Fatal("expected laya-onnx to report healthy while /health returns 200")
+	cfg := config.SystemOneConfig{ActiveModel: ModelKev, Endpoint: endpoint}
+	if !mgr.CheckHealth(context.Background(), ModelKev, cfg) {
+		t.Fatal("expected kev to report healthy while /health returns 200")
 	}
 
 	// Stop server -> honest health check MUST report false (never lie!).
 	healthy.Store(false)
-	if mgr.CheckHealth(context.Background(), ModelLayaONNX, cfg) {
-		t.Fatal("expected laya-onnx to report unhealthy when /health is down")
+	if mgr.CheckHealth(context.Background(), ModelKev, cfg) {
+		t.Fatal("expected kev to report unhealthy when /health is down")
 	}
 
 	// EnsureStarted restarts stopped daemon and restores healthy=true.
-	if err := mgr.EnsureStarted(context.Background(), ModelLayaONNX); err != nil {
+	if err := mgr.EnsureStarted(context.Background(), ModelKev); err != nil {
 		t.Fatalf("EnsureStarted failed: %v", err)
 	}
 	if startedCount.Load() != 2 {
 		t.Fatalf("expected daemon started twice (install + EnsureStarted), got %d", startedCount.Load())
 	}
-	if !mgr.CheckHealth(context.Background(), ModelLayaONNX, cfg) {
-		t.Fatal("expected laya-onnx healthy after EnsureStarted")
+	if !mgr.CheckHealth(context.Background(), ModelKev, cfg) {
+		t.Fatal("expected kev healthy after EnsureStarted")
 	}
 
 	// Remove stops PID recorded in server.pid and deletes directory.
-	wasInstalled, err := mgr.Remove(ModelLayaONNX)
+	wasInstalled, err := mgr.Remove(ModelKev)
 	if err != nil || !wasInstalled {
-		t.Fatalf("Remove laya-onnx = (%v, %v), want (true, nil)", wasInstalled, err)
+		t.Fatalf("Remove kev = (%v, %v), want (true, nil)", wasInstalled, err)
 	}
 	if stoppedPID.Load() != fakePID {
 		t.Fatalf("expected Remove to stop PID %d, got %d", fakePID, stoppedPID.Load())
@@ -239,24 +256,23 @@ func TestInstallLayaONNXLifecycleStartHealthAndRemove(t *testing.T) {
 	}
 }
 
-func TestInstallLayaONNXMissingNpmAndEarlyDaemonExit(t *testing.T) {
-	// 1. Missing npm returns actionable error and leaves model uninstalled.
-	mgrMissing := newFastTestManager(t)
-	mgrMissing.LookPath = func(file string) (string, error) {
-		if file == "node" {
-			return "/usr/bin/node", nil
+func TestInstallKevMissingUVAndEarlyDaemonExit(t *testing.T) {
+	// 1. Missing uv fails clearly and leaves model uninstalled.
+	mgrNoUV := newFastTestManager(t)
+	mgrNoUV.LookPath = func(file string) (string, error) {
+		if file == "git" {
+			return "/usr/bin/git", nil
 		}
-		return "", errors.New("executable file not found")
+		return "", errors.New("not found")
 	}
-	_, err := mgrMissing.Install(context.Background(), ModelLayaONNX, InstallOptions{})
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "npm") {
-		t.Fatalf("expected missing npm error, got %v", err)
+	if _, err := mgrNoUV.Install(context.Background(), ModelKev, InstallOptions{}); err == nil || !strings.Contains(err.Error(), "uv") {
+		t.Fatalf("expected missing uv error, got %v", err)
 	}
-	if mgrMissing.IsInstalled(ModelLayaONNX) {
+	if mgrNoUV.IsInstalled(ModelKev) {
 		t.Fatal("failed install must not leave model installed")
 	}
 
-	// 2. Daemon crashes on startup -> surfaces tail of server.log and cleans up directory!
+	// 2. Daemon crashes on startup -> surfaces tail of server.log and cleans up directory.
 	mgrCrash := newFastTestManager(t)
 	mgrCrash.LookPath = func(file string) (string, error) { return "/usr/bin/" + file, nil }
 	mgrCrash.ExecCmd = func(_ context.Context, _ string, _ []string, _ string, _ ...string) ([]byte, error) {
@@ -272,43 +288,24 @@ func TestInstallLayaONNXMissingNpmAndEarlyDaemonExit(t *testing.T) {
 	}
 	mgrCrash.StopProcess = func(int) error { return nil }
 
-	_, err = mgrCrash.Install(context.Background(), ModelLayaONNX, InstallOptions{})
+	_, err := mgrCrash.Install(context.Background(), ModelKev, InstallOptions{})
 	if err == nil {
 		t.Fatal("expected error on early daemon exit")
 	}
 	if !strings.Contains(err.Error(), "ECONNREFUSED huggingface.co") {
 		t.Fatalf("expected server.log tail in error, got: %v", err)
 	}
-	if mgrCrash.IsInstalled(ModelLayaONNX) {
+	if mgrCrash.IsInstalled(ModelKev) {
 		t.Fatal("crashed install must not leave manifest on disk")
 	}
-	if _, statErr := os.Stat(mgrCrash.Paths.SystemOneDir(ModelLayaONNX)); !errors.Is(statErr, os.ErrNotExist) {
+	if _, statErr := os.Stat(mgrCrash.Paths.SystemOneDir(ModelKev)); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("crashed fresh install must clean up dir, stat err=%v", statErr)
 	}
-}
 
-func TestInstallKevLifecycleAndMissingUV(t *testing.T) {
-	// 1. Missing uv fails clearly.
-	mgrNoUV := newFastTestManager(t)
-	mgrNoUV.LookPath = func(file string) (string, error) {
-		if file == "git" {
-			return "/usr/bin/git", nil
-		}
-		return "", errors.New("not found")
-	}
-	if _, err := mgrNoUV.Install(context.Background(), ModelKev, InstallOptions{}); err == nil || !strings.Contains(err.Error(), "uv") {
-		t.Fatalf("expected missing uv error, got %v", err)
-	}
-
-	// 2. Full kev install with mocked git + uv + daemon readiness.
+	// 3. Default endpoint install uses port 8009.
 	mgr := newFastTestManager(t)
-	var mu sync.Mutex
-	var cmds [][]string
 	mgr.LookPath = func(file string) (string, error) { return "/usr/bin/" + file, nil }
-	mgr.ExecCmd = func(_ context.Context, dir string, _ []string, name string, args ...string) ([]byte, error) {
-		mu.Lock()
-		cmds = append(cmds, append([]string{name}, args...))
-		mu.Unlock()
+	mgr.ExecCmd = func(_ context.Context, _ string, _ []string, name string, args ...string) ([]byte, error) {
 		if name == "git" && len(args) >= 4 && args[0] == "clone" {
 			_ = os.MkdirAll(filepath.Join(args[3], ".git"), store.DirPerm)
 		}
@@ -325,20 +322,17 @@ func TestInstallKevLifecycleAndMissingUV(t *testing.T) {
 
 	manifest, err := mgr.Install(context.Background(), ModelKev, InstallOptions{})
 	if err != nil {
-		t.Fatalf("Install kev failed: %v", err)
+		t.Fatalf("Install kev default endpoint failed: %v", err)
 	}
 	if manifest.Endpoint != "http://127.0.0.1:8009/v1/systemone" {
 		t.Fatalf("unexpected kev endpoint: %q", manifest.Endpoint)
-	}
-	if len(cmds) != 2 || cmds[0][0] != "git" || cmds[0][1] != "clone" || cmds[1][0] != "uv" || cmds[1][1] != "sync" {
-		t.Fatalf("unexpected kev install commands: %v", cmds)
 	}
 	startBytes, err := os.ReadFile(manifest.StartScript)
 	if err != nil {
 		t.Fatalf("read kev start.sh: %v", err)
 	}
-	if !strings.Contains(string(startBytes), "KEV_DTYPE") || !strings.Contains(string(startBytes), "kev.serve") || !strings.Contains(string(startBytes), "--port 8009") {
-		t.Fatalf("unexpected kev start.sh content:\n%s", string(startBytes))
+	if !strings.Contains(string(startBytes), "--port 8009") {
+		t.Fatalf("expected --port 8009 in kev start.sh:\n%s", string(startBytes))
 	}
 }
 
@@ -347,8 +341,8 @@ func TestInstallOpenJevMacOSGuardLinuxCUDAAndRemoteEndpoint(t *testing.T) {
 	mgrMac := newFastTestManager(t)
 	mgrMac.GOOS = "darwin"
 	_, err := mgrMac.Install(context.Background(), ModelOpenJev, InstallOptions{})
-	if err == nil || !strings.Contains(err.Error(), "Linux + NVIDIA CUDA") || !strings.Contains(err.Error(), "Laya") {
-		t.Fatalf("expected clear macOS CUDA error, got: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "Linux + NVIDIA CUDA") || !strings.Contains(err.Error(), "Kev or Hosted Jev API") {
+		t.Fatalf("expected clear macOS CUDA error recommending Kev or Hosted Jev API, got: %v", err)
 	}
 	if mgrMac.IsInstalled(ModelOpenJev) {
 		t.Fatal("macOS rejected openjev install must not mark installed")
@@ -487,45 +481,45 @@ func TestLocalModelInstallArtifactVerificationHealthAndRemove(t *testing.T) {
 	mgr.HTTPClient = srv.Client()
 
 	// Reject corrupt checksum during Install and leave no installed manifest.
-	_, err := mgr.Install(context.Background(), ModelLayaONNX, InstallOptions{
-		Endpoint: "local://laya-onnx",
+	_, err := mgr.Install(context.Background(), ModelKev, InstallOptions{
+		Endpoint: "local://kev",
 		Artifacts: []ArtifactSpec{
-			{Name: "laya-onnx", URL: srv.URL + "/laya-onnx", SHA256: "0000000000000000000000000000000000000000000000000000000000000000", Perm: store.ExecPerm},
+			{Name: "kev", URL: srv.URL + "/kev", SHA256: "0000000000000000000000000000000000000000000000000000000000000000", Perm: store.ExecPerm},
 		},
 	})
 	if !errors.Is(err, ErrChecksumMismatch) {
 		t.Fatalf("expected ErrChecksumMismatch, got %v", err)
 	}
-	if mgr.IsInstalled(ModelLayaONNX) {
+	if mgr.IsInstalled(ModelKev) {
 		t.Fatal("corrupt install must not leave model installed")
 	}
 
 	// Valid artifact checksum installs executable runner atomically.
-	manifest, err := mgr.Install(context.Background(), ModelLayaONNX, InstallOptions{
-		Endpoint: "local://laya-onnx",
+	manifest, err := mgr.Install(context.Background(), ModelKev, InstallOptions{
+		Endpoint: "local://kev",
 		Artifacts: []ArtifactSpec{
-			{Name: "laya-onnx", URL: srv.URL + "/laya-onnx", SHA256: runnerSum, Perm: store.ExecPerm},
+			{Name: "kev", URL: srv.URL + "/kev", SHA256: runnerSum, Perm: store.ExecPerm},
 		},
 	})
 	if err != nil {
-		t.Fatalf("Install laya-onnx with valid artifact failed: %v", err)
+		t.Fatalf("Install kev with valid artifact failed: %v", err)
 	}
 	if manifest.RunnerPath == "" {
 		t.Fatal("expected RunnerPath to be populated for executable artifact")
 	}
-	if _, ok := mgr.FindLocalRunner(ModelLayaONNX); !ok {
+	if _, ok := mgr.FindLocalRunner(ModelKev); !ok {
 		t.Fatal("expected FindLocalRunner to locate installed executable")
 	}
-	if !mgr.CheckHealth(context.Background(), ModelLayaONNX, config.SystemOneConfig{ActiveModel: ModelLayaONNX, Endpoint: "local://laya-onnx"}) {
-		t.Fatal("expected laya-onnx to be healthy with executable runner")
+	if !mgr.CheckHealth(context.Background(), ModelKev, config.SystemOneConfig{ActiveModel: ModelKev, Endpoint: "local://kev"}) {
+		t.Fatal("expected kev to be healthy with executable runner")
 	}
 
 	// Remove deletes entire directory cleanly.
-	wasInstalled, err := mgr.Remove(ModelLayaONNX)
+	wasInstalled, err := mgr.Remove(ModelKev)
 	if err != nil || !wasInstalled {
-		t.Fatalf("Remove laya-onnx = (%v, %v), want (true, nil)", wasInstalled, err)
+		t.Fatalf("Remove kev = (%v, %v), want (true, nil)", wasInstalled, err)
 	}
-	if _, statErr := os.Stat(mgr.Paths.SystemOneDir(ModelLayaONNX)); !errors.Is(statErr, os.ErrNotExist) {
+	if _, statErr := os.Stat(mgr.Paths.SystemOneDir(ModelKev)); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("expected system-one dir to be removed, stat err=%v", statErr)
 	}
 }
@@ -533,11 +527,13 @@ func TestLocalModelInstallArtifactVerificationHealthAndRemove(t *testing.T) {
 func TestInstallAndRemoveValidationErrors(t *testing.T) {
 	mgr := newFastTestManager(t)
 
-	if _, err := mgr.Install(context.Background(), "unknown-model", InstallOptions{}); !errors.Is(err, ErrUnknownModel) {
-		t.Fatalf("expected ErrUnknownModel, got %v", err)
-	}
-	if _, err := mgr.Remove("unknown-model"); !errors.Is(err, ErrUnknownModel) {
-		t.Fatalf("expected ErrUnknownModel on Remove, got %v", err)
+	for _, unknownID := range []string{"unknown-model", "laya-onnx"} {
+		if _, err := mgr.Install(context.Background(), unknownID, InstallOptions{}); !errors.Is(err, ErrUnknownModel) {
+			t.Fatalf("Install(%q): expected ErrUnknownModel, got %v", unknownID, err)
+		}
+		if _, err := mgr.Remove(unknownID); !errors.Is(err, ErrUnknownModel) {
+			t.Fatalf("Remove(%q): expected ErrUnknownModel, got %v", unknownID, err)
+		}
 	}
 	if _, err := mgr.Install(context.Background(), ModelJevAPI, InstallOptions{APIKeyEnv: "BAD-ENV-NAME!"}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for invalid api_key_env, got %v", err)

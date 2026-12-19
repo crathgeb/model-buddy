@@ -16,31 +16,19 @@
     alert: `<svg width="14" height="14" ${SVG_ATTR}><path d="M8 2.2L14 13H2L8 2.2Z"/><path d="M8 6.4v3.2"/><circle cx="8" cy="11.2" r="0.6" fill="currentColor" stroke="none"/></svg>`,
     chevronUp: `<svg width="13" height="13" ${SVG_ATTR}><path d="M4 10l4-4 4 4"/></svg>`,
     chevronDown: `<svg width="13" height="13" ${SVG_ATTR}><path d="M4 6l4 4 4-4"/></svg>`,
-    sun: `<svg width="14" height="14" ${SVG_ATTR}><circle cx="8" cy="8" r="2.75"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/></svg>`,
-    moon: `<svg width="14" height="14" ${SVG_ATTR}><path d="M13 9.7A5.4 5.4 0 0 1 6.3 3a5.4 5.4 0 1 0 6.7 6.7Z"/></svg>`,
     terminal: `<svg width="13" height="13" ${SVG_ATTR}><path d="M3 5l3.5 3L3 11"/><path d="M8.5 11H13"/></svg>`
   };
 
   // System One catalog fallback metadata (live status fetched from /api/system-one)
   const SYSTEM_ONE_MODELS = [
     {
-      id: 'laya-onnx',
-      name: 'Laya (ONNX)',
-      badge: 'Recommended',
-      badgeCls: 'ok',
-      runtime: 'receptron/laya-onnx · Local ONNX (Node, no Python)',
-      size: '~1.7 GB',
-      latency: '~60ms · $0',
-      endpoint: 'http://127.0.0.1:8786/v1/systemone'
-    },
-    {
       id: 'kev',
       name: 'Kev (Qwen3.5 System One)',
-      badge: 'High accuracy',
-      badgeCls: 'agy',
-      runtime: 'jaredpalmer/kev · Local Qwen3.5 (uv)',
+      badge: 'Recommended',
+      badgeCls: 'ok',
+      runtime: 'jaredpalmer/kev · Local Qwen3.5 (uv / MLX)',
       size: '~1.6 GB',
-      latency: '~90ms · $0',
+      latency: '~180ms · $0',
       endpoint: 'http://127.0.0.1:8009/v1/systemone'
     },
     {
@@ -90,7 +78,6 @@
   };
 
   const state = {
-    mode: 'dark',
     step: 0,
     dirty: false,
     saving: false,
@@ -154,23 +141,6 @@
       throw new Error(msg);
     }
     return data;
-  }
-
-  function applyMode(mode) {
-    state.mode = mode === 'light' ? 'light' : 'dark';
-    document.documentElement.dataset.mode = state.mode;
-    try {
-      window.localStorage.setItem('model-buddy-mode', state.mode);
-    } catch (_) {}
-
-    const btn = document.getElementById('modeToggleBtn');
-    const iconEl = document.getElementById('modeToggleIcon');
-    const labelEl = document.getElementById('modeToggleLabel');
-    const isLight = state.mode === 'light';
-    btn.setAttribute('aria-pressed', String(isLight));
-    btn.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
-    iconEl.innerHTML = isLight ? ICONS.moon : ICONS.sun;
-    labelEl.textContent = isLight ? 'Dark' : 'Light';
   }
 
   function markDirty() {
@@ -633,8 +603,7 @@
 
   function sysOneBadgeClass(id) {
     switch (id) {
-      case 'laya-onnx': return 'ok';
-      case 'kev': return 'agy';
+      case 'kev': return 'ok';
       case 'jev-api': return 'pool3';
       default: return 'muted';
     }
@@ -1776,10 +1745,6 @@
   }
 
   // --- Wire Global Controls ---
-  document.getElementById('modeToggleBtn').onclick = () => {
-    applyMode(state.mode === 'dark' ? 'light' : 'dark');
-  };
-
   document.querySelectorAll('.step-tab').forEach(btn => {
     btn.onclick = () => {
       state.step = Number(btn.dataset.step);
@@ -1908,12 +1873,6 @@
 
   // --- Bootstrap ---
   async function init() {
-    let savedMode = 'dark';
-    try {
-      const m = window.localStorage.getItem('model-buddy-mode');
-      if (m === 'light' || m === 'dark') savedMode = m;
-    } catch (_) {}
-    applyMode(savedMode);
     renderNavigation();
     renderHarnesses();
 

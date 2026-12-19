@@ -131,7 +131,7 @@ func TestSystemOneClassifierPopulatesMatchedTagsWithoutChangingSelectedLane(t *t
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
-			"model": "laya-onnx",
+			"model": "kev",
 			"answers": {
 				"lane": {
 					"type": "choice",
@@ -144,7 +144,7 @@ func TestSystemOneClassifierPopulatesMatchedTagsWithoutChangingSelectedLane(t *t
 	defer srv.Close()
 
 	cls := NewSystemOneClassifier(config.SystemOneConfig{
-		ActiveModel: sysone.ModelLayaONNX,
+		ActiveModel: sysone.ModelKev,
 		Endpoint:    srv.URL + "/v1/systemone",
 		TimeoutMS:   500,
 	}, store.Paths{})
@@ -353,7 +353,7 @@ func TestSystemOneClassifierExplicitLaneBypassesHTTP(t *testing.T) {
 	}
 }
 
-func TestSystemOneClassifierLocalLayaONNXRunner(t *testing.T) {
+func TestSystemOneClassifierLocalRunner(t *testing.T) {
 	cfg := config.Default()
 	base := t.TempDir()
 	paths := store.Paths{
@@ -363,8 +363,8 @@ func TestSystemOneClassifierLocalLayaONNXRunner(t *testing.T) {
 
 	// 1. Missing runner -> degrades cleanly to FastRulesClassifier.
 	clsMissing := NewSystemOneClassifier(config.SystemOneConfig{
-		ActiveModel: sysone.ModelLayaONNX,
-		Endpoint:    "local://laya-onnx",
+		ActiveModel: sysone.ModelKev,
+		Endpoint:    "local://kev",
 		TimeoutMS:   500,
 	}, paths)
 	res, err := clsMissing.Classify(context.Background(), ClassifyRequest{
@@ -378,21 +378,21 @@ func TestSystemOneClassifierLocalLayaONNXRunner(t *testing.T) {
 	}
 
 	// 2. Installed executable runner receiving canonical TypeSafe JSON on stdin -> happy path.
-	runnerDir := paths.SystemOneDir(sysone.ModelLayaONNX)
+	runnerDir := paths.SystemOneDir(sysone.ModelKev)
 	if err := os.MkdirAll(runnerDir, store.DirPerm); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 	stdinCapture := filepath.Join(base, "stdin.json")
-	runnerPath := filepath.Join(runnerDir, "laya-onnx")
+	runnerPath := filepath.Join(runnerDir, "kev")
 	script := "#!/bin/sh\ncat > " + stdinCapture + "\n" +
-		`printf '{"model":"laya-onnx","answers":{"lane":{"type":"choice","choice":"hard","confidence":0.97}}}\n'` + "\n"
+		`printf '{"model":"kev","answers":{"lane":{"type":"choice","choice":"hard","confidence":0.97}}}\n'` + "\n"
 	if err := os.WriteFile(runnerPath, []byte(script), 0755); err != nil {
 		t.Fatalf("WriteFile runner: %v", err)
 	}
 
 	clsLocal := NewSystemOneClassifier(config.SystemOneConfig{
-		ActiveModel: sysone.ModelLayaONNX,
-		Endpoint:    "local://laya-onnx",
+		ActiveModel: sysone.ModelKev,
+		Endpoint:    "local://kev",
 		TimeoutMS:   1000,
 	}, paths)
 	res, err = clsLocal.Classify(context.Background(), ClassifyRequest{
@@ -417,7 +417,26 @@ func TestSystemOneClassifierLocalLayaONNXRunner(t *testing.T) {
 	if err := json.Unmarshal(rawIn, &piped); err != nil {
 		t.Fatalf("unmarshal piped request: %v", err)
 	}
-	if piped.Model != "laya-onnx" || piped.Questions["lane"].Type != "choice" {
+	if piped.Model != "kev" || piped.Questions["lane"].Type != "choice" {
 		t.Fatalf("unexpected piped canonical request: %+v", piped)
+	}
+}
+
+func TestSystemOneClassifierLegacyRemovedModelDegradesCleanly(t *testing.T) {
+	cfg := config.Default()
+
+	// Legacy config referencing removed laya-onnx without an endpoint degrades cleanly to Fast Rules.
+	clsLegacy := NewSystemOneClassifier(config.SystemOneConfig{
+		ActiveModel: "laya-onnx",
+		TimeoutMS:   500,
+	}, store.Paths{})
+	res, err := clsLegacy.Classify(context.Background(), ClassifyRequest{
+		Prompt: "Debug race condition in OAuth middleware",
+	}, cfg.Lanes, cfg.DefaultLane)
+	if err != nil {
+		t.Fatalf("legacy laya-onnx config should degrade cleanly, got err: %v", err)
+	}
+	if res.ClassifierUsed != "deterministic" || res.LaneID != "hard" || !strings.Contains(res.FallbackReason, "laya-onnx") {
+		t.Fatalf("unexpected legacy degradation result: %+v", res)
 	}
 }
