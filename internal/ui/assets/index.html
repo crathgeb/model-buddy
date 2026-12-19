@@ -102,6 +102,21 @@
           <span class="status-dot" id="sidebarStatusDot"></span>
           <span id="sidebarStatusText">All changes saved</span>
         </div>
+        <div class="update-card hidden" id="updateCard" role="status" aria-live="polite">
+          <div class="update-card-head">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.8V3.2M4 7l4-3.8L12 7"/></svg>
+            <span id="updateCardTitle">Update available</span>
+          </div>
+          <div class="update-card-msg hidden" id="updateCardMsg"></div>
+          <div class="update-card-actions">
+            <a class="update-notes-link" id="updateNotesLink" href="https://github.com/crathgeb/model-buddy/releases" target="_blank" rel="noopener noreferrer">Release notes</a>
+            <button type="button" class="btn primary sm" id="updateActionBtn">Update &amp; Restart</button>
+            <button type="button" class="btn primary sm hidden" id="updateReloadBtn">Reload</button>
+          </div>
+        </div>
+        <div class="version-row">
+          <a class="version-label hidden" id="sidebarVersion" target="_blank" rel="noopener noreferrer"></a>
+        </div>
         <div class="theme-row" role="group" aria-label="Color theme">
           <button type="button" class="theme-btn active" data-set-theme="light" aria-pressed="true">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>

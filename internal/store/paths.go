@@ -151,3 +151,8 @@ func ReadJSON(path string, v any) error {
 	}
 	return nil
 }
+
+// UpdateCheckFile is the cached result of the last release lookup.
+func (p Paths) UpdateCheckFile() string {
+	return filepath.Join(p.StateDir, "update-check.json")
+}

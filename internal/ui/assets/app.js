@@ -2872,9 +2872,155 @@
   /* ===================================================================
      BOOTSTRAP
      =================================================================== */
+  // ---- Self-update indicator (sidebar footer) -------------------------
+  const UPDATE_POLL_INTERVAL_MS = 250;
+  const UPDATE_POLL_TIMEOUT_MS = 30000;
+  const RELEASE_TAG_BASE = 'https://github.com/crathgeb/model-buddy/releases/tag/';
+  const updateState = { phase: 'idle', current: '', latest: '' };
+
+  function isSemver(v) {
+    return /^\d+\.\d+\.\d+$/.test(String(v || ''));
+  }
+
+  function renderVersionLabel(version) {
+    const el = document.getElementById('sidebarVersion');
+    if (!el) return;
+    const v = String(version || '').replace(/^v/, '');
+    if (!v) return;
+    updateState.current = v;
+    if (isSemver(v)) {
+      el.textContent = `v${v}`;
+      el.href = RELEASE_TAG_BASE + `v${v}`;
+      el.title = `model-buddy v${v} release`;
+    } else {
+      el.textContent = v;
+      el.removeAttribute('href');
+    }
+    el.classList.remove('hidden');
+  }
+
+  function setUpdateCard(phase, opts) {
+    const card = document.getElementById('updateCard');
+    if (!card) return;
+    const o = opts || {};
+    updateState.phase = phase;
+    const title = document.getElementById('updateCardTitle');
+    const msg = document.getElementById('updateCardMsg');
+    const action = document.getElementById('updateActionBtn');
+    const reload = document.getElementById('updateReloadBtn');
+    const notes = document.getElementById('updateNotesLink');
+    const latest = updateState.latest;
+
+    card.classList.toggle('hidden', phase === 'idle');
+    card.classList.toggle('error', phase === 'error');
+    card.classList.toggle('ready', phase === 'ready');
+    if (notes && o.releaseUrl) notes.href = o.releaseUrl;
+
+    const busy = phase === 'updating' || phase === 'waiting';
+    action.disabled = busy;
+    action.classList.toggle('busy', busy);
+    action.classList.toggle('hidden', phase === 'ready');
+    reload.classList.toggle('hidden', phase !== 'ready');
+
+    if (phase === 'available') {
+      title.textContent = `v${latest} available`;
+      action.textContent = 'Update & Restart';
+    } else if (phase === 'updating') {
+      title.textContent = `v${latest} available`;
+      action.textContent = 'Updating…';
+    } else if (phase === 'waiting') {
+      title.textContent = `v${latest} available`;
+      action.textContent = 'Waiting for restart…';
+    } else if (phase === 'ready') {
+      title.textContent = `v${latest} ready`;
+    } else if (phase === 'error') {
+      title.textContent = `v${latest} available`;
+      action.textContent = 'Retry';
+    }
+    if (o.message) {
+      msg.textContent = o.message;
+      msg.classList.remove('hidden');
+    } else {
+      msg.textContent = '';
+      msg.classList.add('hidden');
+    }
+  }
+
+  async function checkForUpdate() {
+    try {
+      const info = await apiFetch('/api/update');
+      if (!info || info.update_available !== true || !isSemver(info.latest_version)) return;
+      updateState.latest = info.latest_version;
+      setUpdateCard('available', { releaseUrl: info.release_url });
+    } catch (_) {
+      // Offline or lookup failure: show nothing extra.
+    }
+  }
+
+  async function loadVersion() {
+    try {
+      const info = await apiFetch('/api/version');
+      if (info) renderVersionLabel(info.version);
+    } catch (_) {
+      // Version label is optional.
+    }
+  }
+
+  async function waitForRestart(target) {
+    const deadline = Date.now() + UPDATE_POLL_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, UPDATE_POLL_INTERVAL_MS));
+      try {
+        const info = await apiFetch('/api/version');
+        if (info && String(info.version).replace(/^v/, '') === target) return true;
+      } catch (_) {
+        // Server is restarting; keep polling.
+      }
+    }
+    return false;
+  }
+
+  async function startUpdate() {
+    if (updateState.phase === 'updating' || updateState.phase === 'waiting') return;
+    const target = updateState.latest;
+    setUpdateCard('updating');
+    try {
+      const res = await apiFetch('/api/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: target })
+      });
+      if (res && res.status === 'up_to_date') {
+        setUpdateCard('ready', { message: 'Already running this version.' });
+        return;
+      }
+    } catch (err) {
+      setUpdateCard('error', { message: err.message || 'Update failed.' });
+      return;
+    }
+    setUpdateCard('waiting');
+    const ok = await waitForRestart(target);
+    if (ok) {
+      setUpdateCard('ready', { message: 'Reload when ready. Unsaved edits are kept until you do.' });
+      loadVersion();
+    } else {
+      setUpdateCard('error', { message: 'Timed out waiting for restart. Restart model-buddy manually, then reload.' });
+    }
+  }
+
+  function wireUpdateCard() {
+    const action = document.getElementById('updateActionBtn');
+    const reload = document.getElementById('updateReloadBtn');
+    if (action) action.addEventListener('click', startUpdate);
+    if (reload) reload.addEventListener('click', () => window.location.reload());
+  }
+
   async function init() {
     initTheme();
     wireEvents();
+    wireUpdateCard();
+    loadVersion();
+    checkForUpdate();
     renderHarnesses();
 
     try {

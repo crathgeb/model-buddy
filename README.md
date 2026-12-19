@@ -6,13 +6,30 @@ Use it from scripts and coding agents via the CLI, or configure and test everyth
 
 ## Install
 
-Requires Go 1.25+.
+One-line installer (macOS and Linux, `amd64`/`arm64`; verifies the SHA-256 checksum):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/crathgeb/model-buddy/main/scripts/install.sh | sh
+```
+
+It installs to `$INSTALL_DIR` if set, else `/usr/local/bin` when writable, else `~/.local/bin` (make sure that is on your `PATH`). Set `MODEL_BUDDY_VERSION=X.Y.Z` to pin a version.
+
+Or build from source (requires Go 1.25+):
 
 ```bash
 go build -o ~/.local/bin/model-buddy ./cmd/model-buddy
 ```
 
-Make sure `~/.local/bin` is on your `PATH`.
+### Updating
+
+```bash
+model-buddy update --check          # is a newer release available?
+model-buddy update                  # prompts, then replaces the binary in place
+model-buddy update --yes            # no prompt
+model-buddy update --version 0.2.0  # install a specific version (downgrades are refused)
+```
+
+Add `--json` (with `--check` or `--yes`) for machine-readable output. Homebrew installs are upgraded through `brew`. Only `update` and `ui` ever touch the network; `pick`, `status`, `release` and `record` stay fully offline. The Web UI also shows the current version in the sidebar footer and, when a newer release exists, an **Update & Restart** card (the server re-execs itself in place; the page is never reloaded automatically). Update checks are cached for 6 hours in `~/.local/state/model-buddy/update-check.json`.
 
 ## Quickstart
 

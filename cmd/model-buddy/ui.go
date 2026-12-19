@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"sync"
 	"syscall"
 
 	"github.com/crathgeb/model-buddy/internal/config"
@@ -50,6 +51,23 @@ func runUI(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 		return configLoadExitCode(err)
 	}
 
+	info := currentVersionInfo()
+	exe := ""
+	if deps.executable != nil {
+		exe, _ = deps.executable()
+	} else {
+		exe, _ = os.Executable()
+	}
+
+	// Restart plumbing: the UI's POST /api/update hands us the new executable
+	// and the still-held install lock; we stop serving, then exec in place.
+	var (
+		restartMu  sync.Mutex
+		restartReq *restartRequest
+	)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	var sysOneMgr *sysone.Manager
 	if deps.sysOneFactory != nil {
 		sysOneMgr = deps.sysOneFactory(deps.paths)
@@ -65,6 +83,17 @@ func runUI(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 		RegistryFactory:  deps.registryFactory,
 		SysOne:           sysOneMgr,
 		Now:              deps.now,
+		Version:          info.Version,
+		Commit:           info.Commit,
+		BuildDate:        info.BuildDate,
+		Executable:       exe,
+		ReleaseSource:    deps.releaseSource,
+		Restart: func(nextExe string, unlock func() error) {
+			restartMu.Lock()
+			restartReq = &restartRequest{exe: nextExe, unlock: unlock}
+			restartMu.Unlock()
+			stop()
+		},
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
@@ -79,19 +108,59 @@ func runUI(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 
 	fmt.Fprintf(stdout, "model-buddy UI listening at %s\n", baseURL)
 
-	if !noOpen {
+	if !noOpen && os.Getenv(restartedEnv) == "" {
 		go func() {
 			_ = openBrowser(baseURL)
 		}()
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	serveErr := srv.Serve(ctx, ln)
 
-	if err := srv.Serve(ctx, ln); err != nil {
-		fmt.Fprintf(stderr, "error: ui server: %v\n", err)
+	restartMu.Lock()
+	req := restartReq
+	restartMu.Unlock()
+	if req != nil {
+		return performRestart(req, serveErr, stderr, deps)
+	}
+	if serveErr != nil {
+		fmt.Fprintf(stderr, "error: ui server: %v\n", serveErr)
 		return exitRuntime
 	}
+	return exitOK
+}
+
+const restartedEnv = "MODEL_BUDDY_RESTARTED"
+
+type restartRequest struct {
+	exe    string
+	unlock func() error
+}
+
+// performRestart re-executes the (already replaced) binary in place with the
+// original arguments. The install lock is released only if shutdown or exec
+// fails; on success exec closes the close-on-exec lock descriptor itself.
+func performRestart(req *restartRequest, serveErr error, stderr io.Writer, deps cliDeps) int {
+	release := func() {
+		if req.unlock != nil {
+			_ = req.unlock()
+		}
+	}
+	if serveErr != nil {
+		fmt.Fprintf(stderr, "error: ui server shutdown before restart: %v\n", serveErr)
+		release()
+		return exitRuntime
+	}
+	execFn := deps.execFn
+	if execFn == nil {
+		execFn = execReplace
+	}
+	env := append(os.Environ(), restartedEnv+"=1")
+	if err := execFn(req.exe, append([]string{req.exe}, os.Args[1:]...), env); err != nil {
+		fmt.Fprintf(stderr, "error: restart %s: %v\n", req.exe, err)
+		release()
+		return exitRuntime
+	}
+	// Only reachable when execFn is a test double.
 	return exitOK
 }
 

@@ -1,0 +1,81 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify tag matches plugin version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PLUGIN_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' plugin/.claude-plugin/plugin.json | head -n1)"
+          if [ "$VERSION" != "$PLUGIN_VERSION" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match plugin/.claude-plugin/plugin.json version ${PLUGIN_VERSION}"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -count=1 ./...
+
+      - name: Check UI script syntax
+        run: node --check internal/ui/assets/app.js
+
+      - name: Build and package
+        run: |
+          set -eu
+          VERSION="${GITHUB_REF_NAME#v}"
+          COMMIT="$(git rev-parse --short=7 HEAD)"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          mkdir -p dist
+          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            stage="$(mktemp -d)"
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+              -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildDate=${BUILD_DATE}" \
+              -o "$stage/model-buddy" ./cmd/model-buddy
+            chmod 0755 "$stage/model-buddy"
+            cp README.md "$stage/README.md"
+            chmod 0644 "$stage/README.md"
+            files="model-buddy README.md"
+            if [ -f LICENSE ]; then
+              cp LICENSE "$stage/LICENSE"
+              chmod 0644 "$stage/LICENSE"
+              files="$files LICENSE"
+            fi
+            # shellcheck disable=SC2086
+            tar -C "$stage" -czf "dist/model-buddy_${VERSION}_${GOOS}_${GOARCH}.tar.gz" $files
+            rm -rf "$stage"
+          done
+          (cd dist && sha256sum model-buddy_*.tar.gz > checksums.txt)
+          cat dist/checksums.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/checksums.txt \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes

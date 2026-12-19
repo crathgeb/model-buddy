@@ -24,6 +24,7 @@ import (
 	"github.com/crathgeb/model-buddy/internal/quota"
 	"github.com/crathgeb/model-buddy/internal/store"
 	"github.com/crathgeb/model-buddy/internal/sysone"
+	"github.com/crathgeb/model-buddy/internal/update"
 )
 
 const (
@@ -49,6 +50,18 @@ type Options struct {
 	RegistryFactory  RegistryFactory
 	SysOne           *sysone.Manager
 	Now              func() time.Time
+
+	// Self-update (see update.go). Version is the running build's version
+	// ("dev" for local builds); Executable is the path of the running binary;
+	// ReleaseSource defaults to the production GitHub source; Restart is
+	// invoked after a successful install with the executable to re-exec and an
+	// unlock func for the still-held install lock.
+	Version       string
+	Commit        string
+	BuildDate     string
+	Executable    string
+	ReleaseSource update.Source
+	Restart       func(exe string, unlock func() error)
 }
 
 // Server serves the embedded Quiet Utility Web UI and local JSON API.
@@ -60,6 +73,8 @@ type Server struct {
 	registryFactory RegistryFactory
 	sysOne          *sysone.Manager
 	nowFn           func() time.Time
+
+	upd updateState
 
 	mu      sync.Mutex
 	handler http.Handler
@@ -205,6 +220,7 @@ func NewServer(opts Options) (*Server, error) {
 		sysOne:          sysOneMgr,
 		nowFn:           nowFn,
 	}
+	s.initUpdate(opts)
 	s.port.Store(int64(opts.Port))
 	s.handler = s.buildHandler()
 	return s, nil
@@ -316,6 +332,9 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("POST /api/harnesses/{id}/refresh", s.handleRefreshHarness)
 	mux.HandleFunc("POST /api/harnesses/{id}/setup", s.handleSetupHarness)
 	mux.HandleFunc("DELETE /api/harnesses/{id}/setup", s.handleUninstallHarnessSetup)
+	mux.HandleFunc("GET /api/version", s.handleGetVersion)
+	mux.HandleFunc("GET /api/update", s.handleGetUpdate)
+	mux.HandleFunc("POST /api/update", s.handlePostUpdate)
 	mux.HandleFunc("GET /api/quota", s.handleGetQuota)
 	mux.HandleFunc("POST /api/simulate", s.handleSimulate)
 	mux.HandleFunc("GET /api/audit", s.handleGetAudit)

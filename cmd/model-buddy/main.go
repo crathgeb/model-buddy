@@ -18,6 +18,7 @@ import (
 	"github.com/crathgeb/model-buddy/internal/quota"
 	"github.com/crathgeb/model-buddy/internal/store"
 	"github.com/crathgeb/model-buddy/internal/sysone"
+	"github.com/crathgeb/model-buddy/internal/update"
 )
 
 const (
@@ -42,6 +43,12 @@ type cliDeps struct {
 	registryFactory func(paths store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry
 	sysOneFactory   func(paths store.Paths) *sysone.Manager
 	now             func() time.Time
+
+	// Self-update dependencies (only used by `update` and `ui`; nil means
+	// production defaults).
+	releaseSource update.Source
+	executable    func() (string, error)
+	execFn        func(exe string, args, env []string) error
 }
 
 func defaultDeps() cliDeps {
@@ -78,6 +85,8 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, deps cliDe
 		return runRelease(subArgs, stdout, stderr, deps)
 	case "status":
 		return runStatus(subArgs, stdout, stderr, deps)
+	case "update":
+		return runUpdate(subArgs, stdin, stdout, stderr, deps)
 	case "ui":
 		return runUI(subArgs, stdout, stderr, deps)
 	case "setup":
@@ -116,6 +125,7 @@ Usage:
   model-buddy setup <claude-code [--uninstall] | antigravity | system-one <id> [--remove] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>]>
   model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]
   model-buddy release <reservation_id> [--json]
+  model-buddy update [--check] [--yes|-y] [--version <X.Y.Z>] [--json]
   model-buddy version [--json]`)
 }
 
