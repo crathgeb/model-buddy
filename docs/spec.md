@@ -118,6 +118,7 @@ default_lane: everyday        # fallback lane ID when prompt matches zero tags
 lanes:
   - id: hard
     name: Hard / Deep Work
+    description: "Deep reasoning required: designing systems or data models, planning migrations or rollouts, security audits, diagnosing unexplained, intermittent or concurrency bugs, performance problems, production incidents." # optional; used by system_one / llm classifiers
     default: true
     reserve_ttl: 15m          # optional per-lane reservation TTL (default: hard=15m, everyday=8m, quick=2m, custom=10m)
     tags: [architecture, debug, "race condition", planning, security, root-cause, deadlock, concurrency, "system design", migration, performance, profiling, "memory leak", distributed, rfc, "breaking change", incident]
@@ -134,6 +135,7 @@ lanes:
 
   - id: everyday
     name: Everyday Coding
+    description: "Writing or changing code with a clear scope: implement or add a feature, endpoint, caching or retry logic, write tests, refactor, review code, fix an ordinary bug."
     default: true
     reserve_ttl: 8m
     tags: [feature, tests, refactor, "code review", bugfix, "bug fix", api, implement, endpoint, component, "unit test", "integration test", schema, cli, middleware, cleanup]
@@ -150,6 +152,7 @@ lanes:
 
   - id: quick
     name: Quick & Light
+    description: "Trivial, low-effort requests: say or return a greeting such as hello world, ping, spawn an agent for a simple reply, answer a simple question, find where something is, list or summarize files, run a command, fix a typo, rename, bump a version or add a comment."
     default: true
     reserve_ttl: 2m
     tags: [search, summarize, docs, rename, quick, "small edit", typo, comment, readme, format, explain, lookup, changelog, docstring, tldr, grep]
@@ -178,6 +181,7 @@ lanes:
   - At least 1 lane required.
   - Lane `id`: non-empty, unique, lowercase kebab-case matching `^[a-z0-9][a-z0-9-]{0,63}$`.
   - Lane `name`: non-empty trimmed string.
+  - Lane `description`: optional string (trimmed) telling the `system_one` and `llm` classifiers what complexity of task belongs in the lane. When omitted, the built-in lane IDs `hard`, `everyday` and `quick` use the defaults shown in §3.1 (applied at classification time, not written back to the file); custom lanes have none. Not editable in the Web UI, which preserves it on save.
   - Lane `reserve_ttl`: optional positive Go duration string (e.g. `"15m"`, `"8m"`, `"2m"`). When omitted, defaults by built-in lane ID (`hard`: `15m`, `everyday`: `8m`, `quick`: `2m`) and `10m` for all custom lanes.
   - Lane `tags`: trimmed, lowercased, deduplicated; empty tags stripped.
   - Lane `fallbacks`: at least 1 fallback required; each entry requires non-empty `harness` and `model`; `effort` may be `""` for fixed-effort models.
@@ -534,16 +538,18 @@ type ClassifyResult struct {
       "questions": {
         "lane": {
           "type": "choice",
-          "instructions": "Select the routing lane that best matches the task.",
+          "instructions": "Select the lane matching the task's complexity and required reasoning effort, preferring the lightest capable lane.",
           "criteria": {
-            "hard": "Hard / Deep Work: architecture, debug, race condition, ...",
-            "everyday": "Everyday Coding: feature, tests, refactor, ...",
-            "quick": "Quick & Light: search, summarize, docs, ..."
+            "hard": "Hard / Deep Work: Deep reasoning required: ... Examples: architecture, debug, race condition, ...",
+            "everyday": "Everyday Coding: Writing or changing code with a clear scope: ... Examples: feature, tests, refactor, ...",
+            "quick": "Quick & Light: Trivial, low-effort requests: ... Examples: search, summarize, docs, ..."
           }
         }
       }
     }
     ```
+    - Each `criteria` entry is `"<Name>: <description> Examples: <tags>"`, using the lane's effective description (§3.2). A lane with no description sends `"<Name>: <tags>"`; missing tags are likewise omitted.
+    - `criteria` keys are serialized in configured lane order (not alphabetically), because the model's answer is sensitive to it. Reordering `lanes` can therefore shift borderline classifications.
     - If `req.ExplicitTags` are supplied, they are appended to `state` as `(tags: ...)`.
     - `model` is sent as `"jev-latest"` when `active_model == "jev-api"`, `"system-one"` when empty, or `active_model` otherwise.
   - Expected response (canonical TypeSafe format):
@@ -577,7 +583,7 @@ type ClassifyResult struct {
 ### 6.4 `HarnessLLMClassifier` (`llm`, ~1–2s, M3)
 
 - Invokes the configured fast harness model non-interactively (e.g., `agy -p --model <m> --effort <e> --output-format json "<prompt>"` or `claude -p --model <m> --output-format json "<prompt>"`) with `timeout_ms` (default `4000ms`).
-- System/user prompt passes lane IDs, names, and tags and demands a strict JSON object `{"lane":"<id>","matched_tags":[...]}`.
+- The prompt carries the same complexity instruction as §6.3, then each lane's ID, name, effective description (when it has one) and tags, and demands a strict JSON object `{"lane":"<id>","matched_tags":[...]}`.
 - Parses first valid JSON object from response; validates `lane` exists in `config.Lanes`; any failure degrades to `FastRulesClassifier`.
 
 ---

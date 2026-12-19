@@ -24,7 +24,7 @@ const (
 	DefaultSystemOneTimeoutMS   = config.DefaultSystemOneTimeoutMS
 	MaxSystemOneStateRunes      = 4000
 	maxSystemOneRespBytes       = 1 << 20 // 1 MiB
-	systemOneLaneInstructions   = "Select the routing lane that best matches the task."
+	laneInstructions            = "Select the lane matching the task's complexity and required reasoning effort, preferring the lightest capable lane."
 	systemOneLaneQuestionKey    = "lane"
 	systemOneChoiceQuestionType = "choice"
 )
@@ -33,6 +33,38 @@ type systemOneQuestion struct {
 	Type         string            `json:"type"`
 	Instructions string            `json:"instructions"`
 	Criteria     map[string]string `json:"criteria"`
+	// criteriaOrder is the order Criteria keys are serialized in. The model's
+	// answer is sensitive to it, so it follows the configured lane order rather
+	// than encoding/json's alphabetical map order.
+	criteriaOrder []string
+}
+
+// MarshalJSON writes criteria in criteriaOrder.
+func (q systemOneQuestion) MarshalJSON() ([]byte, error) {
+	var criteria bytes.Buffer
+	criteria.WriteByte('{')
+	for i, key := range q.criteriaOrder {
+		k, err := json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		v, err := json.Marshal(q.Criteria[key])
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 {
+			criteria.WriteByte(',')
+		}
+		criteria.Write(k)
+		criteria.WriteByte(':')
+		criteria.Write(v)
+	}
+	criteria.WriteByte('}')
+	return json.Marshal(struct {
+		Type         string          `json:"type"`
+		Instructions string          `json:"instructions"`
+		Criteria     json.RawMessage `json:"criteria"`
+	}{q.Type, q.Instructions, criteria.Bytes()})
 }
 
 type systemOneRequest struct {
@@ -324,12 +356,12 @@ func buildSystemOneRequest(req ClassifyRequest, lanes []config.Lane, activeModel
 	}
 
 	criteria := make(map[string]string, len(lanes))
+	order := make([]string, 0, len(lanes))
 	for _, l := range lanes {
-		if len(l.Tags) > 0 {
-			criteria[l.ID] = fmt.Sprintf("%s: %s", l.Name, strings.Join(l.Tags, ", "))
-		} else {
-			criteria[l.ID] = l.Name
+		if _, seen := criteria[l.ID]; !seen {
+			order = append(order, l.ID)
 		}
+		criteria[l.ID] = laneCriterion(l)
 	}
 
 	return systemOneRequest{
@@ -338,10 +370,29 @@ func buildSystemOneRequest(req ClassifyRequest, lanes []config.Lane, activeModel
 		Questions: map[string]systemOneQuestion{
 			systemOneLaneQuestionKey: {
 				Type:         systemOneChoiceQuestionType,
-				Instructions: systemOneLaneInstructions,
+				Instructions: laneInstructions,
 				Criteria:     criteria,
+
+				criteriaOrder: order,
 			},
 		},
+	}
+}
+
+// laneCriterion renders "<Name>: <description> Examples: <tags>", omitting
+// whichever of description and tags the lane lacks.
+func laneCriterion(l config.Lane) string {
+	desc := l.EffectiveDescription()
+	tags := strings.Join(l.Tags, ", ")
+	switch {
+	case desc != "" && tags != "":
+		return fmt.Sprintf("%s: %s Examples: %s", l.Name, desc, tags)
+	case desc != "":
+		return fmt.Sprintf("%s: %s", l.Name, desc)
+	case tags != "":
+		return fmt.Sprintf("%s: %s", l.Name, tags)
+	default:
+		return l.Name
 	}
 }
 

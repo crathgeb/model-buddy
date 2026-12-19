@@ -85,12 +85,15 @@ type LLMConfig struct {
 
 // Lane defines a routing tier with classification tags and ordered fallbacks.
 type Lane struct {
-	ID         string     `yaml:"id" json:"id"`
-	Name       string     `yaml:"name" json:"name"`
-	Default    bool       `yaml:"default,omitempty" json:"default,omitempty"`
-	ReserveTTL string     `yaml:"reserve_ttl,omitempty" json:"reserve_ttl,omitempty"`
-	Tags       []string   `yaml:"tags" json:"tags"`
-	Fallbacks  []Fallback `yaml:"fallbacks" json:"fallbacks"`
+	ID   string `yaml:"id" json:"id"`
+	Name string `yaml:"name" json:"name"`
+	// Description tells the non-deterministic classifiers what complexity of
+	// task belongs in this lane. See EffectiveDescription.
+	Description string     `yaml:"description,omitempty" json:"description,omitempty"`
+	Default     bool       `yaml:"default,omitempty" json:"default,omitempty"`
+	ReserveTTL  string     `yaml:"reserve_ttl,omitempty" json:"reserve_ttl,omitempty"`
+	Tags        []string   `yaml:"tags" json:"tags"`
+	Fallbacks   []Fallback `yaml:"fallbacks" json:"fallbacks"`
 }
 
 // Fallback defines a single ordered (harness, model, effort) candidate in a lane.
@@ -123,6 +126,30 @@ func (l Lane) EffectiveReserveTTL() time.Duration {
 		}
 	}
 	return DefaultReserveTTLForLane(l.ID)
+}
+
+// DefaultDescriptionForLane returns the built-in complexity description for a
+// lane ID, or "" for custom lanes.
+func DefaultDescriptionForLane(laneID string) string {
+	switch laneID {
+	case "hard":
+		return "Deep reasoning required: designing systems or data models, planning migrations or rollouts, security audits, diagnosing unexplained, intermittent or concurrency bugs, performance problems, production incidents."
+	case "everyday":
+		return "Writing or changing code with a clear scope: implement or add a feature, endpoint, caching or retry logic, write tests, refactor, review code, fix an ordinary bug."
+	case "quick":
+		return "Trivial, low-effort requests: say or return a greeting such as hello world, ping, spawn an agent for a simple reply, answer a simple question, find where something is, list or summarize files, run a command, fix a typo, rename, bump a version or add a comment."
+	default:
+		return ""
+	}
+}
+
+// EffectiveDescription returns the lane's configured Description, or the
+// built-in default for its ID if unset.
+func (l Lane) EffectiveDescription() string {
+	if d := strings.TrimSpace(l.Description); d != "" {
+		return d
+	}
+	return DefaultDescriptionForLane(l.ID)
 }
 
 // Default returns the default Config matching docs/spec.md §3.1.
@@ -158,10 +185,11 @@ func Default() *Config {
 		DefaultLane: "everyday",
 		Lanes: []Lane{
 			{
-				ID:         "hard",
-				Name:       "Hard / Deep Work",
-				Default:    true,
-				ReserveTTL: "15m",
+				ID:          "hard",
+				Name:        "Hard / Deep Work",
+				Description: DefaultDescriptionForLane("hard"),
+				Default:     true,
+				ReserveTTL:  "15m",
 				Tags: []string{
 					"architecture", "debug", "race condition", "planning",
 					"security", "root-cause", "deadlock", "concurrency",
@@ -175,10 +203,11 @@ func Default() *Config {
 				},
 			},
 			{
-				ID:         "everyday",
-				Name:       "Everyday Coding",
-				Default:    true,
-				ReserveTTL: "8m",
+				ID:          "everyday",
+				Name:        "Everyday Coding",
+				Description: DefaultDescriptionForLane("everyday"),
+				Default:     true,
+				ReserveTTL:  "8m",
 				Tags: []string{
 					"feature", "tests", "refactor", "code review",
 					"bugfix", "bug fix", "api", "implement",
@@ -192,10 +221,11 @@ func Default() *Config {
 				},
 			},
 			{
-				ID:         "quick",
-				Name:       "Quick & Light",
-				Default:    true,
-				ReserveTTL: "2m",
+				ID:          "quick",
+				Name:        "Quick & Light",
+				Description: DefaultDescriptionForLane("quick"),
+				Default:     true,
+				ReserveTTL:  "2m",
 				Tags: []string{
 					"search", "summarize", "docs", "rename",
 					"quick", "small edit", "typo", "comment",
@@ -296,6 +326,8 @@ func (c *Config) ValidateAndNormalize() error {
 		if lane.Name == "" {
 			return fmt.Errorf("lane %q name must not be empty", lane.ID)
 		}
+
+		lane.Description = strings.TrimSpace(lane.Description)
 
 		lane.ReserveTTL = strings.TrimSpace(lane.ReserveTTL)
 		if lane.ReserveTTL != "" {

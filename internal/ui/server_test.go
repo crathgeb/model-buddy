@@ -256,10 +256,11 @@ func TestConfigGetAndPut(t *testing.T) {
 	updated := getResp.Config
 	updated.QuotaPolicy = "spread"
 	updated.Lanes = append(updated.Lanes, config.Lane{
-		ID:         "frontend",
-		Name:       "Frontend UI",
-		ReserveTTL: "6m",
-		Tags:       []string{"CSS", "React", "css"},
+		ID:          "frontend",
+		Name:        "Frontend UI",
+		Description: "  Frontend styling work.  ",
+		ReserveTTL:  "6m",
+		Tags:        []string{"CSS", "React", "css"},
 		Fallbacks: []config.Fallback{
 			{Harness: "claude-code", Model: "sonnet", Effort: "medium"},
 		},
@@ -297,6 +298,9 @@ func TestConfigGetAndPut(t *testing.T) {
 	feLane, ok := onDisk.FindLane("frontend")
 	if !ok || len(feLane.Tags) != 2 || feLane.Tags[0] != "css" || feLane.Tags[1] != "react" {
 		t.Fatalf("expected normalized deduplicated frontend tags, got %+v", feLane)
+	}
+	if feLane.Description != "Frontend styling work." {
+		t.Fatalf("persisted description = %q", feLane.Description)
 	}
 
 	// 3. PUT /api/config invalid JSON -> 400.

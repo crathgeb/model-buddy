@@ -160,9 +160,14 @@ func buildLLMCommand(cfg config.LLMConfig, prompt string) (string, []string, err
 func buildLLMPrompt(req ClassifyRequest, lanes []config.Lane) string {
 	var b strings.Builder
 	b.WriteString("Classify the following software engineering task into exactly one routing lane.\n")
+	b.WriteString(laneInstructions + "\n")
 	b.WriteString("Available lanes:\n")
 	for _, l := range lanes {
-		b.WriteString(fmt.Sprintf("- id: %q | name: %q | tags: [%s]\n", l.ID, l.Name, strings.Join(l.Tags, ", ")))
+		fmt.Fprintf(&b, "- id: %q | name: %q", l.ID, l.Name)
+		if desc := l.EffectiveDescription(); desc != "" {
+			fmt.Fprintf(&b, " | description: %q", desc)
+		}
+		fmt.Fprintf(&b, " | tags: [%s]\n", strings.Join(l.Tags, ", "))
 	}
 	b.WriteString("\nTask prompt:\n")
 	b.WriteString(req.Prompt)

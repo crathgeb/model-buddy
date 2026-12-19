@@ -317,3 +317,36 @@ func TestLoadDistinguishesReadErrorFromInvalidConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestLaneDescriptions(t *testing.T) {
+	for _, l := range Default().Lanes {
+		if l.Description == "" || l.Description != DefaultDescriptionForLane(l.ID) {
+			t.Fatalf("default lane %q description = %q", l.ID, l.Description)
+		}
+	}
+
+	// Existing configs without a description get the built-in one without it
+	// being written into the lane.
+	cfg := Default()
+	cfg.Lanes[0].Description = ""
+	cfg.Lanes[1].Description = "  My everyday work.  "
+	cfg.Lanes[2].Description = "   "
+	if err := cfg.ValidateAndNormalize(); err != nil {
+		t.Fatalf("ValidateAndNormalize: %v", err)
+	}
+	if got := cfg.Lanes[0].Description; got != "" {
+		t.Fatalf("hard description = %q, want empty", got)
+	}
+	if got := cfg.Lanes[0].EffectiveDescription(); got != DefaultDescriptionForLane("hard") {
+		t.Fatalf("hard effective description = %q", got)
+	}
+	if got := cfg.Lanes[1].EffectiveDescription(); got != "My everyday work." || cfg.Lanes[1].Description != got {
+		t.Fatalf("everyday description = %q", got)
+	}
+	if got := cfg.Lanes[2].EffectiveDescription(); got != DefaultDescriptionForLane("quick") {
+		t.Fatalf("quick effective description = %q", got)
+	}
+	if got := (Lane{ID: "custom-ops"}).EffectiveDescription(); got != "" {
+		t.Fatalf("custom lane effective description = %q, want empty", got)
+	}
+}

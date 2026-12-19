@@ -3,6 +3,7 @@ package classifier
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -253,4 +254,22 @@ func TestHarnessLLMClassifierDegradationCases(t *testing.T) {
 			t.Fatalf("expected explicit bypass without calling LLM, called=%v res=%+v", called, res)
 		}
 	})
+}
+
+func TestBuildLLMPromptLaneDescriptions(t *testing.T) {
+	prompt := buildLLMPrompt(ClassifyRequest{Prompt: "Say hello world"}, []config.Lane{
+		{ID: "quick", Name: "Quick"},
+		{ID: "ops", Name: "Ops", Description: "Deploys."},
+		{ID: "bare", Name: "Bare"},
+	})
+	for _, want := range []string{
+		laneInstructions,
+		fmt.Sprintf("description: %q", config.DefaultDescriptionForLane("quick")),
+		`description: "Deploys."`,
+		`- id: "bare" | name: "Bare" | tags: []`,
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
 }

@@ -125,8 +125,8 @@ func TestSystemOneClassifierCanonicalWireProtocolAndBearerAuth(t *testing.T) {
 	if laneQ.Type != "choice" {
 		t.Fatalf("questions.lane.type = %q, want choice", laneQ.Type)
 	}
-	if laneQ.Instructions != systemOneLaneInstructions {
-		t.Fatalf("questions.lane.instructions = %q, want %q", laneQ.Instructions, systemOneLaneInstructions)
+	if laneQ.Instructions != laneInstructions {
+		t.Fatalf("questions.lane.instructions = %q, want %q", laneQ.Instructions, laneInstructions)
 	}
 	if len(laneQ.Criteria) != len(cfg.Lanes) {
 		t.Fatalf("len(criteria) = %d, want %d", len(laneQ.Criteria), len(cfg.Lanes))
@@ -592,5 +592,38 @@ func TestSystemOneClassifierLegacyRemovedModelDegradesCleanly(t *testing.T) {
 	}
 	if res.ClassifierUsed != "deterministic" || res.LaneID != "hard" || !strings.Contains(res.FallbackReason, "laya-onnx") {
 		t.Fatalf("unexpected legacy degradation result: %+v", res)
+	}
+}
+
+func TestBuildSystemOneRequestLaneCriteria(t *testing.T) {
+	lanes := []config.Lane{
+		{ID: "quick", Name: "Quick", Tags: []string{"typo", "grep"}},
+		{ID: "everyday", Name: "Everyday", Description: "Custom text."},
+		{ID: "ops", Name: "Ops", Tags: []string{"deploy"}},
+		{ID: "bare", Name: "Bare"},
+	}
+	got := buildSystemOneRequest(ClassifyRequest{Prompt: "hi"}, lanes, "kev").Questions[systemOneLaneQuestionKey].Criteria
+	want := map[string]string{
+		"quick":    "Quick: " + config.DefaultDescriptionForLane("quick") + " Examples: typo, grep",
+		"everyday": "Everyday: Custom text.",
+		"ops":      "Ops: deploy",
+		"bare":     "Bare",
+	}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("criteria[%s] = %q, want %q", id, got[id], w)
+		}
+	}
+}
+
+func TestBuildSystemOneRequestCriteriaFollowLaneOrder(t *testing.T) {
+	lanes := []config.Lane{{ID: "zeta", Name: "Z"}, {ID: "alpha", Name: "A"}, {ID: "mid", Name: `M "quoted"`}}
+	payload, err := json.Marshal(buildSystemOneRequest(ClassifyRequest{Prompt: "hi"}, lanes, "kev"))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	want := `"criteria":{"zeta":"Z","alpha":"A","mid":"M \"quoted\""}`
+	if !strings.Contains(string(payload), want) {
+		t.Fatalf("payload = %s, want it to contain %s", payload, want)
 	}
 }
