@@ -11,13 +11,14 @@
 
 Read these before making design or implementation changes:
 - **[docs/model-buddy-plan.md](docs/model-buddy-plan.md)** — Locked product specification, Go package layout, core interfaces (`HarnessAdapter`, `Classifier`), CLI JSON contract, storage paths, and milestones (`M0`–`M4`).
-- **[mockups/model-buddy-ui-mock.html](mockups/model-buddy-ui-mock.html)** — Locked interactive functional & UX reference for the 5-step Web UI.
+- **[mockups/model-buddy-ui-mock.html](mockups/model-buddy-ui-mock.html)** — Locked interactive functional, UX, and Atelier Press visual reference for the 5-step Web UI.
+- **[DESIGN.md](DESIGN.md)** — Locked Atelier Press visual design system for the embedded 5-step Web UI (dark-first & light mode palette, typography, spacing, and component tokens).
 
 ## Current Phase & Guardrails
 
-- **UX & functionality are locked.** Do not alter the 5-step wizard structure, persistent top Save bar, Master/Detail Routing Lanes editor with tag chips and vertical cascading fallback rows (`Harness → Model → Effort`), 3-preset Quota Policy cards, 3-classifier Decision Making cards (with System One installable model list), or Step 5 Try It Out simulator without explicit user approval.
-- **Next milestone is M0 (Visual Reskinning):** Visual branding, palette, light/dark theme, typography, spacing, icons, and component polish on `mockups/model-buddy-ui-mock.html` are intentionally open for the M0 reskinning pass prior to M1 Go implementation.
-- **M1+ Implementation Rules (once M0 is complete):**
+- **UX, functionality, and visual design are locked.** Do not alter the 5-step wizard structure, persistent top Save bar, Master/Detail Routing Lanes editor with tag chips and vertical cascading fallback rows (`Harness → Model → Effort`), 3-preset Quota Policy cards, 3-classifier Decision Making cards (with System One installable model list), Step 5 Try It Out simulator, or the Atelier Press visual tokens without explicit user approval.
+- **M0 (Atelier Press visual reskin & `DESIGN.md`) is complete.** **Next milestone is M1 (Go Core Engine, Adapters & CLI).**
+- **M1+ Implementation Rules:**
   - Keep everything in a single Go binary with zero external runtime requirements for core CLI + Fast Rules + embedded UI.
   - Pull models, effort levels, and per-pool quota snapshots dynamically from each harness adapter rather than hardcoding static model lists.
   - Treat Routing Lane classification tags as the single source of truth across Fast Rules, System One, and Harness LLM classifiers.

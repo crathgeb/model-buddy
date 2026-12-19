@@ -1,161 +1,1812 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-mode="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>model-buddy — Setup Wizard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    :root {
-      --bg: #0e1116;
-      --surface: #151a24;
-      --surface-2: #1c2332;
-      --surface-3: #232c3f;
-      --border: #273044;
-      --border-hover: #3e4d6c;
-      --text: #eef2f9;
-      --muted: #8f9db6;
-      --accent: #6c8cff;
-      --accent-soft: rgba(108, 140, 255, 0.14);
-      --claude: #f59e6c;
-      --claude-bg: rgba(245, 158, 108, 0.14);
-      --agy: #60a5fa;
-      --agy-bg: rgba(96, 165, 250, 0.14);
-      --ok: #34d399;
-      --ok-bg: rgba(52, 211, 153, 0.14);
-      --warn: #fbbf24;
-      --warn-bg: rgba(251, 191, 36, 0.14);
-      --danger: #f87171;
-      --danger-bg: rgba(248, 113, 113, 0.14);
-      --purple: #c084fc;
-      --purple-bg: rgba(192, 132, 252, 0.14);
-      --radius: 12px;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    /* ==========================================================================
+       ATELIER PRESS — DESIGN TOKENS
+       Dark mode default (data-mode="dark"), Composed light mode (data-mode="light")
+       ========================================================================== */
+    :root,
+    [data-mode="dark"] {
+      color-scheme: dark;
+
+      /* Canvas & Surfaces */
+      --bg: #101112;
+      --bg-subtle: #151618;
+      --surface: #181a1d;
+      --surface-hover: #1f2226;
+      --surface-well: #111214;
+
+      /* Committed Dark Top Shell */
+      --shell-bg: #151618;
+      --shell-text: #f3f4f6;
+      --shell-muted: #9398a1;
+      --shell-border: #282b30;
+
+      /* Borders */
+      --border: #2a2d32;
+      --border-strong: #41464f;
+
+      /* Text */
+      --text: #f2f3f5;
+      --text-secondary: #c5c9d0;
+      --muted: #8b909a;
+
+      /* Surgical Signal Orange Accent */
+      --accent: #f25c2a;
+      --primary-bg: #f25c2a;
+      --primary-fg: #111214;
+      --primary-hover: #ff6e3d;
+      --accent-soft: rgba(242, 92, 42, 0.13);
+      --accent-border: rgba(242, 92, 42, 0.48);
+
+      /* Harness & Pool Identities */
+      --claude: #e0a64b;
+      --claude-soft: rgba(224, 166, 75, 0.14);
+      --agy: #5b9ef0;
+      --agy-soft: rgba(91, 158, 240, 0.14);
+      --pool3: #a685e2;
+      --pool3-soft: rgba(166, 133, 226, 0.14);
+
+      /* Semantic States */
+      --ok: #3ec182;
+      --ok-soft: rgba(62, 193, 130, 0.14);
+      --warn: #e5b03d;
+      --warn-soft: rgba(229, 176, 61, 0.14);
+      --danger: #e85858;
+      --danger-soft: rgba(232, 88, 88, 0.14);
+
+      /* Typography */
+      --sans: "Barlow", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      /* Chamfered Radii */
+      --r-sm: 3px;
+      --r-md: 4px;
+      --r-lg: 5px;
+      --r-pill: 4px;
+
+      /* Spacing Scale */
+      --sp-1: 4px;
+      --sp-2: 8px;
+      --sp-3: 12px;
+      --sp-4: 16px;
+      --sp-5: 20px;
+      --sp-6: 24px;
+      --sp-8: 32px;
+
+      /* Control Chrome */
+      --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%238b909a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+      --thumb-bg: #e4e7ec;
+      --thumb-border: #111214;
+      --thumb-groove: rgba(17, 18, 20, 0.45);
+      --tick-color: rgba(242, 243, 245, 0.85);
+      --detent-mark: #3a3f47;
+      --scrollbar-thumb: #2e3239;
+      --scrollbar-thumb-hover: #41464f;
     }
 
-    * { box-sizing: border-box; }
+    [data-mode="light"] {
+      color-scheme: light;
+
+      /* Canvas & Surfaces */
+      --bg: #ebede8;
+      --bg-subtle: #e2e4de;
+      --surface: #ffffff;
+      --surface-hover: #f5f6f3;
+      --surface-well: #eff1ec;
+
+      /* Committed Dark Top Shell (unchanged anchor across modes) */
+      --shell-bg: #151618;
+      --shell-text: #f3f4f6;
+      --shell-muted: #989da6;
+      --shell-border: #2a2d33;
+
+      /* Borders */
+      --border: #d0d3cc;
+      --border-strong: #a7aca2;
+
+      /* Text */
+      --text: #131517;
+      --text-secondary: #373b40;
+      --muted: #5d626a;
+
+      /* Surgical Signal Orange Accent (WCAG AA with white fg) */
+      --accent: #d94616;
+      --primary-bg: #d94616;
+      --primary-fg: #ffffff;
+      --primary-hover: #bf3b10;
+      --accent-soft: rgba(217, 70, 22, 0.09);
+      --accent-border: rgba(217, 70, 22, 0.42);
+
+      /* Harness & Pool Identities */
+      --claude: #9e6b14;
+      --claude-soft: rgba(158, 107, 20, 0.12);
+      --agy: #1e5ec2;
+      --agy-soft: rgba(30, 94, 194, 0.11);
+      --pool3: #6c43b5;
+      --pool3-soft: rgba(108, 67, 181, 0.11);
+
+      /* Semantic States */
+      --ok: #127848;
+      --ok-soft: rgba(18, 120, 72, 0.11);
+      --warn: #996306;
+      --warn-soft: rgba(153, 99, 6, 0.12);
+      --danger: #bd2727;
+      --danger-soft: rgba(189, 39, 39, 0.11);
+
+      /* Control Chrome */
+      --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%235d626a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+      --thumb-bg: #181a1d;
+      --thumb-border: #ffffff;
+      --thumb-groove: rgba(255, 255, 255, 0.5);
+      --tick-color: rgba(19, 21, 23, 0.85);
+      --detent-mark: #b4b9af;
+      --scrollbar-thumb: #c0c4bc;
+      --scrollbar-thumb-hover: #9ca197;
+    }
+
+    /* ==========================================================================
+       BASE RESET & CHROME
+       ========================================================================== */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    ::selection {
+      background: var(--accent);
+      color: var(--primary-fg);
+    }
+
+    html {
+      font-size: 16px;
+      scrollbar-color: var(--scrollbar-thumb) var(--bg);
+      scrollbar-width: thin;
+    }
+
     body {
       margin: 0;
       font-family: var(--sans);
+      font-size: 0.9375rem;
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
     }
 
-    /* Sticky Top Bar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: var(--r-sm);
+    }
+    ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+
+    button, input, select {
+      font-family: inherit;
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.85em;
+      padding: 1px 5px;
+      border-radius: var(--r-sm);
+      background: var(--surface-well);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .icon {
+      display: inline-block;
+      vertical-align: middle;
+      flex-shrink: 0;
+    }
+
+    .mono {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hidden { display: none !important; }
+
+    /* ==========================================================================
+       COMMITTED DARK TOP SHELL & SEGMENTED 01-05 STEP RAIL
+       ========================================================================== */
     .topbar {
       position: sticky;
       top: 0;
       z-index: 30;
-      background: rgba(14, 17, 22, 0.92);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
+      background: var(--shell-bg);
+      color: var(--shell-text);
+      border-bottom: 1px solid var(--shell-border);
     }
+
     .topbar-inner {
-      max-width: 980px;
+      max-width: 1020px;
       margin: 0 auto;
-      padding: 14px 20px;
+      padding: 12px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
     }
+
     .brand {
       display: flex;
       align-items: center;
-      gap: 11px;
+      gap: 12px;
+      min-width: 0;
     }
+
     .logo {
-      width: 34px;
-      height: 34px;
-      border-radius: 9px;
-      background: linear-gradient(135deg, var(--claude), var(--agy));
+      width: 32px;
+      height: 32px;
+      border-radius: var(--r-md);
+      background: #f25c2a;
       display: grid;
       place-items: center;
-      font-weight: 800;
-      color: #0b0e14;
-      font-size: 14px;
+      flex-shrink: 0;
     }
-    .brand h1 { margin: 0; font-size: 17px; letter-spacing: -0.02em; }
-    .brand span { font-size: 12px; color: var(--muted); }
 
-    .save-area { display: flex; align-items: center; gap: 12px; }
+    .brand-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--shell-text);
+    }
+
+    .brand-sub {
+      font-size: 0.75rem;
+      color: var(--shell-muted);
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .save-area {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
     .dirty-indicator {
-      font-size: 12px;
-      color: var(--warn);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: #e5b03d;
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      padding: 4px 8px;
+      border-radius: var(--r-sm);
+      background: rgba(229, 176, 61, 0.12);
+      border: 1px solid rgba(229, 176, 61, 0.32);
       opacity: 0;
-      transition: opacity 0.15s ease;
+      visibility: hidden;
+      transition: opacity 0.14s ease;
     }
-    .dirty-indicator.show { opacity: 1; }
-    .dirty-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+
+    .dirty-indicator.show {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .dirty-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 1px;
+      background: #e5b03d;
+      flex-shrink: 0;
+    }
+
+    .mode-btn {
+      background: transparent;
+      border: 1px solid var(--shell-border);
+      color: var(--shell-muted);
+      border-radius: var(--r-md);
+      height: 34px;
+      padding: 0 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+    }
+
+    .mode-btn:hover {
+      border-color: #484d57;
+      color: var(--shell-text);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
     .save-btn {
-      background: var(--accent);
-      color: #0b0e14;
-      border: none;
-      border-radius: 9px;
-      padding: 9px 16px;
+      background: var(--primary-bg);
+      color: var(--primary-fg);
+      border: 1px solid transparent;
+      border-radius: var(--r-md);
+      height: 34px;
+      padding: 0 14px;
       font-weight: 700;
-      font-size: 13px;
+      font-size: 0.8125rem;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: background 0.12s ease;
+    }
+
+    .save-btn:hover { background: var(--primary-hover); }
+    .save-btn:active { filter: brightness(0.95); }
+
+    /* Segmented 01-05 Step Index Rail */
+    .stepper-wrap {
+      border-top: 1px solid var(--shell-border);
+      background: var(--shell-bg);
+    }
+
+    .stepper {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 0 24px;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    .step-tab {
+      position: relative;
+      background: transparent;
+      border: none;
+      border-right: 1px solid var(--shell-border);
+      color: var(--shell-muted);
+      padding: 10px 12px;
+      cursor: pointer;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: color 0.12s ease, background 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .step-tab:first-child { border-left: 1px solid var(--shell-border); }
+
+    .step-tab:hover {
+      color: var(--shell-text);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .step-tab.active {
+      color: var(--shell-text);
+      background: rgba(242, 92, 42, 0.07);
+    }
+
+    .step-tab.active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: #f25c2a;
+    }
+
+    .step-num {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.6875rem;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: var(--r-sm);
+      background: #1e2024;
+      color: var(--shell-muted);
+      border: 1px solid var(--shell-border);
+      line-height: 1.4;
+    }
+
+    .step-tab.active .step-num {
+      background: #f25c2a;
+      color: #111214;
+      border-color: #f25c2a;
+    }
+
+    /* ==========================================================================
+       MAIN LAYOUT & PAGE HEADERS
+       ========================================================================== */
+    .wrap {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 28px 24px 72px;
+    }
+
+    .page-header {
+      margin-bottom: 22px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .page-header h2 {
+      margin: 0 0 6px;
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      text-wrap: balance;
+    }
+
+    .page-header p {
+      margin: 0;
+      font-size: 0.9375rem;
+      color: var(--muted);
+      max-width: 70ch;
+      text-wrap: pretty;
+    }
+
+    /* ==========================================================================
+       SHARED PRIMITIVES (ZERO NESTED CARDS)
+       ========================================================================== */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      overflow: hidden;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: var(--r-pill);
+      font-size: 0.71875rem;
+      font-weight: 600;
+      line-height: 1.45;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+
+    .pill.mono {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.6875rem;
+    }
+
+    .pill.ok {
+      background: var(--ok-soft);
+      color: var(--ok);
+      border-color: color-mix(in srgb, var(--ok) 28%, transparent);
+    }
+
+    .pill.warn {
+      background: var(--warn-soft);
+      color: var(--warn);
+      border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+    }
+
+    .pill.danger {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border-color: color-mix(in srgb, var(--danger) 32%, transparent);
+    }
+
+    .pill.claude {
+      background: var(--claude-soft);
+      color: var(--claude);
+      border-color: color-mix(in srgb, var(--claude) 30%, transparent);
+    }
+
+    .pill.agy {
+      background: var(--agy-soft);
+      color: var(--agy);
+      border-color: color-mix(in srgb, var(--agy) 30%, transparent);
+    }
+
+    .pill.pool3 {
+      background: var(--pool3-soft);
+      color: var(--pool3);
+      border-color: color-mix(in srgb, var(--pool3) 30%, transparent);
+    }
+
+    .pill.muted {
+      background: var(--surface-well);
+      color: var(--muted);
+      border-color: var(--border);
+    }
+
+    .pill.accent {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
+    .swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .swatch.claude { background: var(--claude); }
+    .swatch.agy { background: var(--agy); }
+
+    /* Mechanical Toggle Switch */
+    .switch {
+      position: relative;
+      width: 38px;
+      height: 20px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      position: absolute;
+      opacity: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
       cursor: pointer;
     }
-    .save-btn:hover { opacity: 0.92; }
 
-    /* Stepper */
-    .stepper-wrap {
-      border-top: 1px solid rgba(39, 48, 68, 0.6);
-      background: rgba(21, 26, 36, 0.72);
+    .slider-toggle {
+      position: absolute;
+      inset: 0;
+      background: var(--surface-well);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-sm);
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease;
     }
-    .stepper {
-      max-width: 980px;
-      margin: 0 auto;
-      padding: 10px 20px;
+
+    .slider-toggle::before {
+      content: "";
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      left: 2px;
+      top: 2px;
+      border-radius: 2px;
+      background: var(--muted);
+      transition: transform 0.14s ease, background 0.14s ease;
+    }
+
+    .switch input:checked + .slider-toggle {
+      background: var(--ok-soft);
+      border-color: var(--ok);
+    }
+
+    .switch input:checked + .slider-toggle::before {
+      transform: translateX(18px);
+      background: var(--ok);
+    }
+
+    .switch input:focus-visible + .slider-toggle {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .sub-label {
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .sub-hint {
+      font-family: var(--sans);
+      font-size: 0.75rem;
+      font-weight: 500;
+      text-transform: none;
+      letter-spacing: 0;
+      color: var(--muted);
+    }
+
+    /* Custom Select (SVG chevron) */
+    .ap-select {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 100%;
+      background-color: var(--surface-well);
+      background-image: var(--select-chevron);
+      background-repeat: no-repeat;
+      background-position: right 9px center;
+      background-size: 12px 12px;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 28px 6px 9px;
+      border-radius: var(--r-sm);
+      font-size: 0.8125rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.12s ease, background-color 0.12s ease;
+    }
+
+    .ap-select:hover:not(:disabled) { border-color: var(--border-strong); }
+    .ap-select:focus-visible { border-color: var(--accent); }
+    .ap-select:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    /* Buttons */
+    .btn-secondary {
+      background: var(--surface-well);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: var(--r-md);
+      padding: 6px 11px;
+      font-size: 0.78125rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+    }
+
+    .btn-secondary:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-accent-outline {
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      border-radius: var(--r-md);
+      padding: 6px 12px;
+      font-size: 0.78125rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .btn-accent-outline:hover:not(:disabled) {
+      background: var(--primary-bg);
+      border-color: var(--primary-bg);
+      color: var(--primary-fg);
+    }
+
+    .btn-accent-outline:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-ghost-dashed {
+      width: 100%;
+      background: transparent;
+      border: 1px dashed var(--border-strong);
+      color: var(--muted);
+      border-radius: var(--r-md);
+      padding: 8px 12px;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+    }
+
+    .btn-ghost-dashed:hover {
+      border-color: var(--accent);
+      color: var(--text);
+      background: var(--accent-soft);
+    }
+
+    .icon-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      cursor: pointer;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border-radius: var(--r-sm);
+      display: inline-grid;
+      place-items: center;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .icon-btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    .icon-btn.danger:hover:not(:disabled) {
+      background: var(--danger-soft);
+      border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+      color: var(--danger);
+    }
+
+    .icon-btn:disabled {
+      opacity: 0.28;
+      cursor: not-allowed;
+    }
+
+    /* ==========================================================================
+       STEP 1: HARNESSES (FLAT HAIRLINE-SEPARATED BANDS — ZERO NESTED CARDS)
+       ========================================================================== */
+    .harness-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: opacity 0.14s ease;
+    }
+
+    .harness-panel.off { opacity: 0.5; }
+
+    .harness-head {
+      padding: 15px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .harness-ident {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .harness-title {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .harness-source {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 1px;
+    }
+
+    .pool-band {
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-well);
+    }
+
+    .quota-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8125rem;
+    }
+
+    .quota-pool-name {
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .quota-meta {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.71875rem;
+      color: var(--muted);
+    }
+
+    .meter {
+      height: 6px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: visible;
+      margin: 9px 0;
+      position: relative;
+    }
+
+    .meter-fill {
+      height: 100%;
+      border-radius: 2px;
+      transition: width 0.2s ease;
+    }
+
+    .meter-tick {
+      position: absolute;
+      top: -3px;
+      bottom: -3px;
+      width: 2px;
+      background: var(--tick-color);
+      pointer-events: none;
+    }
+
+    .discovered-band {
+      padding: 13px 18px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+    }
+
+    .discovered-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .model-list {
+      border-top: 1px solid var(--border);
+    }
+
+    .model-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.8125rem;
+      padding: 7px 2px;
+      border-bottom: 1px solid var(--border);
+      transition: background 0.1s ease;
+    }
+
+    .model-row:last-child { border-bottom: none; }
+    .model-row:hover { background: var(--surface-hover); }
+
+    .model-label { font-weight: 500; color: var(--text); }
+
+    .effort-list {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.6875rem;
+      color: var(--muted);
+      text-align: right;
+    }
+
+    .add-harness-strip {
+      margin-top: 16px;
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--r-lg);
+      padding: 13px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 0.84375rem;
+      background: var(--bg-subtle);
+    }
+
+    .add-harness-strip strong { color: var(--text); }
+
+    /* ==========================================================================
+       STEP 2: ROUTING LANES (MASTER / DETAIL)
+       ========================================================================== */
+    .md-layout {
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .master-pane {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      overflow: hidden;
+    }
+
+    .master-head {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-well);
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+    }
+
+    .master-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .master-item {
+      position: relative;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+      cursor: pointer;
+      color: var(--text);
+      transition: background 0.12s ease;
+    }
+
+    .master-item:hover { background: var(--surface-hover); }
+
+    .master-item.active {
+      background: var(--accent-soft);
+    }
+
+    .master-active-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 1px;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .master-name {
+      font-size: 0.90625rem;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .master-meta {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.71875rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .master-footer {
+      padding: 10px;
+      background: var(--surface-well);
+    }
+
+    /* Inline Add Custom Lane Row (No window.prompt) */
+    .inline-add-lane {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .inline-add-lane input {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--accent-border);
+      color: var(--text);
+      padding: 7px 9px;
+      border-radius: var(--r-sm);
+      font-size: 0.8125rem;
+      font-weight: 500;
+    }
+
+    .inline-add-lane input::placeholder { color: var(--muted); }
+
+    .inline-add-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .inline-add-actions button { flex: 1; justify-content: center; }
+
+    /* Detail Pane */
+    .detail-pane {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      overflow: hidden;
+    }
+
+    .detail-head {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: var(--surface-well);
+    }
+
+    .lane-name-input {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text);
+      font-size: 1.125rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      padding: 4px 8px;
+      margin-left: -8px;
+      border-radius: var(--r-sm);
+      width: 100%;
+      max-width: 360px;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .lane-name-input:hover {
+      background: var(--surface);
+      border-color: var(--border);
+    }
+
+    .lane-name-input:focus {
+      background: var(--surface);
+      border-color: var(--accent);
+      outline: none;
+    }
+
+    .detail-band {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .detail-band:last-child { border-bottom: none; }
+
+    /* Classification Tags Well */
+    .tags-box {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 10px;
+      background: var(--surface-well);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+    }
+
+    .tags-box:focus-within { border-color: var(--accent-border); }
+
+    .tag-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      padding: 3px 7px 3px 9px;
+      border-radius: var(--r-pill);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      font-weight: 500;
+    }
+
+    .tag-chip button {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 2px;
+      display: inline-grid;
+      place-items: center;
+      border-radius: 2px;
+    }
+
+    .tag-chip button:hover {
+      color: var(--danger);
+      background: var(--danger-soft);
+    }
+
+    .tag-input {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.78125rem;
+      outline: none;
+      min-width: 140px;
+      flex: 1;
+      padding: 4px 2px;
+    }
+
+    .tag-input::placeholder { color: var(--muted); }
+
+    /* Vertical Draggable + Keyboard Fallback Stack */
+    .fallback-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .fb-list {
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      overflow: hidden;
+      background: var(--surface-well);
+    }
+
+    .fb-row {
+      display: grid;
+      grid-template-columns: 20px 38px 132px minmax(145px, 1fr) 118px auto;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 9px 10px;
+      cursor: grab;
+      transition: background 0.12s ease, opacity 0.12s ease;
+    }
+
+    .fb-row:last-child { border-bottom: none; }
+    .fb-row:hover { background: var(--surface-hover); }
+    .fb-row.dragging { opacity: 0.4; cursor: grabbing; }
+    .fb-row.drag-over {
+      background: var(--accent-soft);
+      box-shadow: inset 0 2px 0 0 var(--accent);
+    }
+
+    .drag-handle {
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      user-select: none;
+    }
+
+    .rank-pill {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.6875rem;
+      font-weight: 700;
+      text-align: center;
+      padding: 3px 0;
+      border-radius: var(--r-sm);
+      background: var(--surface-well);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .fb-row:first-child .rank-pill {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+
+    .fb-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    /* ==========================================================================
+       STEP 3 & STEP 4: SELECTABLE CHOICE CARDS (SEMANTIC BUTTONS)
+       ========================================================================== */
+    .choice-card {
+      position: relative;
+      text-align: left;
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      padding: 16px 18px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      color: var(--text);
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+
+    .choice-card:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+    }
+
+    .choice-card.selected {
+      border: 1.5px solid var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .choice-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .choice-title {
+      font-size: 0.96875rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .choice-desc {
+      font-size: 0.84375rem;
+      color: var(--text-secondary);
+      margin: 0;
+      line-height: 1.48;
+      text-wrap: pretty;
+    }
+
+    .choice-example {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 0.78125rem;
+      color: var(--muted);
+      width: 100%;
+      line-height: 1.45;
+    }
+
+    .choice-example strong { color: var(--text-secondary); }
+
+    /* Spec / Info Panels (Flat Hairline Bands) */
+    .spec-panel {
+      margin-top: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      overflow: hidden;
+    }
+
+    .spec-head {
+      padding: 11px 18px;
+      background: var(--surface-well);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.8125rem;
+      font-weight: 700;
+    }
+
+    .spec-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .spec-list li {
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.84375rem;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .spec-list li:last-child { border-bottom: none; }
+    .spec-list li strong { color: var(--text); }
+
+    /* Tag Summary Index (Step 4 Fast Rules) */
+    .tag-index-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8125rem;
+    }
+
+    .tag-index-row:last-child { border-bottom: none; }
+
+    .tag-index-lane {
+      font-weight: 700;
+      min-width: 145px;
+      color: var(--text);
+    }
+
+    .tag-index-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    /* System One Installable List (Hairline-divided rows, no nested cards) */
+    .sysone-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      transition: background 0.12s ease;
+    }
+
+    .sysone-row:last-child { border-bottom: none; }
+    .sysone-row:hover { background: var(--surface-hover); }
+
+    .sysone-row.active-installed {
+      background: var(--ok-soft);
+    }
+
+    .sysone-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+      font-weight: 700;
+      font-size: 0.875rem;
+    }
+
+    .sysone-meta {
+      font-size: 0.78125rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .sysone-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .llm-config-band {
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.84375rem;
+    }
+
+    .llm-config-band .ap-select {
+      width: auto;
+      min-width: 260px;
+    }
+
+    /* ==========================================================================
+       STEP 5: TRY IT OUT (SINGLE PANEL + HAIRLINE BANDS + TWO-COLUMN ROUTING SLIP)
+       ========================================================================== */
+    .sim-band {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .prompt-input {
+      width: 100%;
+      background: var(--surface-well);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 13px;
+      border-radius: var(--r-md);
+      font-size: 0.9375rem;
+      font-weight: 500;
+      margin-bottom: 10px;
+      transition: border-color 0.12s ease;
+    }
+
+    .prompt-input:hover { border-color: var(--border-strong); }
+    .prompt-input:focus { border-color: var(--accent); outline: none; }
+
+    .sample-row {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
     }
-    .step-tab {
-      background: transparent;
-      border: 1px solid transparent;
-      color: var(--muted);
-      padding: 7px 12px;
-      border-radius: 9px;
-      cursor: pointer;
-      font-size: 13px;
+
+    .chip-btn {
+      background: var(--surface-well);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      padding: 5px 10px;
+      border-radius: var(--r-pill);
+      font-size: 0.78125rem;
       font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+    }
+
+    .chip-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .chip-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+
+    /* Critical Checkbox */
+    .critical-toggle {
+      font-family: var(--sans);
+      text-transform: none;
+      letter-spacing: 0;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
       display: inline-flex;
       align-items: center;
+      gap: 7px;
+      user-select: none;
+    }
+
+    .critical-toggle input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 2px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface-well);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      margin: 0;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .critical-toggle input[type="checkbox"]:checked {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .critical-toggle input[type="checkbox"]:checked::after {
+      content: "";
+      width: 8px;
+      height: 5px;
+      border-left: 1.75px solid var(--primary-fg);
+      border-bottom: 1.75px solid var(--primary-fg);
+      transform: rotate(-45deg) translate(0.5px, -1px);
+    }
+
+    /* Flat 3-Column Detent Slider Strip (Zero Nested Cards) */
+    .slider-strip {
+      margin-top: 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      background: var(--surface-well);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      overflow: hidden;
+    }
+
+    .sim-slider-cell {
+      padding: 12px 14px;
+      border-right: 1px solid var(--border);
+    }
+
+    .sim-slider-cell:last-child { border-right: none; }
+
+    .sim-slider-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 0.78125rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .sim-slider-head strong {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.75rem;
+      color: var(--text);
+    }
+
+    /* Mechanical Detent Range Slider */
+    .detent-wrap {
+      position: relative;
+      height: 22px;
+      display: flex;
+      align-items: center;
+    }
+
+    .detent-ticks {
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      top: 50%;
+      height: 12px;
+      transform: translateY(-50%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .detent-ticks span {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: var(--detent-mark);
+    }
+
+    .detent-ticks span:nth-child(1) { left: 25%; }
+    .detent-ticks span:nth-child(2) { left: 50%; }
+    .detent-ticks span:nth-child(3) { left: 75%; }
+
+    .detent-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      background: linear-gradient(
+        to right,
+        var(--slider-color, var(--accent)) 0%,
+        var(--slider-color, var(--accent)) var(--val, 50%),
+        var(--border) var(--val, 50%),
+        var(--border) 100%
+      );
+      position: relative;
+      z-index: 2;
+      cursor: pointer;
+      margin: 0;
+    }
+
+    .detent-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 16px;
+      border-radius: 2px;
+      background: var(--thumb-bg);
+      border: 1.5px solid var(--thumb-border);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+      cursor: ew-resize;
+      transition: transform 0.1s ease, background 0.1s ease;
+    }
+
+    .detent-range:hover::-webkit-slider-thumb {
+      background: var(--accent);
+      border-color: var(--accent);
+      box-shadow: none;
+    }
+
+    .detent-range::-moz-range-thumb {
+      width: 12px;
+      height: 16px;
+      border-radius: 2px;
+      background: var(--thumb-bg);
+      border: 1.5px solid var(--thumb-border);
+      cursor: ew-resize;
+    }
+
+    .detent-range:hover::-moz-range-thumb {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .detent-range::-moz-range-track {
+      height: 4px;
+      border-radius: 2px;
+      background: transparent;
+    }
+
+    /* Two-Column Routing Slip (Signature Component) */
+    .result-band {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .routing-slip {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 235px;
+    }
+
+    .slip-main {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .slip-classify {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .slip-eyebrow {
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ok);
+    }
+
+    .slip-eyebrow.danger { color: var(--danger); }
+
+    .slip-dispatch {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 9px;
+      line-height: 1.25;
+    }
+
+    .slip-why {
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+      margin: 0;
+      max-width: 68ch;
+      text-wrap: pretty;
+    }
+
+    .slip-trace {
+      margin-top: 2px;
+      padding-top: 9px;
+      border-top: 1px dashed var(--border);
+      font-family: var(--mono);
+      font-size: 0.71875rem;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .slip-trace-line {
+      display: flex;
+      align-items: baseline;
       gap: 8px;
     }
-    .step-tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
-    .step-tab.active {
-      background: var(--accent-soft);
-      border-color: rgba(108, 140, 255, 0.45);
-      color: #fff;
-    }
-    .step-num {
-      width: 20px; height: 20px; border-radius: 999px;
-      background: var(--surface-2); color: var(--muted);
-      font-size: 11px; font-weight: 800; display: grid; place-items: center;
-    }
-    .step-tab.active .step-num { background: var(--accent); color: #0b0e14; }
 
-    /* Main Container */
-    .wrap {
-      max-width: 980px;
-      margin: 0 auto;
-      padding: 28px 20px 70px;
+    .slip-trace-tag {
+      color: var(--warn);
+      font-weight: 700;
+      flex-shrink: 0;
     }
-    .page-header { margin-bottom: 22px; }
-    .page-header h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.02em; }
-    .page-header p { margin: 0; font-size: 14px; color: var(--muted); max-width: 720px; }
 
-    /* Footer */
+    .slip-telemetry {
+      border-left: 1px solid var(--border);
+      background: var(--surface-well);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .slip-telemetry-head {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.65625rem;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .telemetry-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.71875rem;
+    }
+
+    .telemetry-row:last-child { border-bottom: none; }
+
+    .telemetry-key {
+      color: var(--muted);
+      font-weight: 600;
+      letter-spacing: 0.05em;
+    }
+
+    .telemetry-val {
+      color: var(--text);
+      font-weight: 600;
+      text-align: right;
+    }
+
+    .telemetry-val.accent { color: var(--accent); }
+    .telemetry-val.ok { color: var(--ok); }
+    .telemetry-val.warn { color: var(--warn); }
+    .telemetry-val.danger { color: var(--danger); }
+
+    /* Collapsible Under-the-Hood Band */
+    .hood-band {
+      background: var(--surface-well);
+    }
+
+    .hood-details summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 12px 20px;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      user-select: none;
+      transition: color 0.12s ease, background 0.12s ease;
+    }
+
+    .hood-details summary::-webkit-details-marker { display: none; }
+    .hood-details summary:hover {
+      color: var(--text);
+      background: var(--surface-hover);
+    }
+
+    .hood-details summary .chevron-icon {
+      transition: transform 0.15s ease;
+    }
+
+    .hood-details[open] summary .chevron-icon {
+      transform: rotate(180deg);
+    }
+
+    .hood-details pre {
+      margin: 0;
+      padding: 14px 20px 18px;
+      border-top: 1px solid var(--border);
+      background: var(--bg);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      overflow-x: auto;
+    }
+
+    /* ==========================================================================
+       WIZARD FOOTER & TOAST
+       ========================================================================== */
     .wizard-footer {
-      margin-top: 28px;
+      margin-top: 26px;
       padding-top: 18px;
       border-top: 1px solid var(--border);
       display: flex;
@@ -163,606 +1814,169 @@
       align-items: center;
       gap: 12px;
     }
+
     .nav-btn {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 9px 16px;
-      border-radius: 9px;
-      font-size: 13.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .nav-btn:hover { border-color: var(--border-hover); }
-    .nav-btn.primary { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
-    .nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-
-    /* Primitives */
-    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-    @media (max-width: 760px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
-
-    .card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-    }
-    .pill {
+      color: var(--text);
+      padding: 8px 15px;
+      border-radius: var(--r-md);
+      font-size: 0.84375rem;
+      font-weight: 600;
+      cursor: pointer;
       display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 700;
-    }
-    .pill.ok { background: var(--ok-bg); color: var(--ok); }
-    .pill.warn { background: var(--warn-bg); color: var(--warn); }
-    .pill.danger { background: var(--danger-bg); color: var(--danger); }
-    .pill.claude { background: var(--claude-bg); color: var(--claude); }
-    .pill.agy { background: var(--agy-bg); color: var(--agy); }
-    .pill.muted { background: var(--surface-2); color: var(--muted); }
-    .pill.accent { background: var(--accent-soft); color: var(--accent); }
-    .pill.purple { background: var(--purple-bg); color: var(--purple); }
-
-    .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
-    .dot.claude { background: var(--claude); }
-    .dot.agy { background: var(--agy); }
-
-    .switch { position: relative; width: 40px; height: 22px; display: inline-block; }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider-toggle {
-      position: absolute; inset: 0; background: #2b3449; border-radius: 999px;
-      cursor: pointer; transition: background 0.15s ease;
-    }
-    .slider-toggle::before {
-      content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px;
-      border-radius: 50%; background: #fff; transition: transform 0.15s ease;
-    }
-    .switch input:checked + .slider-toggle { background: var(--ok); }
-    .switch input:checked + .slider-toggle::before { transform: translateX(18px); }
-
-    .sub-label {
-      font-size: 11.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-      margin-bottom: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    /* ==================== PAGE 1: HARNESSES ==================== */
-    .harness-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      transition: opacity 0.15s ease;
-    }
-    .harness-card.off { opacity: 0.45; }
-    .harness-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .harness-name {
-      display: flex; align-items: center; gap: 9px;
-      font-size: 16px; font-weight: 700;
-    }
-    .pool-block {
-      background: #10141d;
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 10px 12px;
-    }
-    .quota-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .meter {
-      height: 7px;
-      background: #090b10;
-      border-radius: 999px;
-      overflow: hidden;
-      margin: 7px 0;
-      position: relative;
-    }
-    .meter-fill { height: 100%; border-radius: 999px; transition: width 0.2s ease; }
-    .meter-tick {
-      position: absolute; top: 0; bottom: 0; width: 2px;
-      background: rgba(255, 255, 255, 0.72);
-    }
-    .discovered-box {
-      border-top: 1px solid var(--border);
-      padding-top: 12px;
-    }
-    .discovered-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .refresh-btn {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      color: var(--text);
-      border-radius: 7px;
-      padding: 4px 9px;
-      font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .refresh-btn:hover { border-color: var(--accent); }
-    .model-list {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .model-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      font-size: 12.5px;
-      padding: 5px 8px;
-      border-radius: 7px;
-      background: var(--surface-2);
-    }
-    .effort-list {
-      font-family: var(--mono);
-      font-size: 10.5px;
-      color: var(--muted);
-    }
-    .add-harness-card {
-      margin-top: 14px;
-      border: 1.5px dashed var(--border);
-      border-radius: var(--radius);
-      padding: 14px 18px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      color: var(--muted);
-      font-size: 13px;
-    }
-
-    /* ==================== PAGE 2: MASTER / DETAIL ROUTING LANES ==================== */
-    .md-layout {
-      display: grid;
-      grid-template-columns: 245px minmax(0, 1fr);
-      gap: 16px;
-      align-items: start;
-    }
-    @media (max-width: 780px) {
-      .md-layout { grid-template-columns: 1fr; }
-    }
-
-    .master-pane {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .master-item {
-      width: 100%;
-      text-align: left;
-      background: transparent;
-      border: 1px solid transparent;
-      border-radius: 9px;
-      padding: 11px 12px;
-      cursor: pointer;
-      color: var(--text);
-      transition: all 0.12s ease;
-    }
-    .master-item:hover { background: var(--surface-2); }
-    .master-item.active {
-      background: var(--accent-soft);
-      border-color: rgba(108, 140, 255, 0.5);
-    }
-    .master-name {
-      font-size: 14px;
-      font-weight: 700;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .master-meta {
-      font-size: 11.5px;
-      color: var(--muted);
-      margin-top: 3px;
-    }
-
-    .detail-pane {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 20px;
-    }
-    .detail-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 18px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--border);
-    }
-    .lane-name-input {
-      background: transparent;
-      border: 1px solid transparent;
-      color: var(--text);
-      font-size: 18px;
-      font-weight: 800;
-      padding: 4px 8px;
-      margin-left: -8px;
-      border-radius: 8px;
-      outline: none;
-      width: 100%;
-      max-width: 340px;
-    }
-    .lane-name-input:hover, .lane-name-input:focus {
-      background: #10141d;
-      border-color: var(--border-hover);
-    }
-
-    /* Tags */
-    .tags-box {
-      display: flex;
-      flex-wrap: wrap;
       align-items: center;
       gap: 7px;
-      padding: 10px 12px;
-      background: #10141d;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      margin-bottom: 20px;
+      transition: border-color 0.12s ease, background 0.12s ease;
     }
-    .tag-chip {
+
+    .nav-btn:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+    }
+
+    .nav-btn.primary {
+      background: var(--primary-bg);
+      border-color: var(--primary-bg);
+      color: var(--primary-fg);
+      font-weight: 700;
+    }
+
+    .nav-btn.primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    .nav-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .step-counter {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 50;
+      background: var(--shell-bg);
+      border: 1px solid var(--ok);
+      color: var(--shell-text);
+      padding: 10px 14px;
+      border-radius: var(--r-md);
+      font-size: 0.8125rem;
+      font-weight: 600;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      background: var(--accent-soft);
-      border: 1px solid rgba(108, 140, 255, 0.35);
-      color: #dbe5ff;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 12.5px;
-      font-weight: 600;
-    }
-    .tag-chip button {
-      background: transparent;
-      border: none;
-      color: #9cb2f0;
-      cursor: pointer;
-      padding: 0;
-      font-size: 14px;
-      line-height: 1;
-    }
-    .tag-chip button:hover { color: #fff; }
-    .tag-input {
-      background: transparent;
-      border: none;
-      color: var(--text);
-      font-size: 12.5px;
-      outline: none;
-      min-width: 130px;
-      padding: 4px 2px;
-    }
-    .tag-input::placeholder { color: #637089; }
-
-    /* Vertical Draggable Fallback Stack */
-    .fallback-stack {
-      display: flex;
-      flex-direction: column;
       gap: 8px;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(6px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
     }
-    .fb-row {
-      display: grid;
-      grid-template-columns: 22px 44px 140px minmax(150px, 1fr) 115px 28px;
-      align-items: center;
-      gap: 9px;
-      background: var(--surface-2);
-      border: 1.5px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-      cursor: grab;
-      transition: border-color 0.12s ease, background 0.12s ease, transform 0.12s ease, opacity 0.12s ease;
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
     }
-    @media (max-width: 680px) {
-      .fb-row {
-        grid-template-columns: 20px 38px 1fr 28px;
+
+    .toast-accent { color: var(--ok); }
+
+    /* ==========================================================================
+       RESPONSIVE BREAKPOINTS
+       ========================================================================== */
+    @media (max-width: 840px) {
+      .stepper {
+        display: flex;
+        overflow-x: auto;
+        padding: 0 16px;
+      }
+      .step-tab { flex: 0 0 auto; }
+      .md-layout { grid-template-columns: 1fr; }
+      .routing-slip { grid-template-columns: 1fr; }
+      .slip-telemetry {
+        border-left: none;
+        border-top: 1px solid var(--border);
       }
     }
-    .fb-row:hover { border-color: var(--border-hover); }
-    .fb-row.dragging { opacity: 0.42; cursor: grabbing; }
-    .fb-row.drag-over {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      transform: translateY(-1px);
-    }
-    .drag-handle {
-      color: #63718c;
-      font-size: 15px;
-      letter-spacing: -1px;
-      text-align: center;
-      user-select: none;
-    }
-    .rank-pill {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      font-weight: 800;
-      text-align: center;
-      padding: 3px 0;
-      border-radius: 6px;
-      background: #10141d;
-      color: var(--accent);
-    }
-    .fb-select {
-      width: 100%;
-      background: #10141d;
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 6px 8px;
-      border-radius: 7px;
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
-      outline: none;
-    }
-    .fb-select:focus { border-color: var(--accent); }
-    .fb-select:disabled { opacity: 0.45; cursor: not-allowed; }
-    .del-btn {
-      background: transparent;
-      border: none;
-      color: var(--muted);
-      cursor: pointer;
-      font-size: 16px;
-      line-height: 1;
-      padding: 4px;
-      border-radius: 6px;
-      display: grid;
-      place-items: center;
-    }
-    .del-btn:hover { background: var(--danger-bg); color: var(--danger); }
 
-    .ghost-btn {
-      background: transparent;
-      border: 1.5px dashed var(--border-hover);
-      color: var(--muted);
-      border-radius: 9px;
-      padding: 9px 12px;
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
-      width: 100%;
-    }
-    .ghost-btn:hover { border-color: var(--accent); color: var(--text); }
-
-    /* Page 3 & 4 Choice Cards */
-    .choice-card {
-      background: var(--surface);
-      border: 1.5px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .choice-card:hover { border-color: var(--border-hover); }
-    .choice-card.selected {
-      border-color: var(--accent);
-      background: linear-gradient(180deg, rgba(108, 140, 255, 0.13), rgba(108, 140, 255, 0.04));
-    }
-    .choice-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .choice-title { font-size: 15px; font-weight: 700; }
-    .choice-desc { font-size: 13px; color: var(--muted); margin: 0; }
-    .choice-example {
-      margin-top: auto;
-      padding-top: 10px;
-      border-top: 1px solid rgba(39, 48, 68, 0.8);
-      font-size: 12px;
-      color: #c7d3eb;
-    }
-    .info-panel {
-      margin-top: 16px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 15px 18px;
-      font-size: 13px;
-      color: #ced8eb;
-    }
-    .info-panel ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
-    .info-panel li { margin: 4px 0; }
-    .sysone-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-top: 12px;
-    }
-    .sysone-item {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
-    }
-    .sysone-item.active-installed {
-      border-color: rgba(52, 211, 153, 0.55);
-      background: rgba(52, 211, 153, 0.06);
-    }
-    .sysone-meta {
-      font-size: 12px;
-      color: var(--muted);
-      margin-top: 3px;
-    }
-    .mini-action-btn {
-      background: var(--accent-soft);
-      border: 1px solid var(--accent);
-      color: #fff;
-      border-radius: 8px;
-      padding: 6px 12px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .mini-action-btn:hover { background: var(--accent); color: #0b0e14; }
-    .mini-action-btn.secondary {
-      background: transparent;
-      border-color: var(--border-hover);
-      color: var(--muted);
-    }
-    .mini-action-btn.secondary:hover { color: var(--text); border-color: var(--text); }
-    .mini-action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .config-inline {
-      margin-top: 14px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px 16px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 12px;
-      font-size: 13px;
-    }
-    .config-inline input[type="text"], .config-inline select {
-      background: #0e1116;
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 7px 10px;
-      border-radius: 8px;
-      font-size: 13px;
-      min-width: 260px;
+    @media (max-width: 760px) {
+      .topbar-inner { padding: 10px 16px; }
+      .wrap { padding: 20px 16px 64px; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      .slider-strip { grid-template-columns: 1fr; }
+      .sim-slider-cell {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
+      .sim-slider-cell:last-child { border-bottom: none; }
+      .fb-row {
+        grid-template-columns: 20px 38px 1fr auto;
+      }
+      .fb-row select[data-fb-harness] { grid-column: 3 / 4; }
+      .fb-row select[data-fb-model] { grid-column: 1 / 4; }
+      .fb-row select[data-fb-effort] { grid-column: 1 / 4; }
+      .fb-row .fb-actions { grid-column: 4 / 5; grid-row: 1 / 2; }
+      .brand-sub { display: none; }
     }
 
-    /* Page 5: Try It Out */
-    .prompt-input {
-      width: 100%;
-      background: #0e1116;
-      border: 1.5px solid var(--border);
-      color: var(--text);
-      padding: 11px 14px;
-      border-radius: 10px;
-      font-size: 14px;
-      outline: none;
-      margin-bottom: 10px;
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+      }
     }
-    .prompt-input:focus { border-color: var(--accent); }
-    .sample-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
-    .chip-btn {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 5px 11px;
-      border-radius: 999px;
-      font-size: 12px;
-      cursor: pointer;
-    }
-    .chip-btn:hover { border-color: var(--accent); }
-    .chip-btn.active { background: var(--accent-soft); border-color: var(--accent); }
-
-    .sim-slider-box {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
-    }
-    .sim-slider-box label {
-      display: flex; justify-content: space-between;
-      font-size: 12px; color: var(--muted); margin-bottom: 6px;
-    }
-    .sim-slider-box label b { color: var(--text); font-family: var(--mono); }
-    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
-
-    .result-box {
-      margin-top: 16px;
-      background: linear-gradient(135deg, rgba(52, 211, 153, 0.11), rgba(96, 165, 250, 0.08));
-      border: 1px solid rgba(52, 211, 153, 0.45);
-      border-radius: 12px;
-      padding: 18px;
-    }
-    .result-step {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-      font-size: 13px; color: #d6e1f5;
-      margin-bottom: 10px; padding-bottom: 10px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    .result-main {
-      font-size: 20px; font-weight: 800;
-      display: flex; flex-wrap: wrap; align-items: center; gap: 9px;
-      margin: 4px 0 6px;
-    }
-    .result-why { font-size: 13.5px; color: #dbe5f7; margin: 0; }
-
-    details { margin-top: 14px; font-size: 12.5px; color: var(--muted); }
-    summary { cursor: pointer; font-weight: 600; }
-    pre {
-      background: #0b0d12;
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 12px;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: #cbd6ec;
-      overflow-x: auto;
-      margin: 10px 0 0;
-    }
-
-    .hidden { display: none !important; }
-    .toast {
-      position: fixed; bottom: 20px; right: 20px;
-      background: #1b2434; border: 1px solid var(--ok); color: #fff;
-      padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
-      opacity: 0; pointer-events: none; transform: translateY(8px); transition: all 0.2s ease;
-    }
-    .toast.show { opacity: 1; transform: translateY(0); }
   </style>
 </head>
 <body>
 
-  <!-- PERSISTENT TOP BAR + STEP NAV -->
+  <!-- PERSISTENT COMMITTED DARK SHELL + SEGMENTED 01-05 STEP RAIL -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="logo">MB</div>
-        <div>
+        <div class="logo" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="32" height="32" rx="4" fill="#f25c2a"/>
+            <path d="M7.5 23V9H11L16 15.5L21 9H24.5V23" stroke="#111214" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter"/>
+            <path d="M16 15.5V23" stroke="#111214" stroke-width="2.2" stroke-linecap="square"/>
+            <rect x="14.25" y="21.25" width="3.5" height="3.5" fill="#111214"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
           <h1>model-buddy</h1>
-          <span>Quota-aware harness &amp; model router</span>
+          <span class="brand-sub">Quota-aware harness &amp; model router</span>
         </div>
       </div>
+
       <div class="save-area">
-        <span class="dirty-indicator" id="dirtyIndicator"><span class="dirty-dot"></span> Unsaved changes</span>
-        <button class="save-btn" id="saveBtn">Save Configuration</button>
+        <span class="dirty-indicator" id="dirtyIndicator" role="status" aria-live="polite">
+          <span class="dirty-dot" aria-hidden="true"></span>
+          Unsaved changes
+        </span>
+        <button type="button" class="mode-btn" id="modeToggleBtn" aria-label="Switch to light mode" aria-pressed="false">
+          <span id="modeToggleIcon" aria-hidden="true"></span>
+          <span id="modeToggleLabel">Light</span>
+        </button>
+        <button type="button" class="save-btn" id="saveBtn">
+          <svg class="icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5"/></svg>
+          <span>Save Configuration</span>
+        </button>
       </div>
     </div>
-    <nav class="stepper-wrap">
+
+    <nav class="stepper-wrap" aria-label="Configuration steps">
       <div class="stepper" id="stepper">
-        <button class="step-tab active" data-step="0"><span class="step-num">1</span> Harnesses</button>
-        <button class="step-tab" data-step="1"><span class="step-num">2</span> Routing Lanes</button>
-        <button class="step-tab" data-step="2"><span class="step-num">3</span> Quota Policy</button>
-        <button class="step-tab" data-step="3"><span class="step-num">4</span> Decision Making</button>
-        <button class="step-tab" data-step="4"><span class="step-num">5</span> Try It Out</button>
+        <button type="button" class="step-tab active" data-step="0" aria-current="step"><span class="step-num">01</span><span>Harnesses</span></button>
+        <button type="button" class="step-tab" data-step="1"><span class="step-num">02</span><span>Routing Lanes</span></button>
+        <button type="button" class="step-tab" data-step="2"><span class="step-num">03</span><span>Quota Policy</span></button>
+        <button type="button" class="step-tab" data-step="3"><span class="step-num">04</span><span>Decision Making</span></button>
+        <button type="button" class="step-tab" data-step="4"><span class="step-num">05</span><span>Try It Out</span></button>
       </div>
     </nav>
   </header>
@@ -770,204 +1984,273 @@
   <main class="wrap">
 
     <!-- ==================== PAGE 1: HARNESSES ==================== -->
-    <section class="wizard-page" data-page="0">
+    <section class="wizard-page" data-page="0" aria-labelledby="heading-step-1">
       <div class="page-header">
-        <h2>1. Your Harnesses</h2>
-        <p>Enable your harnesses. Each harness automatically pulls its live model catalog, supported effort levels, and quota pools directly from the harness CLI/telemetry.</p>
+        <h2 id="heading-step-1">Your Harnesses</h2>
+        <p>Enable your harnesses. Each harness automatically pulls its live model catalog, supported effort levels, and quota pools directly from the harness CLI and local telemetry.</p>
       </div>
 
       <div class="grid-2" id="harnessGrid"></div>
 
-      <div class="add-harness-card">
-        <span><b>More harnesses:</b> Codex CLI, OpenRouter, or custom adapters plug into the same discovery interface.</span>
-        <span class="pill muted">Codex coming next</span>
+      <div class="add-harness-strip">
+        <span><strong>More harnesses:</strong> Codex CLI, OpenRouter, or custom shell adapters plug into the same discovery interface.</span>
+        <span class="pill muted mono">Codex coming next</span>
       </div>
     </section>
 
     <!-- ==================== PAGE 2: ROUTING LANES (MASTER / DETAIL) ==================== -->
-    <section class="wizard-page hidden" data-page="1">
+    <section class="wizard-page hidden" data-page="1" aria-labelledby="heading-step-2">
       <div class="page-header">
-        <h2>2. Routing Lanes</h2>
-        <p>Select a lane on the left to configure its <b>classification tags</b> and <b>vertical fallback order</b>. Drag rows up or down to set your 1st, 2nd, and 3rd choices.</p>
+        <h2 id="heading-step-2">Routing Lanes</h2>
+        <p>Select a lane on the left to configure its <strong>classification tags</strong> and <strong>vertical fallback order</strong>. Drag rows or use the up/down controls to set your 1st, 2nd, and 3rd choices.</p>
       </div>
 
       <div class="md-layout">
-        <!-- Master list -->
-        <aside class="master-pane" id="laneMaster"></aside>
-
-        <!-- Detail editor -->
-        <div class="detail-pane" id="laneDetail"></div>
+        <aside class="master-pane" id="laneMaster" aria-label="Routing lanes list"></aside>
+        <div class="detail-pane" id="laneDetail" aria-label="Selected routing lane editor"></div>
       </div>
     </section>
 
     <!-- ==================== PAGE 3: QUOTA POLICY ==================== -->
-    <section class="wizard-page hidden" data-page="2">
+    <section class="wizard-page hidden" data-page="2" aria-labelledby="heading-step-3">
       <div class="page-header">
-        <h2>3. Quota Policy</h2>
+        <h2 id="heading-step-3">Quota Policy</h2>
         <p>Tell <code>model-buddy</code> when to step down your vertical fallback list based on each harness quota pool's usage and time left before reset.</p>
       </div>
 
-      <div class="grid-3" id="policyCards">
-        <div class="choice-card" data-policy="spread">
+      <div class="grid-3" id="policyCards" role="group" aria-label="Quota pacing policy">
+        <button type="button" class="choice-card" data-policy="spread" aria-pressed="false">
           <div class="choice-top"><span class="choice-title">Spread Load</span></div>
           <p class="choice-desc">Balance work across harnesses early so you rarely get close to hitting limits.</p>
-          <div class="choice-example"><b>Example:</b> If Claude is ahead of pace at 60% on day 3, normal tasks automatically spill to your next fallback.</div>
-        </div>
+          <div class="choice-example"><strong>Example:</strong> If Claude is ahead of pace at 60% on day 3, normal tasks automatically spill to your next fallback.</div>
+        </button>
 
-        <div class="choice-card selected" data-policy="smart">
+        <button type="button" class="choice-card selected" data-policy="smart" aria-pressed="true">
           <div class="choice-top">
             <span class="choice-title">Smart Pace</span>
             <span class="pill ok">Recommended</span>
           </div>
           <p class="choice-desc">Use #1 freely while on pace. When a pool runs hot for the week, shift normal work to #2 and reserve the last ~20% for Critical work.</p>
-          <div class="choice-example"><b>Example:</b> At 80% used with 3.5 days left, routine tasks shift to Antigravity—while Critical tasks still use #1.</div>
-        </div>
+          <div class="choice-example"><strong>Example:</strong> At 80% used with 3.5 days left, routine tasks shift to Antigravity—while Critical tasks still use #1.</div>
+        </button>
 
-        <div class="choice-card" data-policy="quality">
+        <button type="button" class="choice-card" data-policy="quality" aria-pressed="false">
           <div class="choice-top"><span class="choice-title">Quality First</span></div>
           <p class="choice-desc">Stick with your #1 model until that quota pool is nearly maxed out (~90%), then fall back.</p>
-          <div class="choice-example"><b>Example:</b> Keeps using #1 even at 80% mid-week; only steps down near ~90% or a 5h burst cap.</div>
-        </div>
+          <div class="choice-example"><strong>Example:</strong> Keeps using #1 even at 80% mid-week; only steps down near ~90% or a 5h burst cap.</div>
+        </button>
       </div>
 
-      <div class="info-panel">
-        <b>Handled automatically under the hood (no knobs to tune):</b>
-        <ul>
-          <li><b>Per-pool tracking:</b> Antigravity's Gemini models and third-party Claude models are tracked in their own quota pools automatically.</li>
-          <li><b>5-hour burst protection:</b> A nearly full 5-hour window steps to the next fallback even if weekly usage is low.</li>
-          <li><b>Use-it-or-lose-it:</b> If a pool is at 80% but resets in a few hours, it won't hold back unnecessarily.</li>
-          <li><b>Parallel sub-agent smoothing:</b> Counts in-flight dispatches so parallel sub-agents don't all stampede one pool.</li>
+      <div class="spec-panel">
+        <div class="spec-head">
+          <span>Handled automatically under the hood (no knobs to tune)</span>
+          <span class="pill muted mono">ACTIVE BY DEFAULT</span>
+        </div>
+        <ul class="spec-list">
+          <li><strong>Per-pool tracking:</strong> Antigravity's Gemini models and third-party Claude models are tracked in their own quota pools automatically.</li>
+          <li><strong>5-hour burst protection:</strong> A nearly full 5-hour window steps to the next fallback even if weekly usage is low.</li>
+          <li><strong>Use-it-or-lose-it:</strong> If a pool is at 80% but resets in a few hours, it won't hold back unnecessarily.</li>
+          <li><strong>Parallel sub-agent smoothing:</strong> Counts in-flight dispatches so parallel sub-agents don't all stampede one pool.</li>
         </ul>
       </div>
     </section>
 
     <!-- ==================== PAGE 4: DECISION MAKING ==================== -->
-    <section class="wizard-page hidden" data-page="3">
+    <section class="wizard-page hidden" data-page="3" aria-labelledby="heading-step-4">
       <div class="page-header">
-        <h2>4. Decision Making (Task Classification)</h2>
-        <p>When a caller passes a free-text task description (instead of naming a lane), choose how <code>model-buddy</code> matches it against your <b>Lane Tags</b> from Step 2.</p>
+        <h2 id="heading-step-4">Decision Making (Task Classification)</h2>
+        <p>When a caller passes a free-text task description instead of naming a lane, choose how <code>model-buddy</code> matches it against your <strong>Lane Tags</strong> from Step 2.</p>
       </div>
 
-      <div class="grid-3" id="classifierCards">
-        <div class="choice-card selected" data-cls="deterministic">
+      <div class="grid-3" id="classifierCards" role="group" aria-label="Task classification method">
+        <button type="button" class="choice-card selected" data-cls="deterministic" aria-pressed="true">
           <div class="choice-top">
             <span class="choice-title">Fast Rules</span>
-            <span class="pill ok">~1ms · $0</span>
+            <span class="pill ok mono">~1ms · $0</span>
           </div>
           <p class="choice-desc">Matches incoming text directly against your lane tags and explicit flags. Pure Go, instant, zero cost.</p>
           <div class="choice-example">Best for deterministic tools and agents passing clear keywords or tags.</div>
-        </div>
+        </button>
 
-        <div class="choice-card" data-cls="system_one">
+        <button type="button" class="choice-card" data-cls="system_one" aria-pressed="false">
           <div class="choice-top">
             <span class="choice-title">System One</span>
-            <span class="pill agy">~80ms · $0</span>
+            <span class="pill agy mono">~80ms · $0</span>
           </div>
           <p class="choice-desc">Sends the prompt + your lanes &amp; tags to a non-autoregressive decision model (e.g. local OpenJev / Laya, or hosted Jev API) for calibrated choices.</p>
           <div class="choice-example">Understands intent &amp; synonyms in milliseconds—zero cloud quota when run locally.</div>
-        </div>
+        </button>
 
-        <div class="choice-card" data-cls="llm">
+        <button type="button" class="choice-card" data-cls="llm" aria-pressed="false">
           <div class="choice-top">
             <span class="choice-title">Harness LLM</span>
-            <span class="pill claude">~1-2s · quota</span>
+            <span class="pill claude mono">~1-2s · quota</span>
           </div>
           <p class="choice-desc">Asks a fast model from one of your enabled harnesses to classify messy, ambiguous task descriptions.</p>
           <div class="choice-example">Zero extra local setup—uses a fast model already discovered in Step 1.</div>
+        </button>
+      </div>
+
+      <div id="clsPanelDet" class="spec-panel">
+        <div class="spec-head">
+          <span>Active Tag Index (built automatically from your Routing Lanes)</span>
+          <span class="pill ok mono">LIVE SYNC</span>
         </div>
+        <div id="tagSummaryList"></div>
       </div>
 
-      <div id="clsPanelDet" class="info-panel">
-        <b>Active Tag Index (built automatically from your Routing Lanes):</b>
-        <div id="tagSummaryList" style="margin-top:8px; display:flex; flex-direction:column; gap:6px; font-size:12.5px;"></div>
-      </div>
-
-      <div id="clsPanelSysOne" class="info-panel hidden" style="margin-top:14px;">
-        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
-          <div>
-            <b>System One Models</b>
-            <span id="sysOneStatusPill" class="pill warn" style="margin-left:8px;">None installed</span>
+      <div id="clsPanelSysOne" class="spec-panel hidden">
+        <div class="spec-head">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <span>System One Models</span>
+            <span id="sysOneStatusPill" class="pill warn">None installed</span>
           </div>
-          <span style="font-size:12px; color:var(--muted);">Auto-falls back to Fast Rules if unreachable</span>
+          <span class="sub-hint">Auto-falls back to Fast Rules if unreachable</span>
         </div>
-        <div id="sysOneInstallList" class="sysone-list"></div>
+        <div id="sysOneInstallList"></div>
       </div>
 
-      <div id="clsPanelLlm" class="config-inline hidden">
-        <span><b>Fast classifier model:</b></span>
-        <select id="llmClsModel"></select>
-        <span style="color:var(--muted); font-size:12px;">Auto-falls back to Fast Rules if unavailable.</span>
+      <div id="clsPanelLlm" class="spec-panel hidden">
+        <div class="spec-head">
+          <span>Harness LLM Classifier Configuration</span>
+          <span class="sub-hint">Auto-falls back to Fast Rules if unavailable</span>
+        </div>
+        <div class="llm-config-band">
+          <label for="llmClsModel" style="font-weight:600;">Fast classifier model:</label>
+          <select id="llmClsModel" class="ap-select"></select>
+        </div>
       </div>
     </section>
 
     <!-- ==================== PAGE 5: TRY IT OUT ==================== -->
-    <section class="wizard-page hidden" data-page="4">
+    <section class="wizard-page hidden" data-page="4" aria-labelledby="heading-step-5">
       <div class="page-header">
-        <h2>5. Try It Out</h2>
+        <h2 id="heading-step-5">Try It Out</h2>
         <p>Type a real sub-agent prompt and adjust simulated quota pools to verify your lanes, tags, vertical fallback order, and quota policy work end-to-end.</p>
       </div>
 
-      <div class="card">
-        <div class="sub-label"><span>What is the sub-agent trying to accomplish?</span></div>
-        <input type="text" class="prompt-input" id="testPrompt" value="Debug race condition in OAuth token refresh and redesign architecture" placeholder="Type any task description..." />
-        <div class="sample-row" id="samplePrompts">
-          <button class="chip-btn" data-prompt="Debug race condition in OAuth token refresh and redesign architecture">Hard: Debug &amp; architecture</button>
-          <button class="chip-btn" data-prompt="Write unit tests and refactor the billing checkout handler">Everyday: Tests &amp; refactor</button>
-          <button class="chip-btn" data-prompt="Quick file search to summarize where config.yaml is loaded">Quick: Search &amp; summary</button>
-        </div>
-
-        <div class="sub-label" style="margin-top:6px;">
-          <span>Simulated Quota Pools</span>
-          <label style="text-transform:none; letter-spacing:0; font-weight:600; color:var(--text); cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
-            <input type="checkbox" id="simCritical" /> Mark task as <b>Critical</b>
-          </label>
-        </div>
-
-        <div class="sample-row" id="scenarioRow">
-          <button class="chip-btn" data-scen="fresh">Normal day (all cool)</button>
-          <button class="chip-btn active" data-scen="hot">Claude Code 80% · 3.5d left</button>
-          <button class="chip-btn" data-scen="resetting">Claude Code 80% · resets tonight</button>
-          <button class="chip-btn" data-scen="burst">Claude Code 5h burst full (92%)</button>
-        </div>
-
-        <div class="grid-3">
-          <div class="sim-slider-box">
-            <label><span>Claude Code</span><b id="lblSimClaude">80% · 3.5d left</b></label>
-            <input type="range" id="simClaudeUsed" min="0" max="100" value="80" />
+      <div class="panel">
+        <!-- Band 1: Task Prompt -->
+        <div class="sim-band">
+          <div class="sub-label">
+            <label for="testPrompt">What is the sub-agent trying to accomplish?</label>
+            <span class="sub-hint">Free-text prompt input</span>
           </div>
-          <div class="sim-slider-box">
-            <label><span>Antigravity · Gemini Pool</span><b id="lblSimAgyGemini">30% · 3.5d left</b></label>
-            <input type="range" id="simAgyGeminiUsed" min="0" max="100" value="30" />
-          </div>
-          <div class="sim-slider-box">
-            <label><span>Antigravity · Claude Pool</span><b id="lblSimAgyClaude">45% · 3.5d left</b></label>
-            <input type="range" id="simAgyClaudeUsed" min="0" max="100" value="45" />
+          <input type="text" class="prompt-input" id="testPrompt" value="Debug race condition in OAuth token refresh and redesign architecture" placeholder="Type any task description..." aria-label="Task prompt description" />
+          <div class="sample-row" id="samplePrompts">
+            <button type="button" class="chip-btn" data-prompt="Debug race condition in OAuth token refresh and redesign architecture">Hard: Debug &amp; architecture</button>
+            <button type="button" class="chip-btn" data-prompt="Write unit tests and refactor the billing checkout handler">Everyday: Tests &amp; refactor</button>
+            <button type="button" class="chip-btn" data-prompt="Quick file search to summarize where config.yaml is loaded">Quick: Search &amp; summary</button>
           </div>
         </div>
 
-        <div class="result-box" id="resultBox"></div>
+        <!-- Band 2: Simulated Quota Pools + Mechanical Detent Sliders -->
+        <div class="sim-band">
+          <div class="sub-label">
+            <span>Simulated Quota Pools</span>
+            <label class="critical-toggle">
+              <input type="checkbox" id="simCritical" />
+              <span>Mark task as <strong>Critical</strong></span>
+            </label>
+          </div>
 
-        <details>
-          <summary>Peek under the hood (CLI JSON response &amp; config.yaml)</summary>
-          <pre id="underHood"></pre>
-        </details>
+          <div class="sample-row" id="scenarioRow" role="group" aria-label="Quota scenario presets">
+            <button type="button" class="chip-btn" data-scen="fresh" aria-pressed="false">Normal day (all cool)</button>
+            <button type="button" class="chip-btn active" data-scen="hot" aria-pressed="true">Claude Code 80% · 3.5d left</button>
+            <button type="button" class="chip-btn" data-scen="resetting" aria-pressed="false">Claude Code 80% · resets tonight</button>
+            <button type="button" class="chip-btn" data-scen="burst" aria-pressed="false">Claude Code 5h burst full (92%)</button>
+          </div>
+
+          <div class="slider-strip">
+            <div class="sim-slider-cell">
+              <div class="sim-slider-head">
+                <label for="simClaudeUsed">Claude Code</label>
+                <strong id="lblSimClaude">80% · 3.5d left</strong>
+              </div>
+              <div class="detent-wrap">
+                <div class="detent-ticks" aria-hidden="true"><span></span><span></span><span></span></div>
+                <input type="range" class="detent-range" id="simClaudeUsed" min="0" max="100" value="80" style="--slider-color: var(--claude); --val: 80%;" aria-label="Claude Code weekly quota usage percentage" />
+              </div>
+            </div>
+
+            <div class="sim-slider-cell">
+              <div class="sim-slider-head">
+                <label for="simAgyGeminiUsed">Antigravity · Gemini Pool</label>
+                <strong id="lblSimAgyGemini">30% · 3.5d left</strong>
+              </div>
+              <div class="detent-wrap">
+                <div class="detent-ticks" aria-hidden="true"><span></span><span></span><span></span></div>
+                <input type="range" class="detent-range" id="simAgyGeminiUsed" min="0" max="100" value="30" style="--slider-color: var(--agy); --val: 30%;" aria-label="Antigravity Gemini pool weekly quota usage percentage" />
+              </div>
+            </div>
+
+            <div class="sim-slider-cell">
+              <div class="sim-slider-head">
+                <label for="simAgyClaudeUsed">Antigravity · Claude Pool</label>
+                <strong id="lblSimAgyClaude">45% · 3.5d left</strong>
+              </div>
+              <div class="detent-wrap">
+                <div class="detent-ticks" aria-hidden="true"><span></span><span></span><span></span></div>
+                <input type="range" class="detent-range" id="simAgyClaudeUsed" min="0" max="100" value="45" style="--slider-color: var(--pool3); --val: 45%;" aria-label="Antigravity Claude pool weekly quota usage percentage" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Band 3: Two-Column Routing Slip -->
+        <div class="result-band" id="resultBox" aria-live="polite"></div>
+
+        <!-- Band 4: Collapsible CLI JSON & YAML -->
+        <div class="hood-band">
+          <details class="hood-details">
+            <summary>
+              <svg class="icon chevron-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+              <span>Peek under the hood (CLI JSON response &amp; config.yaml)</span>
+            </summary>
+            <pre id="underHood"></pre>
+          </details>
+        </div>
       </div>
     </section>
 
     <!-- WIZARD FOOTER -->
     <footer class="wizard-footer">
-      <button class="nav-btn" id="prevBtn">← Back</button>
-      <span style="font-size:12.5px; color:var(--muted);" id="stepCounter">Step 1 of 5</span>
-      <button class="nav-btn primary" id="nextBtn">Next: Routing Lanes →</button>
+      <button type="button" class="nav-btn" id="prevBtn"></button>
+      <span class="step-counter" id="stepCounter">Step 01 of 05</span>
+      <button type="button" class="nav-btn primary" id="nextBtn"></button>
     </footer>
   </main>
 
-  <div class="toast" id="toast">Configuration saved to ~/.config/model-buddy/config.yaml</div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
     const STEPS = ['Harnesses', 'Routing Lanes', 'Quota Policy', 'Decision Making', 'Try It Out'];
 
-    // Dynamically discovered harness catalogs (mirrors actual CLI output!)
+    // Consistent 1.75px-stroke inline SVG icon library (zero Unicode icon glyphs)
+    const SVG_ATTR = 'class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+    const ICONS = {
+      refresh: `<svg width="13" height="13" ${SVG_ATTR}><path d="M13.2 8a5.2 5.2 0 1 1-1.4-3.55"/><path d="M13.2 2.8v2.6h-2.6"/></svg>`,
+      grip: `<svg width="14" height="14" ${SVG_ATTR}><circle cx="5.75" cy="4" r="0.75" fill="currentColor" stroke="none"/><circle cx="10.25" cy="4" r="0.75" fill="currentColor" stroke="none"/><circle cx="5.75" cy="8" r="0.75" fill="currentColor" stroke="none"/><circle cx="10.25" cy="8" r="0.75" fill="currentColor" stroke="none"/><circle cx="5.75" cy="12" r="0.75" fill="currentColor" stroke="none"/><circle cx="10.25" cy="12" r="0.75" fill="currentColor" stroke="none"/></svg>`,
+      x: `<svg width="12" height="12" ${SVG_ATTR}><path d="M4 4l8 8M12 4l-8 8"/></svg>`,
+      plus: `<svg width="13" height="13" ${SVG_ATTR}><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>`,
+      arrowLeft: `<svg width="14" height="14" ${SVG_ATTR}><path d="M12.5 8H3.5M7 4.5L3.5 8 7 11.5"/></svg>`,
+      arrowRight: `<svg width="14" height="14" ${SVG_ATTR}><path d="M3.5 8h9M9 4.5L12.5 8 9 11.5"/></svg>`,
+      check: `<svg width="14" height="14" ${SVG_ATTR}><path d="M3 8.5L6.5 12L13 4.5"/></svg>`,
+      chevronUp: `<svg width="13" height="13" ${SVG_ATTR}><path d="M4 10l4-4 4 4"/></svg>`,
+      chevronDown: `<svg width="13" height="13" ${SVG_ATTR}><path d="M4 6l4 4 4-4"/></svg>`,
+      sun: `<svg width="14" height="14" ${SVG_ATTR}><circle cx="8" cy="8" r="2.75"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/></svg>`,
+      moon: `<svg width="14" height="14" ${SVG_ATTR}><path d="M13 9.7A5.4 5.4 0 0 1 6.3 3a5.4 5.4 0 1 0 6.7 6.7Z"/></svg>`
+    };
+
+    function escHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Dynamically discovered harness catalogs (mirrors actual CLI output)
     const HARNESS_CATALOG = {
       'claude-code': {
         id: 'claude-code',
@@ -1041,7 +2324,7 @@
         id: 'jev-api',
         name: 'Hosted Jev API (TypeSafe AI / OpenRouter)',
         badge: 'No download',
-        badgeCls: 'purple',
+        badgeCls: 'pool3',
         runtime: 'Cloud API · typesafe/jev-latest',
         size: '0 MB',
         latency: '~150ms · API $',
@@ -1050,8 +2333,10 @@
     ];
 
     const state = {
+      mode: 'dark',
       step: 0,
       dirty: false,
+      addingLane: false,
       selectedLaneId: 'hard',
       enabled: { 'claude-code': true, 'antigravity': true },
       lastSynced: { 'claude-code': 'just now', 'antigravity': 'just now' },
@@ -1103,6 +2388,20 @@
     };
 
     let dragFromIdx = null;
+    let toastTimer = null;
+
+    function applyMode(mode) {
+      state.mode = mode === 'light' ? 'light' : 'dark';
+      document.documentElement.dataset.mode = state.mode;
+      const btn = document.getElementById('modeToggleBtn');
+      const iconEl = document.getElementById('modeToggleIcon');
+      const labelEl = document.getElementById('modeToggleLabel');
+      const isLight = state.mode === 'light';
+      btn.setAttribute('aria-pressed', String(isLight));
+      btn.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
+      iconEl.innerHTML = isLight ? ICONS.moon : ICONS.sun;
+      labelEl.textContent = isLight ? 'Dark' : 'Light';
+    }
 
     function markDirty() {
       state.dirty = true;
@@ -1185,13 +2484,13 @@
         const h = HARNESS_CATALOG[fb.harness];
         const m = getModelMeta(fb.harness, fb.model);
         if (!state.enabled[fb.harness]) {
-          skipped.push({ fb, h, m, why: `${h.name} is disabled` });
+          skipped.push({ rank: i + 1, fb, h, m, why: `${h.name} is disabled` });
           continue;
         }
         const ps = poolState(m.pool);
         const whySkip = shouldSkip(ps, state.sim.critical);
         if (whySkip) {
-          skipped.push({ fb, h, m, why: whySkip });
+          skipped.push({ rank: i + 1, fb, h, m, why: whySkip });
           continue;
         }
         return { cls, winner: { fb, h, m, ps }, index: i, skipped };
@@ -1208,15 +2507,28 @@
     // --- Renderers ---
     function renderNavigation() {
       document.querySelectorAll('.step-tab').forEach(btn => {
-        btn.classList.toggle('active', Number(btn.dataset.step) === state.step);
+        const isActive = Number(btn.dataset.step) === state.step;
+        btn.classList.toggle('active', isActive);
+        if (isActive) btn.setAttribute('aria-current', 'step');
+        else btn.removeAttribute('aria-current');
       });
       document.querySelectorAll('.wizard-page').forEach(pg => {
         pg.classList.toggle('hidden', Number(pg.dataset.page) !== state.step);
       });
-      document.getElementById('prevBtn').disabled = state.step === 0;
-      document.getElementById('stepCounter').textContent = `Step ${state.step + 1} of ${STEPS.length}`;
-      document.getElementById('nextBtn').textContent =
-        state.step === STEPS.length - 1 ? 'Save & Finish ✓' : `Next: ${STEPS[state.step + 1]} →`;
+
+      const prevBtn = document.getElementById('prevBtn');
+      prevBtn.disabled = state.step === 0;
+      prevBtn.innerHTML = `${ICONS.arrowLeft}<span>Back</span>`;
+
+      document.getElementById('stepCounter').textContent =
+        `Step 0${state.step + 1} of 0${STEPS.length}`;
+
+      const nextBtn = document.getElementById('nextBtn');
+      if (state.step === STEPS.length - 1) {
+        nextBtn.innerHTML = `<span>Save &amp; Finish</span>${ICONS.check}`;
+      } else {
+        nextBtn.innerHTML = `<span>Next: ${escHtml(STEPS[state.step + 1])}</span>${ICONS.arrowRight}`;
+      }
     }
 
     function renderHarnesses() {
@@ -1225,23 +2537,24 @@
 
       Object.values(HARNESS_CATALOG).forEach(h => {
         const enabled = state.enabled[h.id];
-        const card = document.createElement('div');
-        card.className = 'harness-card' + (enabled ? '' : ' off');
+        const card = document.createElement('section');
+        card.className = 'harness-panel' + (enabled ? '' : ' off');
+        card.setAttribute('aria-label', `${h.name} harness configuration`);
 
         const poolsHtml = h.pools.map(p => {
           const ps = poolState(p.id);
-          const color = h.id === 'claude-code' ? 'var(--claude)' : (p.id === 'agy-gemini' ? 'var(--agy)' : 'var(--purple)');
+          const color = h.id === 'claude-code' ? 'var(--claude)' : (p.id === 'agy-gemini' ? 'var(--agy)' : 'var(--pool3)');
           return `
-            <div class="pool-block">
+            <div class="pool-band">
               <div class="quota-row">
-                <b style="color:var(--text);">${p.label}</b>
-                <span class="pill ${ps.pillClass}">${ps.label}</span>
+                <span class="quota-pool-name">${escHtml(p.label)}</span>
+                <span class="pill ${ps.pillClass}">${escHtml(ps.label)}</span>
               </div>
-              <div class="meter">
+              <div class="meter" role="meter" aria-label="${escHtml(p.label)} weekly quota usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${ps.used}">
                 <div class="meter-fill" style="width:${ps.used}%; background:${color};"></div>
                 <div class="meter-tick" style="left:${Math.round(ps.elapsedFrac * 100)}%;" title="Elapsed time in 7d window"></div>
               </div>
-              <div class="quota-row" style="font-size:11.5px;">
+              <div class="quota-row quota-meta">
                 <span>${ps.used}% used · resets in ${ps.daysLeft.toFixed(1)}d</span>
                 <span>5h burst: ${ps.burst5h}%</span>
               </div>
@@ -1251,24 +2564,30 @@
 
         const modelsHtml = h.models.map(m => `
           <div class="model-row">
-            <span>${m.label}</span>
-            <span class="effort-list">${m.efforts.length ? m.efforts.join(' · ') : 'fixed'}</span>
+            <span class="model-label">${escHtml(m.label)}</span>
+            <span class="effort-list">${m.efforts.length ? escHtml(m.efforts.join(' · ')) : 'fixed'}</span>
           </div>
         `).join('');
 
         card.innerHTML = `
-          <div class="harness-top">
-            <div class="harness-name"><span class="dot ${h.dotClass}"></span> ${h.name}</div>
-            <label class="switch">
-              <input type="checkbox" data-htoggle="${h.id}" ${enabled ? 'checked' : ''} />
+          <div class="harness-head">
+            <div class="harness-ident">
+              <span class="swatch ${h.dotClass}" aria-hidden="true"></span>
+              <div>
+                <div class="harness-title">${escHtml(h.name)}</div>
+                <div class="harness-source">${escHtml(h.sourceLabel)}</div>
+              </div>
+            </div>
+            <label class="switch" title="Enable or disable ${escHtml(h.name)}">
+              <input type="checkbox" data-htoggle="${h.id}" ${enabled ? 'checked' : ''} aria-label="Enable ${escHtml(h.name)}" />
               <span class="slider-toggle"></span>
             </label>
           </div>
           ${poolsHtml}
-          <div class="discovered-box">
+          <div class="discovered-band">
             <div class="discovered-head">
-              <span>Pulled from <code>${h.discoveryCmd}</code> (${h.models.length} models · ${state.lastSynced[h.id]})</span>
-              <button class="refresh-btn" data-refresh="${h.id}">↻ Refresh</button>
+              <span>Pulled from <code>${escHtml(h.discoveryCmd)}</code> (<span class="tabular">${h.models.length}</span> models · <span class="tabular">${escHtml(state.lastSynced[h.id])}</span>)</span>
+              <button type="button" class="btn-secondary" data-refresh="${h.id}" aria-label="Refresh discovered models for ${escHtml(h.name)}">${ICONS.refresh}<span>Refresh</span></button>
             </div>
             <div class="model-list">${modelsHtml}</div>
           </div>
@@ -1279,9 +2598,11 @@
       grid.querySelectorAll('[data-htoggle]').forEach(inp => {
         inp.onchange = () => {
           state.enabled[inp.dataset.htoggle] = inp.checked;
-          markDirty(); renderAll();
+          markDirty();
+          renderAll();
         };
       });
+
       grid.querySelectorAll('[data-refresh]').forEach(btn => {
         btn.onclick = () => {
           const hid = btn.dataset.refresh;
@@ -1293,6 +2614,30 @@
       });
     }
 
+    function commitNewLane(rawName) {
+      const trimmed = (rawName || '').trim();
+      if (!trimmed) return;
+      let baseId = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'custom-lane';
+      let id = baseId;
+      let n = 2;
+      while (state.lanes.some(l => l.id === id)) {
+        id = `${baseId}-${n++}`;
+      }
+      state.lanes.push({
+        id,
+        name: trimmed,
+        tags: [id],
+        fallbacks: [
+          { harness: 'claude-code', model: 'sonnet', effort: 'medium' },
+          { harness: 'antigravity', model: 'gemini-4-carbon', effort: 'medium' }
+        ]
+      });
+      state.addingLane = false;
+      state.selectedLaneId = id;
+      markDirty();
+      renderAll();
+    }
+
     function renderLanes() {
       const master = document.getElementById('laneMaster');
       const detail = document.getElementById('laneDetail');
@@ -1301,119 +2646,181 @@
         state.selectedLaneId = state.lanes[0].id;
       }
 
-      // Master List
-      master.innerHTML = state.lanes.map(l => `
-        <button class="master-item ${l.id === state.selectedLaneId ? 'active' : ''}" data-selectlane="${l.id}">
+      const masterItemsHtml = state.lanes.map(l => {
+        const isActive = l.id === state.selectedLaneId;
+        return `
+        <button type="button" class="master-item ${isActive ? 'active' : ''}" data-selectlane="${escHtml(l.id)}" aria-current="${isActive ? 'true' : 'false'}">
           <div class="master-name">
-            <span>${l.name}</span>
+            <span>${escHtml(l.name)}</span>
+            ${isActive ? '<span class="master-active-dot" aria-hidden="true"></span>' : ''}
           </div>
-          <div class="master-meta">${l.tags.length} tags · ${l.fallbacks.length} fallback${l.fallbacks.length === 1 ? '' : 's'}</div>
+          <div class="master-meta">${l.tags.length} tag${l.tags.length === 1 ? '' : 's'} · ${l.fallbacks.length} fallback${l.fallbacks.length === 1 ? '' : 's'}</div>
         </button>
-      `).join('') + `<button class="ghost-btn" id="addLaneBtn" style="margin-top:6px;">+ Add Custom Lane</button>`;
+      `;
+      }).join('');
+
+      const addLaneAreaHtml = state.addingLane
+        ? `
+          <form class="inline-add-lane" id="inlineAddLaneForm">
+            <input type="text" id="newLaneNameInput" placeholder="e.g. Frontend, Migrations..." aria-label="New custom lane name" autocomplete="off" />
+            <div class="inline-add-actions">
+              <button type="submit" class="btn-accent-outline" id="confirmAddLaneBtn">${ICONS.check}<span>Add</span></button>
+              <button type="button" class="btn-secondary" id="cancelAddLaneBtn">${ICONS.x}<span>Cancel</span></button>
+            </div>
+          </form>
+        `
+        : `<button type="button" class="btn-ghost-dashed" id="addLaneBtn">${ICONS.plus}<span>Add Custom Lane</span></button>`;
+
+      master.innerHTML = `
+        <div class="master-head">Lanes (<span class="tabular">${state.lanes.length}</span>)</div>
+        <div class="master-list">${masterItemsHtml}</div>
+        <div class="master-footer">${addLaneAreaHtml}</div>
+      `;
 
       master.querySelectorAll('[data-selectlane]').forEach(btn => {
-        btn.onclick = () => { state.selectedLaneId = btn.dataset.selectlane; renderLanes(); };
+        btn.onclick = () => {
+          state.selectedLaneId = btn.dataset.selectlane;
+          renderLanes();
+        };
       });
-      document.getElementById('addLaneBtn').onclick = () => {
-        const name = prompt('New lane name (e.g. Frontend, Code Review, Migrations):');
-        if (!name || !name.trim()) return;
-        const id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        state.lanes.push({
-          id,
-          name: name.trim(),
-          tags: [id],
-          fallbacks: [
-            { harness: 'claude-code', model: 'sonnet', effort: 'medium' },
-            { harness: 'antigravity', model: 'gemini-4-carbon', effort: 'medium' }
-          ]
-        });
-        state.selectedLaneId = id;
-        markDirty(); renderAll();
-      };
+
+      if (state.addingLane) {
+        const form = document.getElementById('inlineAddLaneForm');
+        const inp = document.getElementById('newLaneNameInput');
+        const cancelBtn = document.getElementById('cancelAddLaneBtn');
+        setTimeout(() => inp?.focus(), 0);
+        form.onsubmit = e => {
+          e.preventDefault();
+          commitNewLane(inp.value);
+        };
+        inp.onkeydown = e => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            state.addingLane = false;
+            renderLanes();
+            setTimeout(() => document.getElementById('addLaneBtn')?.focus(), 0);
+          }
+        };
+        cancelBtn.onclick = () => {
+          state.addingLane = false;
+          renderLanes();
+          setTimeout(() => document.getElementById('addLaneBtn')?.focus(), 0);
+        };
+      } else {
+        document.getElementById('addLaneBtn').onclick = () => {
+          state.addingLane = true;
+          renderLanes();
+        };
+      }
 
       // Detail Pane for selected lane
       const lane = state.lanes.find(l => l.id === state.selectedLaneId);
       const isCustom = state.lanes.indexOf(lane) >= 3;
 
       const tagsHtml = lane.tags.map((t, ti) =>
-        `<span class="tag-chip">${t}<button title="Remove tag" data-rmtag="${ti}">×</button></span>`
+        `<span class="tag-chip"><span>${escHtml(t)}</span><button type="button" title="Remove tag ${escHtml(t)}" aria-label="Remove tag ${escHtml(t)}" data-rmtag="${ti}">${ICONS.x}</button></span>`
       ).join('');
 
       const fbRowsHtml = lane.fallbacks.map((fb, idx) => {
         const ord = idx === 0 ? '1st' : idx === 1 ? '2nd' : idx === 2 ? '3rd' : (idx + 1) + 'th';
         const harnessOpts = Object.values(HARNESS_CATALOG).map(h =>
-          `<option value="${h.id}" ${h.id === fb.harness ? 'selected' : ''}>${h.name}</option>`
+          `<option value="${h.id}" ${h.id === fb.harness ? 'selected' : ''}>${escHtml(h.name)}</option>`
         ).join('');
         const hObj = HARNESS_CATALOG[fb.harness];
         const modelOpts = hObj.models.map(m =>
-          `<option value="${m.id}" ${m.id === fb.model ? 'selected' : ''}>${m.label}</option>`
+          `<option value="${m.id}" ${m.id === fb.model ? 'selected' : ''}>${escHtml(m.label)}</option>`
         ).join('');
         const mObj = getModelMeta(fb.harness, fb.model);
         const effortOpts = mObj.efforts.length
-          ? mObj.efforts.map(e => `<option value="${e}" ${e === fb.effort ? 'selected' : ''}>Effort: ${e}</option>`).join('')
+          ? mObj.efforts.map(e => `<option value="${e}" ${e === fb.effort ? 'selected' : ''}>Effort: ${escHtml(e)}</option>`).join('')
           : `<option value="">Effort: fixed</option>`;
+
+        const isFirst = idx === 0;
+        const isLast = idx === lane.fallbacks.length - 1;
 
         return `
           <div class="fb-row" draggable="true" data-idx="${idx}">
-            <span class="drag-handle" title="Drag to reorder">⋮⋮</span>
+            <span class="drag-handle" title="Drag to reorder" aria-hidden="true">${ICONS.grip}</span>
             <span class="rank-pill">${ord}</span>
-            <select class="fb-select" data-fb-harness="${idx}">${harnessOpts}</select>
-            <select class="fb-select" data-fb-model="${idx}">${modelOpts}</select>
-            <select class="fb-select" data-fb-effort="${idx}" ${mObj.efforts.length ? '' : 'disabled'}>${effortOpts}</select>
-            ${lane.fallbacks.length > 1
-              ? `<button class="del-btn" title="Remove fallback" data-rmfb="${idx}">×</button>`
-              : `<span></span>`}
+            <select class="ap-select" data-fb-harness="${idx}" aria-label="Fallback ${ord} harness">${harnessOpts}</select>
+            <select class="ap-select" data-fb-model="${idx}" aria-label="Fallback ${ord} model">${modelOpts}</select>
+            <select class="ap-select" data-fb-effort="${idx}" aria-label="Fallback ${ord} effort level" ${mObj.efforts.length ? '' : 'disabled'}>${effortOpts}</select>
+            <div class="fb-actions">
+              <button type="button" class="icon-btn" data-move-up="${idx}" title="Move up" aria-label="Move ${ord} fallback up" ${isFirst ? 'disabled' : ''}>${ICONS.chevronUp}</button>
+              <button type="button" class="icon-btn" data-move-down="${idx}" title="Move down" aria-label="Move ${ord} fallback down" ${isLast ? 'disabled' : ''}>${ICONS.chevronDown}</button>
+              ${lane.fallbacks.length > 1
+                ? `<button type="button" class="icon-btn danger" title="Remove fallback" aria-label="Remove ${ord} fallback" data-rmfb="${idx}">${ICONS.x}</button>`
+                : ''}
+            </div>
           </div>
         `;
       }).join('');
 
       detail.innerHTML = `
         <div class="detail-head">
-          <input class="lane-name-input" id="laneNameInput" value="${lane.name}" aria-label="Lane name" />
-          ${isCustom ? `<button class="del-btn" id="delLaneBtn" style="font-size:12px; padding:5px 9px;">Delete lane</button>` : `<span class="pill muted">Default lane</span>`}
+          <input class="lane-name-input" id="laneNameInput" value="${escHtml(lane.name)}" aria-label="Lane name" />
+          ${isCustom
+            ? `<button type="button" class="btn-secondary" id="delLaneBtn" aria-label="Delete lane ${escHtml(lane.name)}">${ICONS.x}<span>Delete lane</span></button>`
+            : `<span class="pill muted mono">Default lane</span>`}
         </div>
 
-        <div class="sub-label">
-          <span>Classification Tags</span>
-          <span style="font-weight:500; text-transform:none; letter-spacing:0;">Type keyword + Enter</span>
-        </div>
-        <div class="tags-box">
-          ${tagsHtml}
-          <input class="tag-input" id="addTagInput" type="text" placeholder="+ add tag..." />
+        <div class="detail-band">
+          <div class="sub-label">
+            <span>Classification Tags</span>
+            <span class="sub-hint">Type keyword + Enter</span>
+          </div>
+          <div class="tags-box">
+            ${tagsHtml}
+            <input class="tag-input" id="addTagInput" type="text" placeholder="Add tag..." aria-label="Add classification tag" />
+          </div>
         </div>
 
-        <div class="sub-label">
-          <span>Fallback Order (Top to Bottom)</span>
-          <span style="font-weight:500; text-transform:none; letter-spacing:0;">Drag ⋮⋮ rows up or down to reorder</span>
-        </div>
-        <div class="fallback-stack" id="fbStack">
-          ${fbRowsHtml}
-          <button class="ghost-btn" id="addFbBtn">+ Add fallback option</button>
+        <div class="detail-band">
+          <div class="sub-label">
+            <span>Fallback Order (Top to Bottom)</span>
+            <span class="sub-hint">Drag handle or use up/down controls</span>
+          </div>
+          <div class="fallback-stack" id="fbStack">
+            <div class="fb-list">${fbRowsHtml}</div>
+            <button type="button" class="btn-ghost-dashed" id="addFbBtn">${ICONS.plus}<span>Add fallback option</span></button>
+          </div>
         </div>
       `;
 
       // Wire detail events
       document.getElementById('laneNameInput').onchange = e => {
-        if (e.target.value.trim()) { lane.name = e.target.value.trim(); markDirty(); renderAll(); }
+        if (e.target.value.trim()) {
+          lane.name = e.target.value.trim();
+          markDirty();
+          renderAll();
+        }
       };
+
       const delLaneBtn = document.getElementById('delLaneBtn');
       if (delLaneBtn) {
         delLaneBtn.onclick = () => {
           state.lanes = state.lanes.filter(l => l.id !== lane.id);
           state.selectedLaneId = state.lanes[0].id;
-          markDirty(); renderAll();
+          markDirty();
+          renderAll();
         };
       }
 
       detail.querySelectorAll('[data-rmtag]').forEach(btn => {
-        btn.onclick = () => { lane.tags.splice(Number(btn.dataset.rmtag), 1); markDirty(); renderAll(); };
+        btn.onclick = () => {
+          lane.tags.splice(Number(btn.dataset.rmtag), 1);
+          markDirty();
+          renderAll();
+        };
       });
+
       document.getElementById('addTagInput').onkeydown = e => {
         if (e.key === 'Enter' && e.target.value.trim()) {
           e.preventDefault();
           const val = e.target.value.trim().toLowerCase();
           if (!lane.tags.includes(val)) lane.tags.push(val);
-          markDirty(); renderAll();
+          markDirty();
+          renderAll();
           setTimeout(() => document.getElementById('addTagInput')?.focus(), 0);
         }
       };
@@ -1429,9 +2836,11 @@
             model: firstModel.id,
             effort: firstModel.efforts[Math.min(1, firstModel.efforts.length - 1)] || ''
           };
-          markDirty(); renderAll();
+          markDirty();
+          renderAll();
         };
       });
+
       detail.querySelectorAll('[data-fb-model]').forEach(sel => {
         sel.onchange = () => {
           const idx = Number(sel.dataset.fbModel);
@@ -1441,24 +2850,64 @@
           if (!m.efforts.includes(fb.effort)) {
             fb.effort = m.efforts[Math.min(1, m.efforts.length - 1)] || '';
           }
-          markDirty(); renderAll();
+          markDirty();
+          renderAll();
         };
       });
+
       detail.querySelectorAll('[data-fb-effort]').forEach(sel => {
         sel.onchange = () => {
           lane.fallbacks[Number(sel.dataset.fbEffort)].effort = sel.value;
-          markDirty(); renderAll();
+          markDirty();
+          renderAll();
         };
       });
+
+      // Keyboard Move Up / Move Down
+      detail.querySelectorAll('[data-move-up]').forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.moveUp);
+          if (idx <= 0) return;
+          const [moved] = lane.fallbacks.splice(idx, 1);
+          lane.fallbacks.splice(idx - 1, 0, moved);
+          markDirty();
+          renderAll();
+          setTimeout(() => {
+            const target = document.querySelector(`[data-move-up="${idx - 1}"]`);
+            if (target && !target.disabled) target.focus();
+            else document.querySelector(`[data-move-down="${idx - 1}"]`)?.focus();
+          }, 0);
+        };
+      });
+
+      detail.querySelectorAll('[data-move-down]').forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.moveDown);
+          if (idx >= lane.fallbacks.length - 1) return;
+          const [moved] = lane.fallbacks.splice(idx, 1);
+          lane.fallbacks.splice(idx + 1, 0, moved);
+          markDirty();
+          renderAll();
+          setTimeout(() => {
+            const target = document.querySelector(`[data-move-down="${idx + 1}"]`);
+            if (target && !target.disabled) target.focus();
+            else document.querySelector(`[data-move-up="${idx + 1}"]`)?.focus();
+          }, 0);
+        };
+      });
+
       detail.querySelectorAll('[data-rmfb]').forEach(btn => {
         btn.onclick = () => {
           lane.fallbacks.splice(Number(btn.dataset.rmfb), 1);
-          markDirty(); renderAll();
+          markDirty();
+          renderAll();
         };
       });
+
       document.getElementById('addFbBtn').onclick = () => {
         lane.fallbacks.push({ harness: 'antigravity', model: 'gemini-4-carbon', effort: 'medium' });
-        markDirty(); renderAll();
+        markDirty();
+        renderAll();
       };
 
       // Vertical Drag-and-Drop Reordering
@@ -1487,16 +2936,24 @@
           if (dragFromIdx === null || dragFromIdx === toIdx) return;
           const [moved] = lane.fallbacks.splice(dragFromIdx, 1);
           lane.fallbacks.splice(toIdx, 0, moved);
-          markDirty(); renderAll();
+          markDirty();
+          renderAll();
         });
       });
     }
 
     function renderDecisionPage() {
       const list = document.getElementById('tagSummaryList');
-      list.innerHTML = state.lanes.map(l =>
-        `<div><b>${l.name}:</b> ${l.tags.map(t => `<span class="pill muted" style="margin:2px;">${t}</span>`).join('')}</div>`
-      ).join('');
+      list.innerHTML = state.lanes.map(l => `
+        <div class="tag-index-row">
+          <span class="tag-index-lane">${escHtml(l.name)}</span>
+          <div class="tag-index-chips">
+            ${l.tags.length
+              ? l.tags.map(t => `<span class="pill muted mono">${escHtml(t)}</span>`).join('')
+              : `<span class="pill muted">no tags</span>`}
+          </div>
+        </div>
+      `).join('');
 
       const llmSel = document.getElementById('llmClsModel');
       const cur = llmSel.value;
@@ -1504,7 +2961,7 @@
       Object.values(HARNESS_CATALOG).forEach(h => {
         h.models.forEach(m => opts.push(`${h.name} · ${m.label}`));
       });
-      llmSel.innerHTML = opts.map(o => `<option ${o === cur ? 'selected' : ''}>${o}</option>`).join('');
+      llmSel.innerHTML = opts.map(o => `<option ${o === cur ? 'selected' : ''}>${escHtml(o)}</option>`).join('');
 
       // System One installable list
       const pill = document.getElementById('sysOneStatusPill');
@@ -1525,35 +2982,35 @@
 
         let actionHtml = '';
         if (isInstalling) {
-          actionHtml = `<button class="mini-action-btn" disabled>Installing...</button>`;
+          actionHtml = `<button type="button" class="btn-accent-outline" disabled>Installing...</button>`;
         } else if (isActive) {
           actionHtml = `
-            <div style="display:flex; align-items:center; gap:8px;">
+            <div class="sysone-actions">
               <span class="pill ok">Active</span>
-              <button class="mini-action-btn secondary" data-sys-uninstall="${m.id}">Remove</button>
+              <button type="button" class="btn-secondary" data-sys-uninstall="${m.id}">Remove</button>
             </div>
           `;
         } else if (installed) {
           actionHtml = `
-            <div style="display:flex; align-items:center; gap:8px;">
-              <button class="mini-action-btn" data-sys-use="${m.id}">Use This</button>
-              <button class="mini-action-btn secondary" data-sys-uninstall="${m.id}">Remove</button>
+            <div class="sysone-actions">
+              <button type="button" class="btn-accent-outline" data-sys-use="${m.id}">Use This</button>
+              <button type="button" class="btn-secondary" data-sys-uninstall="${m.id}">Remove</button>
             </div>
           `;
         } else {
           const btnLabel = m.id === 'jev-api' ? 'Configure API' : 'Install';
-          actionHtml = `<button class="mini-action-btn" data-sys-install="${m.id}">${btnLabel}</button>`;
+          actionHtml = `<button type="button" class="btn-accent-outline" data-sys-install="${m.id}">${btnLabel}</button>`;
         }
 
         return `
-          <div class="sysone-item ${isActive ? 'active-installed' : ''}">
+          <div class="sysone-row ${isActive ? 'active-installed' : ''}">
             <div>
-              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:7px; font-weight:700; font-size:13.5px;">
-                <span>${m.name}</span>
-                <span class="pill ${m.badgeCls}">${m.badge}</span>
-                <span class="pill muted">${m.latency}</span>
+              <div class="sysone-title-row">
+                <span>${escHtml(m.name)}</span>
+                <span class="pill ${m.badgeCls}">${escHtml(m.badge)}</span>
+                <span class="pill muted mono">${escHtml(m.latency)}</span>
               </div>
-              <div class="sysone-meta">${m.runtime} · Download: <b>${m.size}</b></div>
+              <div class="sysone-meta">${escHtml(m.runtime)} · Download: <strong class="mono">${escHtml(m.size)}</strong></div>
             </div>
             ${actionHtml}
           </div>
@@ -1576,6 +3033,7 @@
           }, 750);
         };
       });
+
       installList.querySelectorAll('[data-sys-use]').forEach(btn => {
         btn.onclick = () => {
           state.sysOneActive = btn.dataset.sysUse;
@@ -1583,6 +3041,7 @@
           renderAll();
         };
       });
+
       installList.querySelectorAll('[data-sys-uninstall]').forEach(btn => {
         btn.onclick = () => {
           const id = btn.dataset.sysUninstall;
@@ -1596,25 +3055,51 @@
       });
     }
 
+    function syncSliderFill(id, val) {
+      const el = document.getElementById(id);
+      if (el) {
+        el.value = val;
+        el.style.setProperty('--val', `${val}%`);
+      }
+    }
+
     function renderTryItOut() {
       const pC = state.sim.pools['claude-main'];
       const pAG = state.sim.pools['agy-gemini'];
       const pAC = state.sim.pools['agy-claude'];
+
       document.getElementById('lblSimClaude').textContent = `${pC.used}% · ${pC.daysLeft.toFixed(1)}d left`;
       document.getElementById('lblSimAgyGemini').textContent = `${pAG.used}% · ${pAG.daysLeft.toFixed(1)}d left`;
       document.getElementById('lblSimAgyClaude').textContent = `${pAC.used}% · ${pAC.daysLeft.toFixed(1)}d left`;
+
+      syncSliderFill('simClaudeUsed', pC.used);
+      syncSliderFill('simAgyGeminiUsed', pAG.used);
+      syncSliderFill('simAgyClaudeUsed', pAC.used);
 
       const res = decide();
       const box = document.getElementById('resultBox');
       const clsLabel = { deterministic: 'Fast Rules', system_one: 'System One', llm: 'Harness LLM' }[state.classifier];
       const matchPills = res.cls.matches.length
-        ? res.cls.matches.map(t => `<span class="pill accent">${t}</span>`).join('')
-        : `<span class="pill muted">default lane</span>`;
+        ? res.cls.matches.map(t => `<span class="pill accent mono">${escHtml(t)}</span>`).join('')
+        : `<span class="pill muted mono">default lane</span>`;
 
       if (!res.winner) {
         box.innerHTML = `
-          <div class="result-main" style="color:var(--danger);">No harness enabled</div>
-          <p class="result-why">Go back to Step 1 and enable at least one harness.</p>
+          <div class="routing-slip">
+            <div class="slip-main">
+              <div class="slip-eyebrow danger">Dispatch Blocked</div>
+              <div class="slip-dispatch" style="color:var(--danger);">No harness enabled</div>
+              <p class="slip-why">Go back to Step 01 and enable at least one harness to evaluate routing decisions.</p>
+            </div>
+            <div class="slip-telemetry">
+              <div class="slip-telemetry-head">Routing Telemetry</div>
+              <div class="telemetry-row"><span class="telemetry-key">LANE</span><span class="telemetry-val">${escHtml(res.cls.lane.id)}</span></div>
+              <div class="telemetry-row"><span class="telemetry-key">POOL</span><span class="telemetry-val danger">none</span></div>
+              <div class="telemetry-row"><span class="telemetry-key">USAGE</span><span class="telemetry-val">—</span></div>
+              <div class="telemetry-row"><span class="telemetry-key">BURST 5H</span><span class="telemetry-val">—</span></div>
+              <div class="telemetry-row"><span class="telemetry-key">CRITICAL</span><span class="telemetry-val ${state.sim.critical ? 'accent' : ''}">${state.sim.critical ? 'YES' : 'NO'}</span></div>
+            </div>
+          </div>
         `;
       } else {
         const { fb, h, m, ps } = res.winner;
@@ -1624,7 +3109,7 @@
           if (state.sim.critical && ps.level === 'reserve') {
             why = `Using your 1st choice (${h.name} · ${m.label}). Its quota pool is in reserve, which is saved for Critical tasks.`;
           } else if (ps.level === 'expiring') {
-            why = `Using your 1st choice (${h.name} · ${m.label})—quota resets in ${ps.daysLeft.toFixed(1)}d, so use it before it expires!`;
+            why = `Using your 1st choice (${h.name} · ${m.label})—quota resets in ${ps.daysLeft.toFixed(1)}d, so use it before it expires.`;
           } else {
             why = `Your 1st choice for ${res.cls.lane.name} has healthy quota headroom.`;
           }
@@ -1635,20 +3120,48 @@
           why = `Stepped to fallback #${res.index + 1} because ${skip.h.name} · ${skip.m.label} was skipped: ${skip.why}.`;
         }
 
+        const traceHtml = res.skipped.length
+          ? `<div class="slip-trace">
+              ${res.skipped.map(s => `
+                <div class="slip-trace-line">
+                  <span class="slip-trace-tag">SKIP #${s.rank}</span>
+                  <span>${escHtml(s.h.name)} · ${escHtml(s.m.label)} — ${escHtml(s.why)}</span>
+                </div>
+              `).join('')}
+            </div>`
+          : '';
+
+        const usageTone = ps.pillClass === 'danger' ? 'danger' : (ps.pillClass === 'warn' ? 'warn' : 'ok');
+        const burstTone = ps.burst5h >= 90 ? 'danger' : (ps.burst5h >= 75 ? 'warn' : '');
+
         box.innerHTML = `
-          <div class="result-step">
-            <span>Classified via <b>${clsLabel}</b> →</span>
-            <span class="pill ok">${res.cls.lane.name}</span>
-            <span>matched tags:</span>
-            ${matchPills}
+          <div class="routing-slip">
+            <div class="slip-main">
+              <div class="slip-classify">
+                <span>Classified via <strong>${escHtml(clsLabel)}</strong></span>
+                ${ICONS.arrowRight}
+                <span class="pill ok">${escHtml(res.cls.lane.name)}</span>
+                <span>tags:</span>
+                ${matchPills}
+              </div>
+              <div class="slip-eyebrow">Recommended Dispatch</div>
+              <div class="slip-dispatch">
+                <span class="pill ${pillCls}">${escHtml(h.name)}</span>
+                <span>${escHtml(m.label)}</span>
+                ${fb.effort ? `<span class="pill pool3 mono">effort: ${escHtml(fb.effort)}</span>` : ''}
+              </div>
+              <p class="slip-why">${escHtml(why)}</p>
+              ${traceHtml}
+            </div>
+            <div class="slip-telemetry">
+              <div class="slip-telemetry-head">Routing Telemetry</div>
+              <div class="telemetry-row"><span class="telemetry-key">LANE</span><span class="telemetry-val">${escHtml(res.cls.lane.id)}</span></div>
+              <div class="telemetry-row"><span class="telemetry-key">POOL</span><span class="telemetry-val">${escHtml(m.pool)}</span></div>
+              <div class="telemetry-row"><span class="telemetry-key">USAGE</span><span class="telemetry-val ${usageTone}">${ps.used}% · ${ps.daysLeft.toFixed(1)}d</span></div>
+              <div class="telemetry-row"><span class="telemetry-key">BURST 5H</span><span class="telemetry-val ${burstTone}">${ps.burst5h}%</span></div>
+              <div class="telemetry-row"><span class="telemetry-key">CRITICAL</span><span class="telemetry-val ${state.sim.critical ? 'accent' : ''}">${state.sim.critical ? 'YES' : 'NO'}</span></div>
+            </div>
           </div>
-          <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--ok);">Recommended Dispatch</div>
-          <div class="result-main">
-            <span class="pill ${pillCls}">${h.name}</span>
-            <span>${m.label}</span>
-            ${fb.effort ? `<span class="pill purple">effort: ${fb.effort}</span>` : ''}
-          </div>
-          <p class="result-why">${why}</p>
         `;
       }
 
@@ -1687,9 +3200,10 @@ lanes:\n` + state.lanes.map(l =>
 
     function showToast(msg) {
       const t = document.getElementById('toast');
-      t.textContent = msg;
+      t.innerHTML = `<span class="toast-accent">${ICONS.check}</span><span>${escHtml(msg)}</span>`;
       t.classList.add('show');
-      setTimeout(() => t.classList.remove('show'), 2200);
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
     }
 
     function triggerSave() {
@@ -1699,40 +3213,74 @@ lanes:\n` + state.lanes.map(l =>
     }
 
     // --- Wire Global Controls ---
+    document.getElementById('modeToggleBtn').onclick = () => {
+      applyMode(state.mode === 'dark' ? 'light' : 'dark');
+    };
+
     document.querySelectorAll('.step-tab').forEach(btn => {
-      btn.onclick = () => { state.step = Number(btn.dataset.step); renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+      btn.onclick = () => {
+        state.step = Number(btn.dataset.step);
+        renderAll();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
     });
+
     document.getElementById('prevBtn').onclick = () => {
-      if (state.step > 0) { state.step--; renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      if (state.step > 0) {
+        state.step--;
+        renderAll();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     };
+
     document.getElementById('nextBtn').onclick = () => {
-      if (state.step < STEPS.length - 1) { state.step++; renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-      else triggerSave();
+      if (state.step < STEPS.length - 1) {
+        state.step++;
+        renderAll();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        triggerSave();
+      }
     };
+
     document.getElementById('saveBtn').onclick = triggerSave;
 
     document.querySelectorAll('#policyCards .choice-card').forEach(c => {
       c.onclick = () => {
-        document.querySelectorAll('#policyCards .choice-card').forEach(x => x.classList.remove('selected'));
+        document.querySelectorAll('#policyCards .choice-card').forEach(x => {
+          x.classList.remove('selected');
+          x.setAttribute('aria-pressed', 'false');
+        });
         c.classList.add('selected');
+        c.setAttribute('aria-pressed', 'true');
         state.policy = c.dataset.policy;
-        markDirty(); renderAll();
+        markDirty();
+        renderAll();
       };
     });
 
     document.querySelectorAll('#classifierCards .choice-card').forEach(c => {
       c.onclick = () => {
-        document.querySelectorAll('#classifierCards .choice-card').forEach(x => x.classList.remove('selected'));
+        document.querySelectorAll('#classifierCards .choice-card').forEach(x => {
+          x.classList.remove('selected');
+          x.setAttribute('aria-pressed', 'false');
+        });
         c.classList.add('selected');
+        c.setAttribute('aria-pressed', 'true');
         state.classifier = c.dataset.cls;
         document.getElementById('clsPanelDet').classList.toggle('hidden', state.classifier !== 'deterministic');
         document.getElementById('clsPanelSysOne').classList.toggle('hidden', state.classifier !== 'system_one');
         document.getElementById('clsPanelLlm').classList.toggle('hidden', state.classifier !== 'llm');
-        markDirty(); renderAll();
+        markDirty();
+        renderAll();
       };
     });
 
-    document.getElementById('testPrompt').oninput = e => { state.sim.prompt = e.target.value; renderTryItOut(); };
+    document.getElementById('testPrompt').oninput = e => {
+      state.sim.prompt = e.target.value;
+      renderTryItOut();
+    };
+
     document.querySelectorAll('#samplePrompts .chip-btn').forEach(btn => {
       btn.onclick = () => {
         state.sim.prompt = btn.dataset.prompt;
@@ -1747,24 +3295,42 @@ lanes:\n` + state.lanes.map(l =>
       resetting: { 'claude-main': { used: 80, daysLeft: 0.3, burst5h: 25 }, 'agy-gemini': { used: 30, daysLeft: 3.5, burst5h: 20 }, 'agy-claude': { used: 45, daysLeft: 3.5, burst5h: 15 } },
       burst:     { 'claude-main': { used: 40, daysLeft: 4.5, burst5h: 92 }, 'agy-gemini': { used: 30, daysLeft: 4.5, burst5h: 15 }, 'agy-claude': { used: 40, daysLeft: 4.5, burst5h: 10 } }
     };
+
     document.querySelectorAll('#scenarioRow .chip-btn').forEach(btn => {
       btn.onclick = () => {
-        document.querySelectorAll('#scenarioRow .chip-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('#scenarioRow .chip-btn').forEach(b => {
+          b.classList.remove('active');
+          b.setAttribute('aria-pressed', 'false');
+        });
         btn.classList.add('active');
+        btn.setAttribute('aria-pressed', 'true');
         const s = SCENARIOS[btn.dataset.scen];
         Object.keys(s).forEach(k => Object.assign(state.sim.pools[k], s[k]));
-        document.getElementById('simClaudeUsed').value = s['claude-main'].used;
-        document.getElementById('simAgyGeminiUsed').value = s['agy-gemini'].used;
-        document.getElementById('simAgyClaudeUsed').value = s['agy-claude'].used;
         renderAll();
       };
     });
 
-    document.getElementById('simClaudeUsed').oninput = e => { state.sim.pools['claude-main'].used = Number(e.target.value); renderAll(); };
-    document.getElementById('simAgyGeminiUsed').oninput = e => { state.sim.pools['agy-gemini'].used = Number(e.target.value); renderAll(); };
-    document.getElementById('simAgyClaudeUsed').oninput = e => { state.sim.pools['agy-claude'].used = Number(e.target.value); renderAll(); };
-    document.getElementById('simCritical').onchange = e => { state.sim.critical = e.target.checked; renderTryItOut(); };
+    document.getElementById('simClaudeUsed').oninput = e => {
+      state.sim.pools['claude-main'].used = Number(e.target.value);
+      renderAll();
+    };
 
+    document.getElementById('simAgyGeminiUsed').oninput = e => {
+      state.sim.pools['agy-gemini'].used = Number(e.target.value);
+      renderAll();
+    };
+
+    document.getElementById('simAgyClaudeUsed').oninput = e => {
+      state.sim.pools['agy-claude'].used = Number(e.target.value);
+      renderAll();
+    };
+
+    document.getElementById('simCritical').onchange = e => {
+      state.sim.critical = e.target.checked;
+      renderTryItOut();
+    };
+
+    applyMode('dark');
     renderAll();
   </script>
 </body>
