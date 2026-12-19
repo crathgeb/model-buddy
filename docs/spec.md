@@ -1,0 +1,593 @@
+# model-buddy — Engineering Specification (`docs/spec.md`)
+
+> **Status:** Authoritative engineering specification for Milestones **M1–M4**.  
+> **Companion Specs:** [docs/model-buddy-plan.md](model-buddy-plan.md) (product overview & milestones), [DESIGN.md](../DESIGN.md) (locked Atelier Press visual design system), [mockups/model-buddy-ui-mock.html](../mockups/model-buddy-ui-mock.html) (locked 5-step Web UI reference).  
+> **Runtime Target:** Single-binary Go `1.25+` (`darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`), zero external runtime dependencies for Core CLI, Fast Rules classifier, and embedded Web UI (`embed.FS`).
+
+---
+
+## 1. Architecture & Dependency Policy
+
+### 1.1 Package Layout
+
+```text
+~/dev/crathgeb/model-buddy/
+├── cmd/model-buddy/           # CLI entrypoint, command router, flag parsing
+├── internal/
+│   ├── config/                # YAML schema, defaults, validation, atomic save
+│   ├── store/                 # State paths, atomic JSON IO, flock-based inflight TTL store
+│   ├── harness/               # HarnessAdapter interface, registry, antigravity, claude_code (+ codex/custom in M4)
+│   ├── quota/                 # Option C pacing evaluator, PoolState calculation, stale-data policy
+│   ├── classifier/            # Classifier interface: fast_rules, system_one, harness_llm
+│   ├── sysone/                # System One registry, artifact installer/remover, health checks
+│   ├── engine/                # Core Pick() pipeline: Classify -> Walk Fallbacks -> Pace -> Reserve -> Explain
+│   ├── ui/                    # Localhost net/http API + embed.FS Atelier Press static web UI
+│   └── mcp/                   # Stdio MCP server wrapping internal/engine
+├── docs/
+│   ├── model-buddy-plan.md    # High-level product plan & milestones
+│   └── spec.md                # This engineering specification
+├── mockups/
+│   └── model-buddy-ui-mock.html
+├── DESIGN.md
+├── AGENTS.md
+└── go.mod
+```
+
+### 1.2 Dependency Policy
+
+Keep the dependency graph minimal to preserve fast compile times, small binary size, and sub-5ms CLI cold starts:
+- **HTTP server & routing:** Go stdlib `net/http` (`http.ServeMux` method+path patterns) + `embed.FS`. Do **not** introduce heavy API codegen frameworks (e.g., Goa) for the 5 private localhost UI endpoints.
+- **YAML:** `gopkg.in/yaml.v3`.
+- **File locking:** `golang.org/x/sys/unix` (`Flock`) on Unix/macOS (with build-tagged fallback for non-Unix targets).
+- **MCP server (M4):** Official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk`) over `stdio`.
+- **CLI parsing:** Go stdlib `flag` (per-subcommand `flag.NewFlagSet`) — no heavy CLI framework required.
+
+---
+
+## 2. Filesystem Paths & Concurrency
+
+All paths respect XDG overrides (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`) and fall back to standard home paths:
+
+| Purpose | Default Path | Permissions |
+|---|---|---|
+| User configuration | `~/.config/model-buddy/config.yaml` | Dir `0700`, File `0600` |
+| Cached quota snapshots | `~/.local/state/model-buddy/usage/<harness>.json` | Dir `0700`, File `0600` |
+| Cached model catalogs | `~/.local/state/model-buddy/models/<harness>.json` | Dir `0700`, File `0600` |
+| In-flight reservations | `~/.local/state/model-buddy/inflight.json` | Dir `0700`, File `0600` |
+| In-flight lockfile | `~/.local/state/model-buddy/inflight.lock` | File `0600` |
+| System One assets (M3) | `~/.local/state/model-buddy/system-one/<model-id>/` | Dir `0700` |
+| Claude statusline shim | `~/.local/state/model-buddy/shims/claude-statusline.sh` | File `0755` |
+
+### 2.1 Atomic File Writes
+
+Every write to `config.yaml`, usage caches, model caches, and `inflight.json` **must** use atomic temp-file-in-same-directory + `fsync` + `os.Rename` so concurrent `model-buddy pick` calls never observe partial JSON or truncated YAML.
+
+---
+
+## 3. Configuration Schema (`config.yaml`)
+
+### 3.1 Schema Definition
+
+```yaml
+schema_version: 1
+
+harnesses:
+  claude-code:
+    enabled: true
+    extra_models: []          # optional manual model IDs appended to discovered catalog
+  antigravity:
+    enabled: true
+    extra_models: []
+
+quota_policy: smart           # enum: spread | smart | quality
+
+classifier:
+  mode: deterministic         # enum: deterministic | system_one | llm
+  system_one:
+    active_model: ""          # "", "laya-onnx", "kev", "openjev", "jev-api"
+    endpoint: ""              # e.g. "http://localhost:8787/v1/systemone" or "local://laya-onnx"
+    api_key_env: "OPENROUTER_API_KEY"
+    timeout_ms: 500
+  llm:
+    harness: "antigravity"    # harness ID for fast LLM classification
+    model: "gemini-4-hydrogen"
+    effort: "low"
+    timeout_ms: 4000
+
+default_lane: everyday        # fallback lane ID when prompt matches zero tags
+
+lanes:
+  - id: hard
+    name: Hard / Deep Work
+    default: true
+    tags: [architecture, debug, "race condition", planning, security, root-cause]
+    fallbacks:
+      - harness: claude-code
+        model: opus
+        effort: high
+      - harness: antigravity
+        model: gemini-4-neon
+        effort: high
+      - harness: antigravity
+        model: claude-opus-5-5
+        effort: high
+
+  - id: everyday
+    name: Everyday Coding
+    default: true
+    tags: [feature, tests, refactor, "code review", bugfix, api]
+    fallbacks:
+      - harness: claude-code
+        model: sonnet
+        effort: medium
+      - harness: antigravity
+        model: gemini-4-carbon
+        effort: medium
+      - harness: antigravity
+        model: claude-sonnet-5-5
+        effort: medium
+
+  - id: quick
+    name: Quick & Light
+    default: true
+    tags: [search, summarize, docs, rename, quick, "small edit"]
+    fallbacks:
+      - harness: antigravity
+        model: gemini-4-hydrogen
+        effort: low
+      - harness: claude-code
+        model: haiku
+        effort: ""
+```
+
+### 3.2 Validation & Defaults
+
+- If `config.yaml` does not exist on read, `config.Load()` returns `config.Default()` (matching the defaults above) without failing; `config.Save()` creates parent directories and writes atomically.
+- `schema_version`: must be `1` (missing defaults to `1`).
+- `quota_policy`: must be one of `spread`, `smart`, `quality`.
+- `classifier.mode`: must be one of `deterministic`, `system_one`, `llm`.
+- `lanes`:
+  - At least 1 lane required.
+  - Lane `id`: non-empty, unique, lowercase kebab-case matching `^[a-z0-9][a-z0-9-]{0,63}$`.
+  - Lane `name`: non-empty trimmed string.
+  - Lane `tags`: trimmed, lowercased, deduplicated; empty tags stripped.
+  - Lane `fallbacks`: at least 1 fallback required; each entry requires non-empty `harness` and `model`; `effort` may be `""` for fixed-effort models.
+- `default_lane`: must reference an existing lane ID; if unset or orphaned, defaults to `everyday` if present, otherwise `lanes[0].id`.
+
+---
+
+## 4. Harness Adapters (`internal/harness`)
+
+### 4.1 Core Interface & Types
+
+```go
+type ModelSpec struct {
+    ID          string            `json:"id"`                     // Grouped base ID (e.g. "gemini-4-neon", "opus")
+    Label       string            `json:"label"`                  // Display label (e.g. "Gemini Neon", "Claude Opus (alias)")
+    PoolID      string            `json:"pool_id"`                // e.g. "claude-main", "agy-gemini", "agy-claude"
+    Efforts     []string          `json:"efforts"`                // Supported effort levels in ascending order; empty = fixed
+    RawModelIDs map[string]string `json:"raw_model_ids,omitempty"`// Optional effort -> raw CLI model ID map (e.g. "high" -> "gemini-4-neon-high")
+}
+
+type PoolMeta struct {
+    ID    string `json:"id"`
+    Label string `json:"label"`
+}
+
+type PoolSnapshot struct {
+    HarnessID     string     `json:"harness_id"`
+    PoolID        string     `json:"pool_id"`
+    PoolLabel     string     `json:"pool_label"`
+    WeeklyUsedPct float64    `json:"weekly_used_pct"`         // 0..100
+    WeeklyResetAt *time.Time `json:"weekly_reset_at,omitempty"`
+    Burst5hPct    float64    `json:"burst_5h_pct"`            // 0..100
+    Burst5hResetAt *time.Time `json:"burst_5h_reset_at,omitempty"`
+    FetchedAt     time.Time  `json:"fetched_at"`
+    Source        string     `json:"source"`                  // e.g. "agy-usage-json", "claude-statusline", "claude-jsonl-fallback", "none"
+    Stale         bool       `json:"stale"`
+}
+
+type HarnessAdapter interface {
+    ID() string
+    DisplayName() string
+    SourceLabel() string
+    DiscoveryCmd() string
+    DiscoverModels(ctx context.Context) ([]ModelSpec, []PoolMeta, error)
+    FetchQuota(ctx context.Context) ([]PoolSnapshot, error)
+    FormatCLIArgs(model string, effort string, catalog []ModelSpec) []string
+}
+```
+
+### 4.2 Antigravity Adapter (`antigravity`)
+
+Grounded in live `agy` CLI output (`agy models`, `agy usage --json`, `agy --help`):
+
+1. **Model Discovery (`agy models`, timeout `10s`):**
+   - `agy models` writes carriage-return (`\r`) spinner frames before printing two-column lines:
+     ```text
+     gemini-4-neon-high            Gemini Neon (High)
+     gemini-4-neon-xhigh           Gemini Neon (XHigh)
+     gemini-pro-orchestrator-neon  Orchestrator (Neon)
+     claude-opus-5-5-low           Claude Opus 5.5 (Low)
+     ```
+   - Parser rules:
+     - Split stdout by `\n`; for each line take the segment after the last `\r`, strip ANSI escape sequences, trim whitespace, and skip empty or spinner lines (`Fetching available models...`).
+     - Split into `rawID` (first whitespace-delimited token) and `rawLabel` (remainder trimmed).
+     - Recognize effort suffixes on `rawID`: `-low`, `-medium`, `-high`, `-xhigh`, `-max` when `rawLabel` ends with matching `(Low)`, `(Medium)`, `(High)`, `(XHigh)`, `(Max)`.
+     - Group effort-suffixed entries under their base `ID` (e.g., `gemini-4-neon` with label `Gemini Neon`, `Efforts` sorted in canonical order `["low", "medium", "high", "xhigh", "max"]`, and `RawModelIDs[effort] = rawID`).
+     - Models without a recognized effort suffix (e.g., `gemini-pro-orchestrator-neon` → `Orchestrator (Neon)`) remain distinct entries with `Efforts: []`.
+   - Cache discovered models in `~/.local/state/model-buddy/models/antigravity.json` (TTL `15m`; bypassed on explicit refresh).
+
+2. **Quota Fetch (`agy usage --json`, timeout `10s`):**
+   - Actual JSON structure:
+     ```json
+     {
+       "status": "SUCCESS",
+       "command": {
+         "name": "usage",
+         "data": {
+           "groups": [
+             {
+               "name": "Gemini Models",
+               "description": "Models within this group: Gemini Neon, Gemini Carbon, ...",
+               "buckets": [
+                 { "id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.4242, "reset_time": "2026-12-19T18:10:01Z" },
+                 { "id": "gemini-5h",     "window": "5h",     "remaining_fraction": 0.9415, "reset_time": "2026-12-19T05:44:46Z" }
+               ]
+             },
+             {
+               "name": "Claude and GPT models",
+               "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+               "buckets": [
+                 { "id": "3p-weekly", "window": "weekly", "remaining_fraction": 1 },
+                 { "id": "3p-5h",     "window": "5h",     "remaining_fraction": 1 }
+               ]
+             }
+           ]
+         }
+       }
+     }
+     ```
+   - Mapping rules:
+     - Derive canonical `PoolID` from group/bucket prefix: `gemini-*` → `agy-gemini` (`Gemini Models Pool`), `3p-*` → `agy-claude` (`3rd-Party (Claude) Pool`), any future group → `agy-<slug(group.name)>`.
+     - Convert remaining fraction to used percentage: `used_pct = clamp((1.0 - remaining_fraction) * 100.0, 0, 100)`.
+     - Parse `reset_time` as RFC3339 when present and non-empty. When `remaining_fraction == 1.0` and `reset_time` is omitted, leave `WeeklyResetAt` / `Burst5hResetAt` `nil` (treated by the pacing engine as `0% used`, full `7.0d` headroom).
+     - Dynamically assign each discovered model's `PoolID` by matching its display label against `groups[].description` (case-insensitive substring match), falling back to prefix rules (`claude-*` / `gpt-*` → `agy-claude`, all others → `agy-gemini`).
+   - Cache quota snapshot in `~/.local/state/model-buddy/usage/antigravity.json` (TTL `60s`; bypassed on `model-buddy status --refresh` or `POST /api/harnesses/antigravity/refresh`).
+
+3. **CLI Flag Formatting (`FormatCLIArgs`):**
+   - If `effort != ""` and `catalog` has `RawModelIDs[effort]` for `model`, return `["--model", rawID]` (matches `agy models` directly); otherwise if `effort != ""`, return `["--model", model, "--effort", effort]`; else return `["--model", model]`.
+
+### 4.3 Claude Code Adapter (`claude-code`)
+
+Grounded in live `claude --help`, `~/.claude/settings.json`, and Claude Code `statusLine` JSON stdin:
+
+1. **Model Discovery:**
+   - Stable baseline aliases always included (`pool_id: "claude-main"`):
+     - `opus` — `Claude Opus (alias)` — efforts: `["low", "medium", "high", "xhigh", "max"]`
+     - `sonnet` — `Claude Sonnet (alias)` — efforts: `["low", "medium", "high"]`
+     - `haiku` — `Claude Haiku (alias)` — efforts: `[]`
+   - Dynamic augmentation:
+     - Read `~/.claude/settings.json` (`modelSettings` keys, e.g., `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-fable-5-2`, `claude-haiku-5-5`): if any `fable` model is observed, also expose alias `fable` (`Claude Fable (alias)`, efforts `["low", "medium", "high", "xhigh", "max"]`), and append concrete observed model IDs (deduplicated) plus any `config.harnesses["claude-code"].extra_models`.
+     - Also inspect `~/.local/state/model-buddy/usage/claude-code.json` (`observed_model_id`) if present.
+
+2. **Non-Destructive Statusline Cache Shim (`model-buddy setup claude-code`):**
+   - Claude Code passes JSON on `stdin` to `statusLine.command` containing:
+     ```json
+     {
+       "model": { "id": "claude-opus-5-5", "display_name": "Claude Opus" },
+       "rate_limits": {
+         "five_hour": { "used_percentage": 34.0, "resets_at": 1781600400 },
+         "seven_day": { "used_percentage": 12.0, "resets_at": 1782108000 }
+       }
+     }
+     ```
+   - `model-buddy setup claude-code`:
+     1. Reads `~/.claude/settings.json` as generic `map[string]any` (preserving all unrelated keys, hooks, and formatting).
+     2. Checks if `statusLine.command` is already our shim (`model-buddy _shim claude-statusline` or `~/.local/state/model-buddy/shims/claude-statusline.sh`): if so, idempotently updates the shim and reports `"already installed"`.
+     3. If a different `statusLine.command` already exists, saves the original command string into `~/.local/state/model-buddy/shims/claude-statusline-upstream.txt` and installs our wrapper script at `~/.local/state/model-buddy/shims/claude-statusline.sh` which:
+        - Buffers `stdin` once,
+        - Invokes `model-buddy _shim claude-statusline` (or lightweight JSON parser) asynchronously/quickly to atomically update `~/.local/state/model-buddy/usage/claude-code.json` whenever `rate_limits` is present, and
+        - Pipes the exact original `stdin` to the saved upstream command and prints its exact `stdout` (or prints empty line if there was no prior statusline).
+     4. Writes updated `~/.claude/settings.json` atomically (`0600`) after creating a timestamped backup `~/.claude/settings.json.model-buddy.bak` (first install only).
+     5. Supports `model-buddy setup claude-code --uninstall` to cleanly restore the original `statusLine` entry.
+
+3. **Quota Fetch (`FetchQuota`):**
+   - Primary source: read `~/.local/state/model-buddy/usage/claude-code.json`.
+   - Convert Unix epoch `resets_at` (seconds) to `*time.Time` UTC.
+   - If `resets_at` is in the past (window has already rolled over since the last Claude Code turn), treat that window's `used_pct` as `0.0` and `ResetAt = nil` (do not falsely block a fresh window!).
+   - Freshness: mark `Stale = true` if `time.Since(FetchedAt) > 6*time.Hour` (or if the file does not exist yet: `Source: "none"`, `Stale: true`, `WeeklyUsedPct: 0`, `Burst5hPct: 0`).
+
+4. **CLI Flag Formatting (`FormatCLIArgs`):**
+   - If `effort != ""`, return `["--model", model, "--effort", effort]`; else return `["--model", model]`.
+
+---
+
+## 5. Option C Quota Pacing Engine (`internal/quota` & `internal/store`)
+
+### 5.1 Constants
+
+| Constant | Value | Purpose |
+|---|---|---|
+| `WeeklyWindow` | `7 * 24h` (`168h`) | Weekly quota window duration |
+| `MinElapsedFrac` | `0.08` (`~13.4h`) | Floor to avoid divide-by-zero / early-week pace spikes |
+| `PaceHotThreshold` | `1.15` | Ratio (`effective_used / elapsed_frac`) considered ahead of pace |
+| `SmartReservePct` | `75.0` | Weekly % above which `smart` reserves remaining headroom when ahead of pace |
+| `QualityCapPct` | `90.0` | Weekly % above which `quality` steps down |
+| `HardBlockWeeklyPct` | `95.0` | Weekly % hard block across all policies |
+| `BurstWarnPct` | `75.0` | 5-hour burst warning threshold |
+| `BurstBlockPct` | `90.0` | 5-hour burst hard block across all policies |
+| `ExpiringWindow` | `24h` (`1.0d`) | Use-it-or-lose-it window before weekly reset |
+| `InFlightTTL` | `15m` | Default TTL for an in-flight dispatch reservation |
+| `InFlightWeeklyWeightPct` | `1.5` | Estimated weekly % added per active in-flight dispatch |
+| `InFlightBurstWeightPct` | `4.0` | Estimated 5h burst % added per active in-flight dispatch |
+
+### 5.2 Pool Evaluation Formula
+
+Given a `PoolSnapshot` `s`, current time `now`, and active in-flight reservation count `n` for `(s.HarnessID, s.PoolID)`:
+
+1. **Effective usage (with in-flight smoothing):**
+   - `effWeekly = clamp(s.WeeklyUsedPct + float64(n)*InFlightWeeklyWeightPct, 0, 100)`
+   - `effBurst  = clamp(s.Burst5hPct    + float64(n)*InFlightBurstWeightPct, 0, 100)`
+   - Note: if `s.WeeklyResetAt != nil && now.After(*s.WeeklyResetAt)`, reset `s.WeeklyUsedPct = 0` before adding in-flight weight; same for `s.Burst5hResetAt`.
+
+2. **Remaining time & elapsed fraction:**
+   - If `s.WeeklyResetAt == nil`: `daysLeft = 7.0`, `elapsedFrac = MinElapsedFrac` (unless `effWeekly == 0`, in which case `pace = 0.0`).
+   - Else: `rem = max(0, s.WeeklyResetAt.Sub(now))`, `daysLeft = rem.Hours() / 24.0`, `elapsedFrac = clamp((WeeklyWindow - rem) / WeeklyWindow, MinElapsedFrac, 1.0)`.
+   - `pace = (effWeekly / 100.0) / elapsedFrac` (or `0.0` when `effWeekly == 0`).
+
+3. **Pool Level Classification (evaluated top-to-bottom, first match wins):**
+   1. `blocked`: `effWeekly >= 95.0 || effBurst >= 90.0`
+      - Label: `"5h burst full"` if `effBurst >= 90.0` else `"Almost maxed out"`.
+   2. `expiring`: `daysLeft <= 1.0 && pace <= 1.0`
+      - Label: `"Resets soon · use freely"`.
+      - *(Evaluated before `reserve`/`hot` so a pool resetting imminently on or under pace is never held back.)*
+   3. `reserve`: `effWeekly >= 75.0 && pace > 1.15`
+      - Label: `"Running hot · saving rest"`.
+   4. `hot`: `pace > 1.15 || effBurst >= 75.0`
+      - Label: `"Ahead of pace"`.
+   5. `cool`: otherwise.
+      - Label: `"Plenty of room"`.
+
+### 5.3 Skip Decision Truth Table (`ShouldSkip(poolState, policy, isCritical)`)
+
+| `poolState.Level` | `policy = spread` | `policy = smart` | `policy = quality` |
+|---|---|---|---|
+| `blocked` | **Skip** (always — even if `critical`) | **Skip** (always — even if `critical`) | **Skip** (always — even if `critical`) |
+| `reserve` | **Skip** if `!critical`; **Allow** if `critical` | **Skip** if `!critical`; **Allow** if `critical` | **Skip** if `effWeekly >= 90.0`; else **Allow** |
+| `hot` | **Skip** if `!critical`; **Allow** if `critical` | **Allow** | **Allow** |
+| `expiring` | **Allow** | **Allow** | **Allow** |
+| `cool` | **Allow** | **Allow** | **Allow** |
+
+- **Missing / Stale Telemetry Policy:** If `Source == "none"` or `Stale == true`, **fail open** (treat missing quota as `0%` / `cool`) and attach a non-fatal warning string in `PickResult.Warnings` (e.g., `"claude-code quota telemetry missing; run 'model-buddy setup claude-code'"`). Never break dispatch solely because telemetry hasn't been recorded yet.
+- **Forced Fallback:** If *every* enabled fallback in the lane is skipped (all pools blocked or hot), select the **first enabled fallback** in the lane, set `forced_fallback: true`, and explain in `reason` that all pools are under pressure.
+- **No Harness Enabled:** If zero fallbacks in the lane belong to an enabled harness, return structured error `no_harness_enabled` (CLI exit code `3`).
+
+### 5.4 In-Flight Reservation Store (`inflight.json`)
+
+- Protected by exclusive `flock` on `~/.local/state/model-buddy/inflight.lock` around read-prune-append-write.
+- Schema:
+  ```json
+  {
+    "reservations": [
+      { "id": "res_01...", "harness": "claude-code", "pool": "claude-main", "created_at": "2026-12-18T20:00:00Z", "expires_at": "2026-12-18T20:15:00Z" }
+    ]
+  }
+  ```
+- Every read prunes entries where `expires_at <= now`.
+- Triggered automatically when `model-buddy pick --reserve` is passed, or explicitly via `model-buddy record --harness <h> --pool <p> [--ttl 15m]`.
+
+---
+
+## 6. Classifiers (`internal/classifier`)
+
+### 6.1 Interface & Precedence
+
+```go
+type ClassifyRequest struct {
+    Prompt       string
+    ExplicitLane string   // from --lane
+    ExplicitTags []string // from --tags
+}
+
+type ClassifyResult struct {
+    LaneID         string   `json:"lane"`
+    MatchedTags    []string `json:"matched_tags"`
+    ClassifierUsed string   `json:"classifier"` // "explicit" | "deterministic" | "system_one" | "llm"
+    FallbackReason string   `json:"classifier_fallback_reason,omitempty"`
+}
+```
+
+**Precedence:**
+1. If `ExplicitLane != ""`: validate it exists in `config.Lanes` (else return usage error, exit `2`); bypass all classifiers with `ClassifierUsed: "explicit"`.
+2. Otherwise run the configured classifier (`deterministic`, `system_one`, or `llm`).
+3. **Guaranteed Degradation:** If `system_one` or `llm` errors, times out, returns an unknown lane ID, or is unconfigured/uninstalled, immediately fall back to `FastRulesClassifier` and populate `FallbackReason` (never fail `model-buddy pick` due to a classifier outage).
+
+### 6.2 `FastRulesClassifier` (`deterministic`, ~1ms, $0)
+
+- Build searchable text: `strings.ToLower(req.Prompt)` plus all `req.ExplicitTags` (lowercased).
+- For each lane in config order, compute `matched_tags`:
+  - A tag matches if it appears in `req.ExplicitTags` (exact match) OR in the prompt text:
+    - Single-word alphanumeric tags (`^[a-z0-9]+$`): match on ASCII word boundaries (`\b<tag>\b`) to avoid false hits like `"api"` inside `"rapid"`.
+    - Multi-word or hyphenated tags (e.g. `"race condition"`, `"root-cause"`): case-insensitive substring match (also matching space/hyphen variants like `root cause` ↔ `root-cause`).
+- Scoring & tie-breaking:
+  - Explicit `--tags` matches carry weight `2`; prompt matches carry weight `1`.
+  - Highest total score wins; ties break by **earliest lane in `config.Lanes` order** (so `hard` beats `everyday` beats `quick` on equal score).
+  - If max score is `0`, return `config.DefaultLane` with `MatchedTags: []`.
+
+### 6.3 `SystemOneClassifier` (`system_one`, ~80ms, M3)
+
+- **HTTP `/v1/systemone` contract** (used by Kev, OpenJev, and Hosted Jev API):
+  - `POST <endpoint>` (`Content-Type: application/json`, optional `Authorization: Bearer <env(api_key_env)>`, timeout `config.Classifier.SystemOne.TimeoutMS`, default `500ms`):
+    ```json
+    {
+      "input": "Debug race condition in OAuth token refresh and redesign architecture",
+      "options": [
+        { "id": "hard",     "label": "Hard / Deep Work", "tags": ["architecture", "debug", "race condition"] },
+        { "id": "everyday", "label": "Everyday Coding",  "tags": ["feature", "tests", "refactor"] },
+        { "id": "quick",    "label": "Quick & Light",    "tags": ["search", "summarize", "docs"] }
+      ]
+    }
+    ```
+  - Expected response:
+    ```json
+    { "selected": "hard", "confidence": 0.94, "matched_tags": ["race condition", "architecture"] }
+    ```
+- **Local ONNX (`laya-onnx`):** Invokes managed local runner binary/weights under `~/.local/state/model-buddy/system-one/laya-onnx/` (installed via `model-buddy setup system-one laya-onnx` or Web UI Step 4).
+- **Model Registry (`internal/sysone`):** Tracks the 4 catalog entries (`laya-onnx`, `kev`, `openjev`, `jev-api`), install state on disk, SHA-256 checksum verification for downloads, and health checks.
+
+### 6.4 `HarnessLLMClassifier` (`llm`, ~1–2s, M3)
+
+- Invokes the configured fast harness model non-interactively (e.g., `agy -p --model <m> --effort <e> --output-format json "<prompt>"` or `claude -p --model <m> --output-format json "<prompt>"`) with `timeout_ms` (default `4000ms`).
+- System/user prompt passes lane IDs, names, and tags and demands a strict JSON object `{"lane":"<id>","matched_tags":[...]}`.
+- Parses first valid JSON object from response; validates `lane` exists in `config.Lanes`; any failure degrades to `FastRulesClassifier`.
+
+---
+
+## 7. CLI Contract (`cmd/model-buddy`)
+
+### 7.1 Subcommands
+
+| Command | Flags | Behavior |
+|---|---|---|
+| `model-buddy pick` | `--lane <id>`, `--prompt <str>`, `--tags <a,b>`, `--critical`, `--reserve`, `--json`, `--config <path>` | Runs `engine.Pick()`, prints JSON (with `--json`) or concise human summary, optionally records in-flight reservation. |
+| `model-buddy status` | `--refresh`, `--json`, `--config <path>` | Displays enabled harnesses, discovered model counts, per-pool weekly/5h usage, pace level, active in-flight count, and staleness warnings. |
+| `model-buddy ui` | `--port <int>` (default `4317`), `--host <ip>` (default `127.0.0.1`), `--no-open`, `--config <path>` | Serves embedded Atelier Press Web UI + local HTTP API; opens browser unless `--no-open`. |
+| `model-buddy mcp` | `--config <path>` | Runs stdio MCP server (`M4`). |
+| `model-buddy setup <target>` | `claude-code [--uninstall]`, `antigravity`, `system-one <id> [--remove]` | Configures local telemetry shims, verifies CLI adapters, or installs/removes System One models. |
+| `model-buddy record` | `--harness <id>`, `--pool <id>`, `--ttl <dur>` (default `15m`) | Explicitly records an in-flight dispatch reservation in `inflight.json`. |
+| `model-buddy _shim claude-statusline` | *(internal)* | Reads Claude Code statusline JSON from `stdin` and atomically writes `usage/claude-code.json`. |
+
+### 7.2 `model-buddy pick --json` Output Schema
+
+```json
+{
+  "harness": "antigravity",
+  "model": "gemini-4-neon",
+  "effort": "high",
+  "quota_pool": "agy-gemini",
+  "lane": "hard",
+  "matched_tags": ["architecture", "debug", "race condition"],
+  "classifier": "deterministic",
+  "classifier_fallback_reason": "",
+  "critical": false,
+  "forced_fallback": false,
+  "reserved": true,
+  "cli_flags": ["--model", "gemini-4-neon-high"],
+  "reason": "Stepped to fallback #2 because Claude Code · Claude Opus (alias) was skipped: its quota pool is 80% used with 3.5 days left—saving the rest for Critical tasks.",
+  "skipped": [
+    {
+      "rank": 1,
+      "harness": "claude-code",
+      "model": "opus",
+      "effort": "high",
+      "quota_pool": "claude-main",
+      "reason": "its quota pool is 80% used with 3.5 days left—saving the rest for Critical tasks"
+    }
+  ],
+  "fallbacks": [
+    { "harness": "antigravity", "model": "claude-opus-5-5", "effort": "high", "quota_pool": "agy-claude" }
+  ],
+  "warnings": []
+}
+```
+
+### 7.3 Exit Codes
+
+- `0`: Success.
+- `1`: Runtime / IO / unexpected internal error (message on `stderr`; when `--json` is set, also emits `{"error":"..."}` on `stdout`).
+- `2`: Invalid CLI flags, unknown `--lane`, or invalid `config.yaml`.
+- `3`: `no_harness_enabled` (no enabled harness available in selected lane).
+
+---
+
+## 8. Embedded Web UI & Local HTTP API (`internal/ui`, M2)
+
+### 8.1 Security & Serving
+
+- Binds strictly to `127.0.0.1:<port>` by default (refuses non-loopback unless explicitly passed `--host`).
+- Rejects mutating requests (`PUT`, `POST`, `DELETE`) whose `Origin` header (when present) is not `http://127.0.0.1:<port>` or `http://localhost:<port>` (`403 Forbidden`).
+- Static UI built directly from the locked Atelier Press design ([DESIGN.md](../DESIGN.md) & [mockups/model-buddy-ui-mock.html](../mockups/model-buddy-ui-mock.html)) embedded via `//go:embed`.
+
+### 8.2 HTTP Endpoints
+
+| Method & Path | Request Body | Response (`200 OK`) |
+|---|---|---|
+| `GET /` | — | Embedded Atelier Press `index.html` |
+| `GET /api/config` | — | `{ "config": <Config>, "config_path": "...", "yaml": "..." }` |
+| `PUT /api/config` | `<Config>` JSON | Validates & atomically writes `config.yaml`; returns `{ "ok": true, "config": <Config>, "yaml": "..." }` (`400` on validation error with `{"error":"..."}`) |
+| `GET /api/harnesses` | — | `{ "harnesses": [ { "id", "name", "enabled", "source_label", "discovery_cmd", "last_synced", "pools": [<PoolView>], "models": [<ModelSpec>], "warnings": [...] } ] }` |
+| `POST /api/harnesses/{id}/refresh` | — | Forces live `DiscoverModels()` + `FetchQuota()` bypassing cache; returns updated `<HarnessView>` (`404` unknown ID) |
+| `GET /api/quota` | — | `{ "pools": [<EvaluatedPool>], "inflight_count": N }` |
+| `POST /api/simulate` | `{ "prompt": "...", "critical": false, "policy": "smart", "classifier": "deterministic", "lanes": [...], "enabled": {...}, "pools": { "<pool_id>": { "used": 80, "days_left": 3.5, "burst_5h": 30 } } }` | Runs `engine.Simulate()` (pure in-memory, never writes `inflight.json`) and returns full `PickResult` + generated `yaml` preview |
+| `GET /api/system-one` *(M3)* | — | `{ "active": "<id>", "models": [ { "id", "name", "badge", "runtime", "size", "latency", "installed", "active", "healthy" } ] }` |
+| `POST /api/system-one/{id}/install` *(M3)* | `{ "api_key_env"?: "..." }` | Installs/configures System One model and sets active |
+| `DELETE /api/system-one/{id}` *(M3)* | — | Removes installed System One model files |
+
+---
+
+## 9. MCP Server Contract (`internal/mcp`, M4)
+
+`model-buddy mcp` runs an MCP server over `stdio` (all logs strictly on `stderr`; never write non-JSON-RPC bytes to `stdout`).
+
+### 9.1 Exposed Tools
+
+1. **`recommend_model`**
+   - Description: `"Select the best (harness, model, effort) tuple for a sub-agent task based on configured routing lanes and live subscription quota pacing."`
+   - Input JSON Schema:
+     ```json
+     {
+       "type": "object",
+       "properties": {
+         "prompt":   { "type": "string", "description": "Task description for the sub-agent" },
+         "lane":     { "type": "string", "description": "Optional explicit lane ID (bypasses classifier)" },
+         "tags":     { "type": "array", "items": { "type": "string" }, "description": "Optional explicit task tags" },
+         "critical": { "type": "boolean", "default": false, "description": "Allow consuming reserved quota headroom" },
+         "reserve":  { "type": "boolean", "default": true, "description": "Record a short-TTL in-flight reservation" }
+       }
+     }
+     ```
+   - Returns: JSON text matching the `model-buddy pick --json` schema.
+
+2. **`quota_status`**
+   - Description: `"Return live per-pool weekly and 5-hour quota usage, pace status, reset times, and active in-flight counts across enabled harnesses."`
+   - Input JSON Schema: `{ "type": "object", "properties": { "refresh": { "type": "boolean", "default": false } } }`
+
+3. **`list_lanes`**
+   - Description: `"List configured routing lanes, their classification tags, and ordered (harness, model, effort) fallback chains."`
+   - Input JSON Schema: `{ "type": "object", "properties": {} }`
+
+---
+
+## 10. Verification Matrix & Milestone Acceptance Criteria
+
+### M1 — Go Core Engine, Adapters & CLI (`pick`, `status`, `setup`, `record`)
+- `go test ./...` passes with `-race` enabled.
+- Unit tests cover **all Option C pacing edge cases**:
+  1. Cool mid-week → selects #1.
+  2. `smart` mid-week hot (`80%`, `3.5d` left, `critical=false`) → skips #1 (`reserve`), picks #2.
+  3. `smart` mid-week hot (`80%`, `3.5d` left, `critical=true`) → overrides reserve, picks #1.
+  4. Use-it-or-lose-it (`80%`, `0.3d` left, `pace <= 1.0`) → picks #1 (`expiring`).
+  5. 5h burst cap (`burst5h=92%`, `weekly=40%`, `critical=true`) → hard-blocks #1, picks #2.
+  6. `spread` early pace (`60%` on day 3, `pace > 1.15`, `critical=false`) → spills to #2.
+  7. `quality` mid-week (`80%` → allows #1; `91%` → skips #1).
+  8. Forced fallback when all enabled pools are blocked → picks #1 enabled with `forced_fallback: true`.
+  9. Expired `resets_at` timestamp in cache → treated as `0%` fresh window.
+  10. Parallel race test: 20 concurrent goroutines calling `pick --reserve` serialize cleanly via `flock`, accumulate in-flight counts without corruption, and trigger spill-over once effective usage crosses reserve threshold.
+- Adapter unit tests using recorded golden fixtures from real `agy models` (with `\r` spinners), `agy usage --json` (including omitted `reset_time`), `~/.claude/settings.json` (`modelSettings`), and Claude `statusLine` JSON.
+- Non-destructive `setup claude-code` test verifying an existing `statusLine.command` is preserved, chained on stdin/stdout, backed up, and cleanly uninstalled.
+- `FastRulesClassifier` tests: word-boundary matching (`api` does not match `rapid`), multi-word & hyphenated tags, explicit `--lane` / `--tags` precedence, tie-breaking order, and default lane fallback.
+
+### M2 — Embedded Web UI (`model-buddy ui`)
+- Single binary serves Atelier Press UI via `embed.FS` (matches [DESIGN.md](../DESIGN.md) tokens & locked 5-step UX).
+- `httptest` suite covers `GET/PUT /api/config` (valid & invalid), `GET /api/harnesses`, `POST /api/harnesses/{id}/refresh`, `GET /api/quota`, `POST /api/simulate` (verifying zero side effects on `inflight.json`), and cross-origin `403` rejection.
+- UI wired end-to-end to real `/api/*` endpoints (no hardcoded fake save or fake simulation).
+
+### M3 — System One & Harness LLM Classifiers
+- `SystemOneClassifier` tests with `httptest` mock `/v1/systemone` server: valid classification, timeout degradation (`500ms`) → `FastRulesClassifier` with `classifier_fallback_reason`, HTTP 500 degradation, invalid lane ID degradation.
+- `HarnessLLMClassifier` tests with fake CLI stub: valid JSON parse, malformed output degradation, timeout degradation.
+- `internal/sysone` install/remove/status tests + Step 4 UI endpoints wired end-to-end.
+
+### M4 — MCP Server & Extensibility
+- `model-buddy mcp` golden stdio JSON-RPC tests for `initialize`, `tools/list`, and `tools/call` on `recommend_model`, `quota_status`, and `list_lanes` (verifying `stdout` contains only valid JSON-RPC frames).
+- Codex CLI adapter (`~/.codex/sessions/` JSONL `rate_limits` parser) and generic custom shell harness adapter (`command` returning JSON catalog/usage).

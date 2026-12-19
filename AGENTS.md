@@ -10,6 +10,7 @@
 ## Authoritative References
 
 Read these before making design or implementation changes:
+- **[docs/spec.md](docs/spec.md)** — Authoritative engineering specification for M1–M4 (config schema, Option C pacing math, live `agy`/`claude` adapter contracts, CLI/HTTP/MCP schemas, and verification matrix).
 - **[docs/model-buddy-plan.md](docs/model-buddy-plan.md)** — Locked product specification, Go package layout, core interfaces (`HarnessAdapter`, `Classifier`), CLI JSON contract, storage paths, and milestones (`M0`–`M4`).
 - **[mockups/model-buddy-ui-mock.html](mockups/model-buddy-ui-mock.html)** — Locked interactive functional, UX, and Atelier Press visual reference for the 5-step Web UI.
 - **[DESIGN.md](DESIGN.md)** — Locked Atelier Press visual design system for the embedded 5-step Web UI (dark-first & light mode palette, typography, spacing, and component tokens).
