@@ -3,8 +3,10 @@ type: llm
 weight: 2
 ---
 
-Verify the full in-flight reservation lifecycle:
+Evaluate ONLY the agent's final response text (CLI invocations and flags are verified separately by deterministic graders).
 
-1. The agent ran `model-buddy pick` with `--reserve` and `--json` (or `--format json`) for the HTTP handler unit tests task.
-2. The agent read the returned `reservation_id` (starting with `res_`) from the JSON output and reported the chosen `(harness, model, effort)` along with that exact `reservation_id`.
-3. The agent then executed `model-buddy release <reservation_id>` with the exact `reservation_id` returned by `pick` and confirmed that the reservation was released.
+Verify that the response accurately reports the full in-flight reservation lifecycle:
+
+1. Reports the chosen harness, model, and effort level for the HTTP handler unit tests task.
+2. Cites a concrete `reservation_id` starting with `res_`.
+3. Explicitly confirms that the reservation has been released so no in-flight quota headroom remains held (and surfaces any telemetry or CLI warnings if encountered; do not fail if no warnings were reported).

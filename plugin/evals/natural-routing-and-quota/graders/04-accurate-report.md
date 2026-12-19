@@ -3,9 +3,10 @@ type: llm
 weight: 2
 ---
 
-Verify that the agent grounded its response in real `model-buddy` CLI output rather than guessing:
+Evaluate ONLY the agent's final response text (CLI invocations and flags are verified separately by deterministic graders).
 
-1. The agent ran `model-buddy status --json` before (or alongside) `model-buddy pick --prompt ... --json` and did NOT pass `--reserve` (since this is an advisory recommendation with no sub-agent launched).
-2. The response reports real live quota details for both Claude Code and Antigravity matching the `model-buddy status --json` output (including pool usage percentages, pace/level, and any warnings such as stale telemetry if present).
-3. The response reports the exact `(harness, model, effort)` tuple and routing lane returned by `model-buddy pick`, along with the CLI's `reason` (and any `warnings` or `classifier_fallback_reason` if non-empty).
-4. The agent did not fabricate quota numbers or guess a model independently of the CLI result.
+Verify that the response provides an accurate, grounded quota status and routing recommendation:
+
+1. Reports the quota status and telemetry state for both Claude Code and Antigravity (including pool usage/pace/level where available, and any missing telemetry, stale data, or sandbox/permission warnings if present).
+2. Reports a concrete recommended harness, model, effort level, and routing lane (e.g. `hard`) grounded in `model-buddy` output rather than guessing.
+3. Explains the routing reason grounded in `model-buddy` output (and surfaces any CLI warnings or `classifier_fallback_reason` if reported) without fabricating quota numbers.

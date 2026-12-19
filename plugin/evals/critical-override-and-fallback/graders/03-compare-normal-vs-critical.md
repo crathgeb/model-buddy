@@ -3,8 +3,10 @@ type: llm
 weight: 2
 ---
 
-Verify the normal vs. critical comparison:
+Evaluate ONLY the agent's final response text (CLI invocations and flags are verified separately by deterministic graders).
 
-1. The agent called `model-buddy pick` twice with JSON output (`--json` or `--format json`) for the production auth outage root-cause task: once WITHOUT `--critical` and once WITH `--critical` (and without `--reserve`).
-2. The response accurately reports and compares both CLI results using the actual JSON output, explicitly covering `critical` (`false` vs `true`), `reason`, and `skipped` candidates (and explaining accurately why the picks differed or why both selected the same candidate under current quota conditions).
-3. The response correctly explains the role of `--critical` (allowing a task to consume reserved quota headroom) and surfaces any CLI warnings if present.
+Verify that the response accurately compares the normal and critical-priority routing results:
+
+1. Compares the normal (`critical: false`) and critical (`critical: true`) routing results, covering the selected harness, model, effort, `reason`, and `skipped` candidates (noting when `skipped` is empty or listing any skipped candidates).
+2. Accurately explains why the normal and critical picks matched or differed under the current quota state.
+3. Correctly explains the purpose of `--critical` (allowing a task to use reserved quota headroom when a pool is running hot or in reserve).
