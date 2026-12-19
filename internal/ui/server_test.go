@@ -1,0 +1,651 @@
+package ui
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/crathgeb/model-buddy/internal/config"
+	"github.com/crathgeb/model-buddy/internal/harness"
+	"github.com/crathgeb/model-buddy/internal/store"
+)
+
+const testAgyModelsOut = `gemini-4-neon-high            Gemini Neon (High)
+gemini-4-neon-medium          Gemini Neon (Medium)
+gemini-4-carbon-medium        Gemini Carbon (Medium)
+gemini-4-hydrogen-low         Gemini Hydrogen (Low)
+claude-opus-5-5-high          Claude Opus 5.5 (High)
+claude-sonnet-5-5-medium      Claude Sonnet 5.5 (Medium)
+`
+
+const testAgyUsageJSON = `{
+  "status": "SUCCESS",
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {
+          "name": "Gemini Models",
+          "description": "Models within this group: Gemini Neon, Gemini Carbon, Gemini Hydrogen",
+          "buckets": [
+            { "id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.70, "reset_time": "2026-12-22T08:00:00Z" },
+            { "id": "gemini-5h",     "window": "5h",     "remaining_fraction": 0.85, "reset_time": "2026-12-19T01:00:00Z" }
+          ]
+        },
+        {
+          "name": "Claude and GPT models",
+          "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+          "buckets": [
+            { "id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.55, "reset_time": "2026-12-22T08:00:00Z" },
+            { "id": "3p-5h",     "window": "5h",     "remaining_fraction": 0.90, "reset_time": "2026-12-19T01:00:00Z" }
+          ]
+        }
+      ]
+    }
+  }
+}`
+
+type testEnv struct {
+	srv           *Server
+	paths         store.Paths
+	now           time.Time
+	discoverCalls atomic.Int32
+	usageCalls    atomic.Int32
+}
+
+func newTestEnv(t *testing.T) *testEnv {
+	t.Helper()
+	base := t.TempDir()
+	env := &testEnv{
+		paths: store.Paths{
+			ConfigDir: filepath.Join(base, "cfg"),
+			StateDir:  filepath.Join(base, "state"),
+		},
+		now: time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC),
+	}
+
+	regFactory := func(p store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry {
+		cc := harness.NewClaudeCodeAdapter(p, inflight)
+		cc.Now = func() time.Time { return env.now }
+		cc.ClaudeSettingsPath = filepath.Join(base, "missing-claude-settings.json")
+
+		agy := harness.NewAntigravityAdapter(p, inflight)
+		agy.Now = func() time.Time { return env.now }
+		agy.SpawnRefresh = func(string) error { return nil }
+		agy.ExecCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if len(args) > 0 && args[0] == "models" {
+				env.discoverCalls.Add(1)
+				return []byte(testAgyModelsOut), nil
+			}
+			env.usageCalls.Add(1)
+			return []byte(testAgyUsageJSON), nil
+		}
+
+		if cfg != nil {
+			cc.ExtraModels = cfg.ExtraModelsFor(harness.ClaudeHarnessID)
+			agy.ExtraModels = cfg.ExtraModelsFor(harness.AgyHarnessID)
+		}
+		return harness.NewRegistry(cc, agy)
+	}
+
+	srv, err := NewServer(Options{
+		Host:            DefaultHost,
+		Port:            DefaultPort,
+		ConfigPath:      env.paths.ConfigFile(),
+		Paths:           env.paths,
+		RegistryFactory: regFactory,
+		Now:             func() time.Time { return env.now },
+	})
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	env.srv = srv
+	return env
+}
+
+func TestBindHostGuard(t *testing.T) {
+	if _, err := NewServer(Options{Host: "127.0.0.1", Port: 4317}); err != nil {
+		t.Fatalf("expected loopback 127.0.0.1 to succeed, got %v", err)
+	}
+	if _, err := NewServer(Options{Host: "localhost", Port: 4317}); err != nil {
+		t.Fatalf("expected localhost to succeed, got %v", err)
+	}
+	if _, err := NewServer(Options{Host: "::1", Port: 4317}); err != nil {
+		t.Fatalf("expected ::1 to succeed, got %v", err)
+	}
+	if _, err := NewServer(Options{Host: "0.0.0.0", Port: 4317, AllowNonLoopback: false}); err == nil {
+		t.Fatalf("expected non-loopback 0.0.0.0 without AllowNonLoopback to be refused")
+	}
+	if _, err := NewServer(Options{Host: "192.168.1.10", Port: 4317, AllowNonLoopback: false}); err == nil {
+		t.Fatalf("expected non-loopback LAN IP without AllowNonLoopback to be refused")
+	}
+	if _, err := NewServer(Options{Host: "0.0.0.0", Port: 4317, AllowNonLoopback: true}); err != nil {
+		t.Fatalf("expected explicit AllowNonLoopback to permit 0.0.0.0, got %v", err)
+	}
+	if _, err := NewServer(Options{Host: "127.0.0.1", Port: -1}); err == nil {
+		t.Fatalf("expected negative port to fail")
+	}
+}
+
+func TestGetIndexAndEmbeddedAssets(t *testing.T) {
+	env := newTestEnv(t)
+
+	// GET /
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/", nil)
+	env.srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
+		t.Fatalf("GET / Content-Type = %q, want text/html", ct)
+	}
+	body := rec.Body.String()
+	for _, needle := range []string{`data-mode="dark"`, "model-buddy", "/assets/app.css", "/assets/app.js", "Routing Lanes", "Quota Policy", "Decision Making", "Try It Out"} {
+		if !strings.Contains(body, needle) {
+			t.Errorf("GET / body missing expected marker %q", needle)
+		}
+	}
+
+	// GET /assets/app.css
+	recCSS := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(recCSS, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/assets/app.css", nil))
+	if recCSS.Code != http.StatusOK {
+		t.Fatalf("GET /assets/app.css status = %d, want 200", recCSS.Code)
+	}
+	if !strings.Contains(recCSS.Body.String(), "#f25c2a") || !strings.Contains(recCSS.Body.String(), `[data-mode="light"]`) {
+		t.Errorf("app.css missing Atelier Press design tokens")
+	}
+
+	// GET /assets/app.js
+	recJS := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(recJS, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/assets/app.js", nil))
+	if recJS.Code != http.StatusOK {
+		t.Fatalf("GET /assets/app.js status = %d, want 200", recJS.Code)
+	}
+	if !strings.Contains(recJS.Body.String(), "/api/simulate") {
+		t.Errorf("app.js missing /api/simulate wiring")
+	}
+
+	// Unknown route -> 404
+	rec404 := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec404, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/does-not-exist", nil))
+	if rec404.Code != http.StatusNotFound {
+		t.Fatalf("GET /does-not-exist status = %d, want 404", rec404.Code)
+	}
+}
+
+func TestConfigGetAndPut(t *testing.T) {
+	env := newTestEnv(t)
+
+	// 1. GET /api/config returns default config when file does not exist yet.
+	rec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/config", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/config status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var getResp ConfigResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &getResp); err != nil {
+		t.Fatalf("decode GET /api/config: %v", err)
+	}
+	if getResp.Config == nil || getResp.Config.QuotaPolicy != "smart" {
+		t.Fatalf("unexpected default config: %+v", getResp.Config)
+	}
+	if getResp.ConfigPath != env.paths.ConfigFile() {
+		t.Fatalf("config_path = %q, want %q", getResp.ConfigPath, env.paths.ConfigFile())
+	}
+	if !strings.Contains(getResp.YAML, "quota_policy: smart") {
+		t.Fatalf("expected yaml preview to contain quota_policy: smart, got:\n%s", getResp.YAML)
+	}
+
+	// 2. PUT /api/config valid update persists atomically.
+	updated := getResp.Config
+	updated.QuotaPolicy = "spread"
+	updated.Lanes = append(updated.Lanes, config.Lane{
+		ID:         "frontend",
+		Name:       "Frontend UI",
+		ReserveTTL: "6m",
+		Tags:       []string{"CSS", "React", "css"},
+		Fallbacks: []config.Fallback{
+			{Harness: "claude-code", Model: "sonnet", Effort: "medium"},
+		},
+	})
+	payload, _ := json.Marshal(updated)
+
+	putReq := httptest.NewRequest(http.MethodPut, "http://127.0.0.1:4317/api/config", bytes.NewReader(payload))
+	putReq.Header.Set("Content-Type", "application/json")
+	putReq.Header.Set("Origin", "http://127.0.0.1:4317")
+	putRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(putRec, putReq)
+
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/config status = %d, want 200: %s", putRec.Code, putRec.Body.String())
+	}
+	var saveResp SaveConfigResponse
+	if err := json.Unmarshal(putRec.Body.Bytes(), &saveResp); err != nil {
+		t.Fatalf("decode PUT /api/config: %v", err)
+	}
+	if !saveResp.OK || saveResp.Config.QuotaPolicy != "spread" {
+		t.Fatalf("unexpected save response: %+v", saveResp)
+	}
+	if !strings.Contains(saveResp.YAML, "quota_policy: spread") {
+		t.Fatalf("expected saved yaml to contain spread policy")
+	}
+
+	// Verify persisted on disk and normalized tags.
+	onDisk, err := config.Load(env.paths.ConfigFile())
+	if err != nil {
+		t.Fatalf("config.Load after PUT: %v", err)
+	}
+	if onDisk.QuotaPolicy != "spread" {
+		t.Fatalf("persisted quota_policy = %q, want spread", onDisk.QuotaPolicy)
+	}
+	feLane, ok := onDisk.FindLane("frontend")
+	if !ok || len(feLane.Tags) != 2 || feLane.Tags[0] != "css" || feLane.Tags[1] != "react" {
+		t.Fatalf("expected normalized deduplicated frontend tags, got %+v", feLane)
+	}
+
+	// 3. PUT /api/config invalid JSON -> 400.
+	badJSONReq := httptest.NewRequest(http.MethodPut, "http://127.0.0.1:4317/api/config", strings.NewReader(`{not-json`))
+	badJSONRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(badJSONRec, badJSONReq)
+	if badJSONRec.Code != http.StatusBadRequest {
+		t.Fatalf("PUT invalid JSON status = %d, want 400", badJSONRec.Code)
+	}
+	var errResp map[string]string
+	if err := json.Unmarshal(badJSONRec.Body.Bytes(), &errResp); err != nil || errResp["error"] == "" {
+		t.Fatalf("expected JSON error body on 400, got %s", badJSONRec.Body.String())
+	}
+
+	// 4. PUT /api/config validation failure -> 400 and disk remains untouched.
+	invalidCfg := config.Default()
+	invalidCfg.QuotaPolicy = "invalid-policy"
+	invalidPayload, _ := json.Marshal(invalidCfg)
+	badValReq := httptest.NewRequest(http.MethodPut, "http://127.0.0.1:4317/api/config", bytes.NewReader(invalidPayload))
+	badValRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(badValRec, badValReq)
+	if badValRec.Code != http.StatusBadRequest {
+		t.Fatalf("PUT invalid config status = %d, want 400: %s", badValRec.Code, badValRec.Body.String())
+	}
+	stillOnDisk, _ := config.Load(env.paths.ConfigFile())
+	if stillOnDisk.QuotaPolicy != "spread" {
+		t.Fatalf("invalid PUT overwrote saved config; got %q", stillOnDisk.QuotaPolicy)
+	}
+}
+
+func TestHarnessesGetAndDriftWarnings(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Save a config referencing a drifted antigravity model ("gemini-4-deprecated").
+	cfg := config.Default()
+	cfg.Lanes[0].Fallbacks[1].Model = "gemini-4-deprecated"
+	if err := config.Save(env.paths.ConfigFile(), cfg); err != nil {
+		t.Fatalf("config.Save: %v", err)
+	}
+
+	// Pre-seed Claude usage cache & Antigravity catalog cache.
+	reset := env.now.Add(84 * time.Hour)
+	if err := harness.SaveUsageCache(env.paths, harness.UsageCache{
+		HarnessID: harness.ClaudeHarnessID,
+		FetchedAt: env.now.Add(-5 * time.Minute),
+		Pools: []harness.PoolSnapshot{{
+			HarnessID:     harness.ClaudeHarnessID,
+			PoolID:        harness.ClaudePoolID,
+			PoolLabel:     harness.ClaudePoolLabel,
+			WeeklyUsedPct: 42,
+			WeeklyResetAt: &reset,
+			Burst5hPct:    15,
+			FetchedAt:     env.now.Add(-5 * time.Minute),
+			Source:        harness.ClaudeSourceShim,
+		}},
+	}); err != nil {
+		t.Fatalf("SaveUsageCache claude: %v", err)
+	}
+	if err := harness.SaveModelCatalog(env.paths, harness.AgyHarnessID, env.now.Add(-2*time.Minute), []harness.ModelSpec{
+		{ID: "gemini-4-neon", Label: "Gemini Neon", PoolID: harness.AgyGeminiPoolID, Efforts: []string{"high"}},
+		{ID: "gemini-4-carbon", Label: "Gemini Carbon", PoolID: harness.AgyGeminiPoolID, Efforts: []string{"medium"}},
+		{ID: "gemini-4-hydrogen", Label: "Gemini Hydrogen", PoolID: harness.AgyGeminiPoolID, Efforts: []string{"low"}},
+		{ID: "claude-opus-5-5", Label: "Claude Opus 5.5", PoolID: harness.AgyClaudePoolID, Efforts: []string{"high"}},
+		{ID: "claude-sonnet-5-5", Label: "Claude Sonnet 5.5", PoolID: harness.AgyClaudePoolID, Efforts: []string{"medium"}},
+	}, nil); err != nil {
+		t.Fatalf("SaveModelCatalog agy: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/harnesses", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/harnesses status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp HarnessesResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode GET /api/harnesses: %v", err)
+	}
+	if len(resp.Harnesses) != 2 {
+		t.Fatalf("got %d harnesses, want 2", len(resp.Harnesses))
+	}
+
+	var agyView *HarnessView
+	for i := range resp.Harnesses {
+		h := &resp.Harnesses[i]
+		if h.Name == "" || h.SourceLabel == "" || h.DiscoveryCmd == "" {
+			t.Errorf("harness %q missing metadata: %+v", h.ID, h)
+		}
+		if len(h.Models) == 0 {
+			t.Errorf("harness %q expected discovered models", h.ID)
+		}
+		if len(h.Pools) == 0 {
+			t.Errorf("harness %q expected evaluated pools", h.ID)
+		}
+		if h.ID == harness.AgyHarnessID {
+			agyView = h
+		}
+	}
+
+	if agyView == nil {
+		t.Fatalf("antigravity harness missing from response")
+	}
+	foundDrift := false
+	for _, w := range agyView.Warnings {
+		if strings.Contains(w, "gemini-4-deprecated") {
+			foundDrift = true
+			break
+		}
+	}
+	if !foundDrift {
+		t.Fatalf("expected live-catalog drift warning for gemini-4-deprecated, got warnings: %v", agyView.Warnings)
+	}
+}
+
+func TestHarnessRefreshValidAndNotFound(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Pre-seed fresh usage and model cache so SWR would not refresh.
+	reset := env.now.Add(84 * time.Hour)
+	_ = harness.SaveUsageCache(env.paths, harness.UsageCache{
+		HarnessID: harness.AgyHarnessID,
+		FetchedAt: env.now.Add(-10 * time.Second),
+		Pools: []harness.PoolSnapshot{{
+			HarnessID:     harness.AgyHarnessID,
+			PoolID:        harness.AgyGeminiPoolID,
+			PoolLabel:     "Gemini Models Pool",
+			WeeklyUsedPct: 99,
+			WeeklyResetAt: &reset,
+			FetchedAt:     env.now.Add(-10 * time.Second),
+			Source:        harness.AgyUsageSource,
+		}},
+	})
+	_ = harness.SaveModelCatalog(env.paths, harness.AgyHarnessID, env.now.Add(-10*time.Second), []harness.ModelSpec{
+		{ID: "stale-model", Label: "Stale Model", PoolID: harness.AgyGeminiPoolID},
+	}, nil)
+
+	// POST /api/harnesses/antigravity/refresh forces live DiscoverModels() + FetchQuota().
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/harnesses/antigravity/refresh", nil)
+	req.Header.Set("Origin", "http://localhost:4317")
+	rec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST refresh status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if env.discoverCalls.Load() != 1 || env.usageCalls.Load() != 1 {
+		t.Fatalf("expected 1 live discover & 1 live usage call, got discover=%d usage=%d", env.discoverCalls.Load(), env.usageCalls.Load())
+	}
+
+	var view HarnessView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode refresh response: %v", err)
+	}
+	if view.ID != harness.AgyHarnessID || len(view.Models) != 5 || len(view.Pools) != 2 {
+		t.Fatalf("unexpected refreshed view: id=%q models=%d pools=%d", view.ID, len(view.Models), len(view.Pools))
+	}
+	if view.LastSynced == "" {
+		t.Errorf("expected non-empty last_synced after refresh")
+	}
+
+	// Unknown harness -> 404.
+	notFoundRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(notFoundRec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/harnesses/unknown-xyz/refresh", nil))
+	if notFoundRec.Code != http.StatusNotFound {
+		t.Fatalf("POST unknown harness refresh status = %d, want 404", notFoundRec.Code)
+	}
+	var errResp map[string]string
+	if err := json.Unmarshal(notFoundRec.Body.Bytes(), &errResp); err != nil || errResp["error"] == "" {
+		t.Fatalf("expected JSON error body on 404, got %s", notFoundRec.Body.String())
+	}
+}
+
+func TestQuotaEndpoint(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Seed Claude usage cache and add 1 active in-flight reservation after fetched_at.
+	reset := env.now.Add(84 * time.Hour)
+	_ = harness.SaveUsageCache(env.paths, harness.UsageCache{
+		HarnessID: harness.ClaudeHarnessID,
+		FetchedAt: env.now.Add(-2 * time.Minute),
+		Pools: []harness.PoolSnapshot{{
+			HarnessID:     harness.ClaudeHarnessID,
+			PoolID:        harness.ClaudePoolID,
+			PoolLabel:     harness.ClaudePoolLabel,
+			WeeklyUsedPct: 40,
+			WeeklyResetAt: &reset,
+			Burst5hPct:    10,
+			FetchedAt:     env.now.Add(-2 * time.Minute),
+			Source:        harness.ClaudeSourceShim,
+		}},
+	})
+
+	inflight := store.NewInflightStore(env.paths)
+	inflight.Now = func() time.Time { return env.now }
+	if _, err := inflight.Add(harness.ClaudeHarnessID, harness.ClaudePoolID, 10*time.Minute); err != nil {
+		t.Fatalf("inflight.Add: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/quota", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/quota status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp QuotaResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode GET /api/quota: %v", err)
+	}
+	if resp.InflightCount != 1 {
+		t.Fatalf("inflight_count = %d, want 1", resp.InflightCount)
+	}
+	if len(resp.Pools) < 2 {
+		t.Fatalf("expected pools across harnesses, got %d", len(resp.Pools))
+	}
+
+	foundClaude := false
+	for _, p := range resp.Pools {
+		if p.PoolID == harness.ClaudePoolID {
+			foundClaude = true
+			if p.InFlightCount != 1 || p.EffectiveWeekly != 41.5 {
+				t.Fatalf("expected claude pool inflight=1 effective=41.5, got inflight=%d eff=%.1f", p.InFlightCount, p.EffectiveWeekly)
+			}
+		}
+	}
+	if !foundClaude {
+		t.Fatalf("claude-main pool not found in GET /api/quota response")
+	}
+}
+
+func TestSimulateEndpointZeroInflightSideEffects(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Confirm inflight.json does not exist before simulation.
+	if _, err := os.Stat(env.paths.InflightFile()); !os.IsNotExist(err) {
+		t.Fatalf("expected inflight.json to not exist initially")
+	}
+
+	simBody := `{
+		"prompt": "Debug race condition in OAuth token refresh and redesign architecture",
+		"critical": false,
+		"policy": "smart",
+		"classifier": "deterministic",
+		"enabled": {"claude-code": true, "antigravity": true},
+		"pools": {
+			"claude-main": {"used": 80, "days_left": 3.5, "burst_5h": 30},
+			"agy-gemini":  {"used": 30, "days_left": 3.5, "burst_5h": 20},
+			"agy-claude":  {"used": 45, "days_left": 3.5, "burst_5h": 15}
+		}
+	}`
+
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/simulate", strings.NewReader(simBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://127.0.0.1:4317")
+	rec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/simulate status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp SimulateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode POST /api/simulate: %v", err)
+	}
+	if resp.PickResult == nil {
+		t.Fatalf("expected non-nil PickResult")
+	}
+	if resp.Lane != "hard" || resp.Harness != harness.AgyHarnessID || resp.Model != "gemini-4-neon" {
+		t.Fatalf("expected hard -> antigravity/gemini-4-neon under hot claude, got lane=%q harness=%q model=%q", resp.Lane, resp.Harness, resp.Model)
+	}
+	if len(resp.Skipped) != 1 || resp.Skipped[0].Harness != harness.ClaudeHarnessID {
+		t.Fatalf("expected claude-code in skipped[0], got %+v", resp.Skipped)
+	}
+	if resp.Reserved || resp.ReservationID != "" {
+		t.Fatalf("simulate must never reserve: reserved=%v id=%q", resp.Reserved, resp.ReservationID)
+	}
+	if !strings.Contains(resp.YAML, "quota_policy: smart") {
+		t.Fatalf("expected yaml preview in simulate response, got:\n%s", resp.YAML)
+	}
+
+	// Verify zero writes to inflight.json.
+	if _, err := os.Stat(env.paths.InflightFile()); !os.IsNotExist(err) {
+		t.Fatalf("POST /api/simulate must NEVER create inflight.json")
+	}
+
+	// Critical override should select rank #1 (claude-code opus).
+	critBody := strings.Replace(simBody, `"critical": false`, `"critical": true`, 1)
+	critRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(critRec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/simulate", strings.NewReader(critBody)))
+	if critRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/simulate critical status = %d, want 200", critRec.Code)
+	}
+	var critResp SimulateResponse
+	_ = json.Unmarshal(critRec.Body.Bytes(), &critResp)
+	if critResp.Harness != harness.ClaudeHarnessID || critResp.Model != "opus" {
+		t.Fatalf("expected critical override to pick claude-code/opus, got %s/%s", critResp.Harness, critResp.Model)
+	}
+
+	// All harnesses disabled returns structured no_eligible_fallback with YAML preview.
+	noneBody := strings.Replace(simBody, `{"claude-code": true, "antigravity": true}`, `{"claude-code": false, "antigravity": false}`, 1)
+	noneRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(noneRec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/simulate", strings.NewReader(noneBody)))
+	if noneRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/simulate disabled status = %d, want 200: %s", noneRec.Code, noneRec.Body.String())
+	}
+	var noneResp SimulateResponse
+	_ = json.Unmarshal(noneRec.Body.Bytes(), &noneResp)
+	if noneResp.Error != "no_eligible_fallback" || noneResp.YAML == "" {
+		t.Fatalf("expected no_eligible_fallback error and yaml preview, got %+v", noneResp)
+	}
+
+	// Invalid policy returns 400.
+	badRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(badRec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/simulate", strings.NewReader(`{"policy":"nope"}`)))
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("POST /api/simulate invalid policy status = %d, want 400", badRec.Code)
+	}
+
+	// Final double-check: inflight.json still does not exist.
+	if _, err := os.Stat(env.paths.InflightFile()); !os.IsNotExist(err) {
+		t.Fatalf("inflight.json was unexpectedly created during simulation tests")
+	}
+}
+
+func TestOriginCSRFGuard(t *testing.T) {
+	env := newTestEnv(t)
+
+	badOrigins := []string{
+		"http://evil.example",
+		"https://evil.example",
+		"http://evil.example:4317",
+		"http://127.0.0.1:9999",
+		"http://localhost:9999",
+		"https://127.0.0.1:4317",
+		"https://localhost:4317",
+		"http://127.0.0.1:4317/extra",
+		"null",
+	}
+
+	mutating := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPut, "/api/config", `{}`},
+		{http.MethodPost, "/api/simulate", `{}`},
+		{http.MethodPost, "/api/harnesses/antigravity/refresh", ``},
+		{http.MethodDelete, "/api/config", ``},
+	}
+
+	for _, ep := range mutating {
+		for _, origin := range badOrigins {
+			req := httptest.NewRequest(ep.method, "http://127.0.0.1:4317"+ep.path, strings.NewReader(ep.body))
+			req.Header.Set("Origin", origin)
+			rec := httptest.NewRecorder()
+			env.srv.Handler().ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("%s %s with Origin %q: status = %d, want 403", ep.method, ep.path, origin, rec.Code)
+				continue
+			}
+			var errResp map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil || errResp["error"] == "" {
+				t.Errorf("%s %s with Origin %q: expected JSON error body, got %q", ep.method, ep.path, origin, rec.Body.String())
+			}
+		}
+	}
+
+	// Allowed loopback origins matching port 4317 must not be rejected with 403.
+	allowedOrigins := []string{
+		"",
+		"http://127.0.0.1:4317",
+		"http://localhost:4317",
+		"http://[::1]:4317",
+	}
+	for _, origin := range allowedOrigins {
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/simulate", strings.NewReader(`{"prompt":"debug"}`))
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		env.srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("POST /api/simulate with allowed Origin %q: status = %d, want 200: %s", origin, rec.Code, rec.Body.String())
+		}
+	}
+
+	// GET requests with an Origin header are not blocked by mutating CSRF guard.
+	getReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/config", nil)
+	getReq.Header.Set("Origin", "http://evil.example")
+	getRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Errorf("GET /api/config should not be blocked by mutating CSRF guard, got %d", getRec.Code)
+	}
+}

@@ -1,0 +1,859 @@
+package ui
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/crathgeb/model-buddy/internal/classifier"
+	"github.com/crathgeb/model-buddy/internal/config"
+	"github.com/crathgeb/model-buddy/internal/engine"
+	"github.com/crathgeb/model-buddy/internal/harness"
+	"github.com/crathgeb/model-buddy/internal/quota"
+	"github.com/crathgeb/model-buddy/internal/store"
+)
+
+const (
+	DefaultHost    = "127.0.0.1"
+	DefaultPort    = 4317
+	maxRequestBody = 1 << 20 // 1 MiB
+	discoverBudget = 5 * time.Second
+)
+
+//go:embed assets/*
+var embeddedAssets embed.FS
+
+// RegistryFactory builds a harness Registry for a given config and state store.
+type RegistryFactory func(paths store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry
+
+// Options configures the local Web UI HTTP server.
+type Options struct {
+	Host             string
+	Port             int
+	AllowNonLoopback bool
+	ConfigPath       string
+	Paths            store.Paths
+	RegistryFactory  RegistryFactory
+	Now              func() time.Time
+}
+
+// Server serves the embedded Atelier Press Web UI and local JSON API.
+type Server struct {
+	host            string
+	port            atomic.Int64
+	configPath      string
+	paths           store.Paths
+	registryFactory RegistryFactory
+	nowFn           func() time.Time
+
+	mu      sync.Mutex
+	handler http.Handler
+}
+
+// ConfigResponse is returned by GET /api/config.
+type ConfigResponse struct {
+	Config     *config.Config `json:"config"`
+	ConfigPath string         `json:"config_path"`
+	YAML       string         `json:"yaml"`
+}
+
+// SaveConfigResponse is returned by PUT /api/config.
+type SaveConfigResponse struct {
+	OK     bool           `json:"ok"`
+	Config *config.Config `json:"config"`
+	YAML   string         `json:"yaml"`
+}
+
+// HarnessView is the per-harness payload returned by GET /api/harnesses and
+// POST /api/harnesses/{id}/refresh.
+type HarnessView struct {
+	ID           string              `json:"id"`
+	Name         string              `json:"name"`
+	Enabled      bool                `json:"enabled"`
+	SourceLabel  string              `json:"source_label"`
+	DiscoveryCmd string              `json:"discovery_cmd"`
+	LastSynced   string              `json:"last_synced"`
+	Pools        []quota.PoolState   `json:"pools"`
+	Models       []harness.ModelSpec `json:"models"`
+	Warnings     []string            `json:"warnings"`
+}
+
+// HarnessesResponse is returned by GET /api/harnesses.
+type HarnessesResponse struct {
+	Harnesses []HarnessView `json:"harnesses"`
+}
+
+// QuotaResponse is returned by GET /api/quota.
+type QuotaResponse struct {
+	Pools         []quota.PoolState `json:"pools"`
+	InflightCount int               `json:"inflight_count"`
+}
+
+// SimulateHTTPRequest extends engine.SimulateRequest with optional preview fields.
+type SimulateHTTPRequest struct {
+	engine.SimulateRequest
+	DefaultLane string                  `json:"default_lane,omitempty"`
+	LLM         *config.LLMConfig       `json:"llm,omitempty"`
+	SystemOne   *config.SystemOneConfig `json:"system_one,omitempty"`
+}
+
+// SimulateResponse is returned by POST /api/simulate.
+type SimulateResponse struct {
+	*engine.PickResult
+	YAML  string `json:"yaml"`
+	Error string `json:"error,omitempty"`
+}
+
+// IsLoopbackHost reports whether host refers to a loopback interface.
+func IsLoopbackHost(host string) bool {
+	h := strings.TrimSpace(host)
+	h = strings.TrimPrefix(h, "[")
+	h = strings.TrimSuffix(h, "]")
+	if h == "" {
+		return true
+	}
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// ValidateBindHost refuses non-loopback hosts unless allowNonLoopback is true.
+func ValidateBindHost(host string, allowNonLoopback bool) error {
+	h := strings.TrimSpace(host)
+	if h == "" {
+		return nil
+	}
+	if !IsLoopbackHost(h) && !allowNonLoopback {
+		return fmt.Errorf("refusing to bind non-loopback host %q without explicit --host flag", h)
+	}
+	return nil
+}
+
+// NewServer creates and initializes a Server after validating bind options.
+func NewServer(opts Options) (*Server, error) {
+	host := strings.TrimSpace(opts.Host)
+	if host == "" {
+		host = DefaultHost
+	}
+	if err := ValidateBindHost(host, opts.AllowNonLoopback); err != nil {
+		return nil, err
+	}
+	if opts.Port < 0 || opts.Port > 65535 {
+		return nil, fmt.Errorf("invalid port %d (must be between 0 and 65535)", opts.Port)
+	}
+
+	paths := opts.Paths
+	if paths.ConfigDir == "" && paths.StateDir == "" {
+		paths = store.DefaultPaths()
+	}
+	cfgPath := strings.TrimSpace(opts.ConfigPath)
+	if cfgPath == "" {
+		cfgPath = paths.ConfigFile()
+	}
+	nowFn := opts.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	regFactory := opts.RegistryFactory
+	if regFactory == nil {
+		regFactory = defaultRegistryFactory
+	}
+
+	s := &Server{
+		host:            host,
+		configPath:      cfgPath,
+		paths:           paths,
+		registryFactory: regFactory,
+		nowFn:           nowFn,
+	}
+	s.port.Store(int64(opts.Port))
+	s.handler = s.buildHandler()
+	return s, nil
+}
+
+func defaultRegistryFactory(paths store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry {
+	extras := map[string][]string{}
+	if cfg != nil {
+		for id, hc := range cfg.Harnesses {
+			extras[id] = hc.ExtraModels
+		}
+	}
+	return harness.DefaultRegistry(paths, inflight, extras)
+}
+
+// Handler returns the root http.Handler (including CSRF Origin guard).
+func (s *Server) Handler() http.Handler {
+	return s.handler
+}
+
+// Host returns the configured bind host.
+func (s *Server) Host() string {
+	return s.host
+}
+
+// Port returns the active port (updated when Listen binds an ephemeral port).
+func (s *Server) Port() int {
+	return int(s.port.Load())
+}
+
+// SetPort updates the expected server port for Origin checks (e.g. in tests).
+func (s *Server) SetPort(port int) {
+	s.port.Store(int64(port))
+}
+
+// Listen binds a TCP listener on host:port and updates s.Port() with the actual bound port.
+func (s *Server) Listen() (net.Listener, string, error) {
+	port := s.Port()
+	addr := net.JoinHostPort(s.host, strconv.Itoa(port))
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, "", err
+	}
+	if tcpAddr, ok := ln.Addr().(*net.TCPAddr); ok {
+		s.port.Store(int64(tcpAddr.Port))
+	}
+	urlHost := s.host
+	if strings.Contains(urlHost, ":") && !strings.HasPrefix(urlHost, "[") {
+		urlHost = "[" + urlHost + "]"
+	}
+	baseURL := fmt.Sprintf("http://%s:%d", urlHost, s.Port())
+	return ln, baseURL, nil
+}
+
+// ListenAndServe binds the configured address and serves until ctx is canceled.
+func (s *Server) ListenAndServe(ctx context.Context) error {
+	ln, _, err := s.Listen()
+	if err != nil {
+		return err
+	}
+	return s.Serve(ctx, ln)
+}
+
+// Serve serves HTTP requests on ln until ctx is canceled, then shuts down cleanly.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	if tcpAddr, ok := ln.Addr().(*net.TCPAddr); ok {
+		s.port.Store(int64(tcpAddr.Port))
+	}
+
+	httpSrv := &http.Server{
+		Handler:           s.handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		if err := httpSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+			return
+		}
+		errCh <- nil
+	}()
+
+	select {
+	case <-ctx.Done():
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(shutCtx)
+		return <-errCh
+	case err := <-errCh:
+		return err
+	}
+}
+
+func (s *Server) now() time.Time {
+	return s.nowFn().UTC()
+}
+
+func (s *Server) buildHandler() http.Handler {
+	mux := http.NewServeMux()
+
+	assetsSub, err := fs.Sub(embeddedAssets, "assets")
+	if err != nil {
+		panic(fmt.Sprintf("embed assets sub-fs: %v", err))
+	}
+	fileServer := http.StripPrefix("/assets/", http.FileServer(http.FS(assetsSub)))
+
+	mux.HandleFunc("GET /{$}", s.handleIndex)
+	mux.Handle("GET /assets/", fileServer)
+	mux.HandleFunc("GET /api/config", s.handleGetConfig)
+	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
+	mux.HandleFunc("GET /api/harnesses", s.handleGetHarnesses)
+	mux.HandleFunc("POST /api/harnesses/{id}/refresh", s.handleRefreshHarness)
+	mux.HandleFunc("GET /api/quota", s.handleGetQuota)
+	mux.HandleFunc("POST /api/simulate", s.handleSimulate)
+
+	return s.originGuard(mux)
+}
+
+func (s *Server) originGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPut, http.MethodPost, http.MethodDelete, http.MethodPatch:
+			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+				if !s.isAllowedOrigin(origin, r.Host) {
+					writeJSONError(w, http.StatusForbidden, "forbidden origin")
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) isAllowedOrigin(origin, reqHost string) bool {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if u.Path != "" {
+		return false
+	}
+
+	expectedPort := ""
+	if p := s.Port(); p > 0 {
+		expectedPort = strconv.Itoa(p)
+	} else if reqHost != "" {
+		if _, hp, err := net.SplitHostPort(reqHost); err == nil {
+			expectedPort = hp
+		}
+	}
+
+	originPort := u.Port()
+	if expectedPort != "" {
+		if originPort == "" && expectedPort == "80" {
+			// Implicit default HTTP port matches port 80.
+		} else if originPort != expectedPort {
+			return false
+		}
+	} else if originPort != "" {
+		return false
+	}
+
+	originHost := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if originHost == "" {
+		return false
+	}
+	if originHost == "127.0.0.1" || originHost == "localhost" || originHost == "::1" {
+		return true
+	}
+
+	boundHost := strings.ToLower(strings.Trim(strings.TrimSpace(s.host), "[]"))
+	return boundHost != "" && originHost == boundHost
+}
+
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	data, err := embeddedAssets.ReadFile("assets/index.html")
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "embedded index.html missing")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	cfg, err := config.Load(s.configPath)
+	s.mu.Unlock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	yamlBytes, err := config.MarshalYAML(cfg)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ConfigResponse{
+		Config:     cfg,
+		ConfigPath: s.configPath,
+		YAML:       string(yamlBytes),
+	})
+}
+
+func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
+	var cfg config.Config
+	if err := decodeJSONBody(w, r, &cfg); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := cfg.ValidateAndNormalize(); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	s.mu.Lock()
+	err := config.Save(s.configPath, &cfg)
+	s.mu.Unlock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	yamlBytes, err := config.MarshalYAML(&cfg)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, SaveConfigResponse{
+		OK:     true,
+		Config: &cfg,
+		YAML:   string(yamlBytes),
+	})
+}
+
+func (s *Server) handleGetHarnesses(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	cfg, err := config.Load(s.configPath)
+	s.mu.Unlock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	inflight := store.NewInflightStore(s.paths)
+	inflight.Now = s.nowFn
+	activeRes, err := inflight.Active()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	reg := s.registryFactory(s.paths, inflight, cfg)
+	adapters := reg.All()
+	views := make([]HarnessView, 0, len(adapters))
+	for _, adapter := range adapters {
+		views = append(views, s.buildHarnessView(r.Context(), adapter, cfg, activeRes, false))
+	}
+
+	writeJSON(w, http.StatusOK, HarnessesResponse{Harnesses: views})
+}
+
+func (s *Server) handleRefreshHarness(w http.ResponseWriter, r *http.Request) {
+	harnessID := strings.TrimSpace(r.PathValue("id"))
+	if harnessID == "" {
+		writeJSONError(w, http.StatusNotFound, "missing harness id")
+		return
+	}
+
+	s.mu.Lock()
+	cfg, err := config.Load(s.configPath)
+	s.mu.Unlock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	inflight := store.NewInflightStore(s.paths)
+	inflight.Now = s.nowFn
+	activeRes, err := inflight.Active()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	reg := s.registryFactory(s.paths, inflight, cfg)
+	adapter, ok := reg.Get(harnessID)
+	if !ok {
+		writeJSONError(w, http.StatusNotFound, fmt.Sprintf("unknown harness %q", harnessID))
+		return
+	}
+
+	view := s.buildHarnessView(r.Context(), adapter, cfg, activeRes, true)
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) handleGetQuota(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	cfg, err := config.Load(s.configPath)
+	s.mu.Unlock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	inflight := store.NewInflightStore(s.paths)
+	inflight.Now = s.nowFn
+	activeRes, err := inflight.Active()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	now := s.now()
+	reg := s.registryFactory(s.paths, inflight, cfg)
+	pools := make([]quota.PoolState, 0)
+
+	for _, adapter := range reg.All() {
+		snaps, _ := s.fetchHarnessSnapshots(r.Context(), adapter, false)
+		for _, snap := range snaps {
+			pools = append(pools, quota.Evaluate(snap, now, activeRes))
+		}
+	}
+
+	writeJSON(w, http.StatusOK, QuotaResponse{
+		Pools:         pools,
+		InflightCount: len(activeRes),
+	})
+}
+
+func (s *Server) handleSimulate(w http.ResponseWriter, r *http.Request) {
+	var req SimulateHTTPRequest
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	s.mu.Lock()
+	baseCfg, err := config.Load(s.configPath)
+	s.mu.Unlock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Apply optional extra preview overrides onto a cloned base config.
+	simBase := cloneConfig(baseCfg)
+	if req.DefaultLane != "" {
+		simBase.DefaultLane = req.DefaultLane
+	}
+	if req.LLM != nil {
+		simBase.Classifier.LLM = *req.LLM
+	}
+	if req.SystemOne != nil {
+		simBase.Classifier.SystemOne = *req.SystemOne
+	}
+
+	// Build preview config mirroring engine.Simulate mutations so YAML preview matches exactly.
+	previewCfg := cloneConfig(simBase)
+	if req.Policy != "" {
+		previewCfg.QuotaPolicy = req.Policy
+	}
+	if req.Classifier != "" {
+		previewCfg.Classifier.Mode = req.Classifier
+	}
+	if len(req.Lanes) > 0 {
+		previewCfg.Lanes = req.Lanes
+	}
+	for hID, enabled := range req.Enabled {
+		hc := previewCfg.Harnesses[hID]
+		hc.Enabled = enabled
+		previewCfg.Harnesses[hID] = hc
+	}
+	if err := previewCfg.ValidateAndNormalize(); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	yamlBytes, err := config.MarshalYAML(previewCfg)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Construct Engine with nil InflightStore to guarantee zero side effects on inflight.json.
+	reg := s.registryFactory(s.paths, nil, previewCfg)
+	eng := engine.New(simBase, s.paths, reg, nil)
+	eng.Now = s.nowFn
+
+	res, err := eng.Simulate(r.Context(), req.SimulateRequest)
+	if err != nil {
+		switch {
+		case errors.Is(err, classifier.ErrUnknownLane), errors.Is(err, engine.ErrUnknownHarness):
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		case errors.Is(err, engine.ErrNoEligibleFallback):
+			cls := classifier.NewForConfig(previewCfg.Classifier)
+			clsRes, _ := cls.Classify(r.Context(), classifier.ClassifyRequest{
+				Prompt:       req.Prompt,
+				ExplicitLane: req.ExplicitLane,
+				ExplicitTags: req.ExplicitTags,
+			}, previewCfg.Lanes, previewCfg.DefaultLane)
+			matched := clsRes.MatchedTags
+			if matched == nil {
+				matched = []string{}
+			}
+			writeJSON(w, http.StatusOK, SimulateResponse{
+				PickResult: &engine.PickResult{
+					Lane:                     clsRes.LaneID,
+					MatchedTags:              matched,
+					Classifier:               clsRes.ClassifierUsed,
+					ClassifierFallbackReason: clsRes.FallbackReason,
+					Critical:                 req.Critical,
+					Reason:                   err.Error(),
+					CLIFlags:                 []string{},
+					Command:                  []string{},
+					Skipped:                  []engine.SkippedCandidate{},
+					Fallbacks:                []engine.FallbackSummary{},
+					Warnings:                 []string{},
+				},
+				YAML:  string(yamlBytes),
+				Error: engine.ErrNoEligibleFallback.Error(),
+			})
+			return
+		default:
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	writeJSON(w, http.StatusOK, SimulateResponse{
+		PickResult: res,
+		YAML:       string(yamlBytes),
+	})
+}
+
+func (s *Server) buildHarnessView(
+	ctx context.Context,
+	adapter harness.HarnessAdapter,
+	cfg *config.Config,
+	activeRes []store.Reservation,
+	forceRefresh bool,
+) HarnessView {
+	hID := adapter.ID()
+	now := s.now()
+	warnings := make([]string, 0)
+
+	var lastSynced time.Time
+	recordSync := func(t time.Time) {
+		if !t.IsZero() && t.After(lastSynced) {
+			lastSynced = t.UTC()
+		}
+	}
+
+	// 1. Fetch quota (force live first when refreshing so usage group descriptions are fresh).
+	snaps, qWarnings := s.fetchHarnessSnapshots(ctx, adapter, forceRefresh)
+	warnings = append(warnings, qWarnings...)
+
+	pools := make([]quota.PoolState, 0, len(snaps))
+	for _, snap := range snaps {
+		recordSync(snap.FetchedAt)
+		pools = append(pools, quota.Evaluate(snap, now, activeRes))
+	}
+
+	// 2. Load or discover model catalog.
+	var models []harness.ModelSpec
+	if forceRefresh {
+		discovered, _, dErr := adapter.DiscoverModels(ctx)
+		if dErr != nil {
+			warnings = append(warnings, fmt.Sprintf("%s model discovery failed: %v", hID, dErr))
+			if cached, cErr := harness.LoadModelCatalog(s.paths, hID); cErr == nil && cached != nil {
+				models = cached.Models
+				recordSync(cached.FetchedAt)
+			}
+		} else {
+			models = discovered
+			recordSync(now)
+		}
+	} else {
+		if cached, cErr := harness.LoadModelCatalog(s.paths, hID); cErr == nil && cached != nil && len(cached.Models) > 0 {
+			models = cached.Models
+			recordSync(cached.FetchedAt)
+		} else {
+			dCtx, cancel := context.WithTimeout(ctx, discoverBudget)
+			discovered, _, dErr := adapter.DiscoverModels(dCtx)
+			cancel()
+			if dErr != nil {
+				warnings = append(warnings, fmt.Sprintf("%s model discovery failed: %v", hID, dErr))
+			} else {
+				models = discovered
+				recordSync(now)
+			}
+		}
+	}
+	if models == nil {
+		models = []harness.ModelSpec{}
+	}
+
+	// 3. Live-catalog model drift warnings for this harness.
+	if len(models) > 0 {
+		driftWarnings := engine.CheckCatalogDrift(cfg, map[string][]harness.ModelSpec{hID: models})
+		warnings = append(warnings, driftWarnings...)
+	}
+
+	syncedStr := ""
+	if !lastSynced.IsZero() {
+		syncedStr = lastSynced.Format(time.RFC3339)
+	}
+
+	return HarnessView{
+		ID:           hID,
+		Name:         adapter.DisplayName(),
+		Enabled:      cfg.HarnessEnabled(hID),
+		SourceLabel:  adapter.SourceLabel(),
+		DiscoveryCmd: adapter.DiscoveryCmd(),
+		LastSynced:   syncedStr,
+		Pools:        pools,
+		Models:       models,
+		Warnings:     dedupeStrings(warnings),
+	}
+}
+
+func (s *Server) fetchHarnessSnapshots(ctx context.Context, adapter harness.HarnessAdapter, forceRefresh bool) ([]harness.PoolSnapshot, []string) {
+	hID := adapter.ID()
+	if forceRefresh {
+		snaps, err := adapter.FetchQuota(ctx)
+		if err == nil {
+			var warnings []string
+			if len(snaps) > 0 && snaps[0].Source == "none" {
+				if hID == harness.ClaudeHarnessID {
+					warnings = append(warnings, "claude-code quota telemetry missing; run 'model-buddy setup claude-code'")
+				} else {
+					warnings = append(warnings, fmt.Sprintf("%s quota telemetry unavailable", hID))
+				}
+			}
+			return snaps, warnings
+		}
+
+		warnings := []string{fmt.Sprintf("%s quota refresh failed: %v", hID, err)}
+		if cache, cErr := harness.LoadUsageCache(s.paths, hID); cErr == nil && cache != nil && len(cache.Pools) > 0 {
+			stale := make([]harness.PoolSnapshot, len(cache.Pools))
+			for i, p := range cache.Pools {
+				cp := p
+				cp.Stale = true
+				stale[i] = cp
+			}
+			return stale, warnings
+		}
+		return failOpenSnapshots(hID), warnings
+	}
+
+	if swrAdapter, ok := adapter.(harness.SWRQuotaAdapter); ok {
+		qRes, err := swrAdapter.FetchQuotaWithMode(ctx, harness.QuotaModeSWR)
+		if err != nil {
+			return failOpenSnapshots(hID), []string{fmt.Sprintf("%s quota fetch error: %v", hID, err)}
+		}
+		return qRes.Snapshots, qRes.Warnings
+	}
+
+	snaps, err := adapter.FetchQuota(ctx)
+	if err != nil {
+		return failOpenSnapshots(hID), []string{fmt.Sprintf("%s quota fetch error: %v", hID, err)}
+	}
+	return snaps, nil
+}
+
+func failOpenSnapshots(harnessID string) []harness.PoolSnapshot {
+	switch harnessID {
+	case harness.ClaudeHarnessID:
+		return []harness.PoolSnapshot{
+			{
+				HarnessID: harnessID,
+				PoolID:    harness.ClaudePoolID,
+				PoolLabel: harness.ClaudePoolLabel,
+				Source:    "none",
+				Stale:     true,
+			},
+		}
+	case harness.AgyHarnessID:
+		return []harness.PoolSnapshot{
+			{
+				HarnessID: harnessID,
+				PoolID:    harness.AgyGeminiPoolID,
+				PoolLabel: "Gemini Models Pool",
+				Source:    "none",
+				Stale:     true,
+			},
+			{
+				HarnessID: harnessID,
+				PoolID:    harness.AgyClaudePoolID,
+				PoolLabel: "3rd-Party (Claude) Pool",
+				Source:    "none",
+				Stale:     true,
+			},
+		}
+	default:
+		return []harness.PoolSnapshot{}
+	}
+}
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	if r.Body == nil {
+		return errors.New("request body is empty")
+	}
+	limited := http.MaxBytesReader(w, r.Body, maxRequestBody)
+	dec := json.NewDecoder(limited)
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("invalid json body: %w", err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return errors.New("invalid json body: unexpected trailing data")
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"failed to encode json response"}`))
+		return
+	}
+	data = append(data, '\n')
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = w.Write(data)
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func cloneConfig(src *config.Config) *config.Config {
+	cp := *src
+	cp.Harnesses = make(map[string]config.HarnessConfig, len(src.Harnesses))
+	for k, v := range src.Harnesses {
+		extras := make([]string, len(v.ExtraModels))
+		copy(extras, v.ExtraModels)
+		cp.Harnesses[k] = config.HarnessConfig{
+			Enabled:     v.Enabled,
+			ExtraModels: extras,
+		}
+	}
+	cp.Lanes = make([]config.Lane, len(src.Lanes))
+	for i, l := range src.Lanes {
+		tags := make([]string, len(l.Tags))
+		copy(tags, l.Tags)
+		fbs := make([]config.Fallback, len(l.Fallbacks))
+		copy(fbs, l.Fallbacks)
+		l.Tags = tags
+		l.Fallbacks = fbs
+		cp.Lanes[i] = l
+	}
+	return &cp
+}
+
+func dedupeStrings(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, s := range in {
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
+}

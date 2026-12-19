@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>model-buddy — Setup Wizard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/app.css" />
+</head>
+<body>
+
+  <!-- PERSISTENT COMMITTED DARK SHELL + SEGMENTED 01-05 STEP RAIL -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="32" height="32" rx="4" fill="#f25c2a"/>
+            <path d="M7.5 23V9H11L16 15.5L21 9H24.5V23" stroke="#111214" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter"/>
+            <path d="M16 15.5V23" stroke="#111214" stroke-width="2.2" stroke-linecap="square"/>
+            <rect x="14.25" y="21.25" width="3.5" height="3.5" fill="#111214"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <h1>model-buddy</h1>
+          <span class="brand-sub">Quota-aware harness &amp; model router</span>
+        </div>
+      </div>
+
+      <div class="save-area">
+        <span class="dirty-indicator" id="dirtyIndicator" role="status" aria-live="polite">
+          <span class="dirty-dot" aria-hidden="true"></span>
+          Unsaved changes
+        </span>
+        <button type="button" class="mode-btn" id="modeToggleBtn" aria-label="Switch to light mode" aria-pressed="false">
+          <span id="modeToggleIcon" aria-hidden="true"></span>
+          <span id="modeToggleLabel">Light</span>
+        </button>
+        <button type="button" class="save-btn" id="saveBtn">
+          <svg class="icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5"/></svg>
+          <span>Save Configuration</span>
+        </button>
+      </div>
+    </div>
+
+    <nav class="stepper-wrap" aria-label="Configuration steps">
+      <div class="stepper" id="stepper">
+        <button type="button" class="step-tab active" data-step="0" aria-current="step"><span class="step-num">01</span><span>Harnesses</span></button>
+        <button type="button" class="step-tab" data-step="1"><span class="step-num">02</span><span>Routing Lanes</span></button>
+        <button type="button" class="step-tab" data-step="2"><span class="step-num">03</span><span>Quota Policy</span></button>
+        <button type="button" class="step-tab" data-step="3"><span class="step-num">04</span><span>Decision Making</span></button>
+        <button type="button" class="step-tab" data-step="4"><span class="step-num">05</span><span>Try It Out</span></button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="wrap">
+
+    <!-- ==================== PAGE 1: HARNESSES ==================== -->
+    <section class="wizard-page" data-page="0" aria-labelledby="heading-step-1">
+      <div class="page-header">
+        <h2 id="heading-step-1">Your Harnesses</h2>
+        <p>Enable your harnesses. Each harness automatically pulls its live model catalog, supported effort levels, and quota pools directly from the harness CLI and local telemetry.</p>
+      </div>
+
+      <div class="grid-2" id="harnessGrid"></div>
+
+      <div class="add-harness-strip">
+        <span><strong>More harnesses:</strong> Codex CLI, OpenRouter, or custom shell adapters plug into the same discovery interface.</span>
+        <span class="pill muted mono">Codex coming next</span>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 2: ROUTING LANES (MASTER / DETAIL) ==================== -->
+    <section class="wizard-page hidden" data-page="1" aria-labelledby="heading-step-2">
+      <div class="page-header">
+        <h2 id="heading-step-2">Routing Lanes</h2>
+        <p>Select a lane on the left to configure its <strong>classification tags</strong> and <strong>vertical fallback order</strong>. Drag rows or use the up/down controls to set your 1st, 2nd, and 3rd choices.</p>
+      </div>
+
+      <div class="md-layout">
+        <aside class="master-pane" id="laneMaster" aria-label="Routing lanes list"></aside>
+        <div class="detail-pane" id="laneDetail" aria-label="Selected routing lane editor"></div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 3: QUOTA POLICY ==================== -->
+    <section class="wizard-page hidden" data-page="2" aria-labelledby="heading-step-3">
+      <div class="page-header">
+        <h2 id="heading-step-3">Quota Policy</h2>
+        <p>Tell <code>model-buddy</code> when to step down your vertical fallback list based on each harness quota pool's usage and time left before reset.</p>
+      </div>
+
+      <div class="grid-3" id="policyCards" role="group" aria-label="Quota pacing policy">
+        <button type="button" class="choice-card" data-policy="spread" aria-pressed="false">
+          <div class="choice-top"><span class="choice-title">Spread Load</span></div>
+          <p class="choice-desc">Balance work across harnesses early so you rarely get close to hitting limits.</p>
+          <div class="choice-example"><strong>Example:</strong> If Claude is ahead of pace at 60% on day 3, normal tasks automatically spill to your next fallback.</div>
+        </button>
+
+        <button type="button" class="choice-card selected" data-policy="smart" aria-pressed="true">
+          <div class="choice-top">
+            <span class="choice-title">Smart Pace</span>
+            <span class="pill ok">Recommended</span>
+          </div>
+          <p class="choice-desc">Use #1 freely while on pace. When a pool runs hot for the week, shift normal work to #2 and reserve the last ~20% for Critical work.</p>
+          <div class="choice-example"><strong>Example:</strong> At 80% used with 3.5 days left, routine tasks shift to Antigravity—while Critical tasks still use #1.</div>
+        </button>
+
+        <button type="button" class="choice-card" data-policy="quality" aria-pressed="false">
+          <div class="choice-top"><span class="choice-title">Quality First</span></div>
+          <p class="choice-desc">Stick with your #1 model until that quota pool is nearly maxed out (~90%), then fall back.</p>
+          <div class="choice-example"><strong>Example:</strong> Keeps using #1 even at 80% mid-week; only steps down near ~90% or a 5h burst cap.</div>
+        </button>
+      </div>
+
+      <div class="spec-panel">
+        <div class="spec-head">
+          <span>Handled automatically under the hood (no knobs to tune)</span>
+          <span class="pill muted mono">ACTIVE BY DEFAULT</span>
+        </div>
+        <ul class="spec-list">
+          <li><strong>Per-pool tracking:</strong> Antigravity's Gemini models and third-party Claude models are tracked in their own quota pools automatically.</li>
+          <li><strong>5-hour burst protection:</strong> A nearly full 5-hour window steps to the next fallback even if weekly usage is low.</li>
+          <li><strong>Use-it-or-lose-it:</strong> If a pool is at 80% but resets in a few hours, it won't hold back unnecessarily.</li>
+          <li><strong>Parallel sub-agent smoothing:</strong> Counts in-flight dispatches so parallel sub-agents don't all stampede one pool.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 4: DECISION MAKING ==================== -->
+    <section class="wizard-page hidden" data-page="3" aria-labelledby="heading-step-4">
+      <div class="page-header">
+        <h2 id="heading-step-4">Decision Making (Task Classification)</h2>
+        <p>When a caller passes a free-text task description instead of naming a lane, choose how <code>model-buddy</code> matches it against your <strong>Lane Tags</strong> from Step 2.</p>
+      </div>
+
+      <div class="grid-3" id="classifierCards" role="group" aria-label="Task classification method">
+        <button type="button" class="choice-card selected" data-cls="deterministic" aria-pressed="true">
+          <div class="choice-top">
+            <span class="choice-title">Fast Rules</span>
+            <span class="pill ok mono">~1ms · $0</span>
+          </div>
+          <p class="choice-desc">Matches incoming text directly against your lane tags and explicit flags. Pure Go, instant, zero cost.</p>
+          <div class="choice-example">Best for deterministic tools and agents passing clear keywords or tags.</div>
+        </button>
+
+        <button type="button" class="choice-card" data-cls="system_one" aria-pressed="false">
+          <div class="choice-top">
+            <span class="choice-title">System One</span>
+            <span class="pill agy mono">~80ms · $0</span>
+          </div>
+          <p class="choice-desc">Sends the prompt + your lanes &amp; tags to a non-autoregressive decision model (e.g. local OpenJev / Laya, or hosted Jev API) for calibrated choices.</p>
+          <div class="choice-example">Understands intent &amp; synonyms in milliseconds—zero cloud quota when run locally.</div>
+        </button>
+
+        <button type="button" class="choice-card" data-cls="llm" aria-pressed="false">
+          <div class="choice-top">
+            <span class="choice-title">Harness LLM</span>
+            <span class="pill claude mono">~1-2s · quota</span>
+          </div>
+          <p class="choice-desc">Asks a fast model from one of your enabled harnesses to classify messy, ambiguous task descriptions.</p>
+          <div class="choice-example">Zero extra local setup—uses a fast model already discovered in Step 1.</div>
+        </button>
+      </div>
+
+      <div id="clsPanelDet" class="spec-panel">
+        <div class="spec-head">
+          <span>Active Tag Index (built automatically from your Routing Lanes)</span>
+          <span class="pill ok mono">LIVE SYNC</span>
+        </div>
+        <div id="tagSummaryList"></div>
+      </div>
+
+      <div id="clsPanelSysOne" class="spec-panel hidden">
+        <div class="spec-head">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <span>System One Models</span>
+            <span id="sysOneStatusPill" class="pill warn">None configured</span>
+          </div>
+          <span class="sub-hint">Auto-falls back to Fast Rules if unreachable</span>
+        </div>
+        <div id="sysOneInstallList"></div>
+      </div>
+
+      <div id="clsPanelLlm" class="spec-panel hidden">
+        <div class="spec-head">
+          <span>Harness LLM Classifier Configuration</span>
+          <span class="sub-hint">Auto-falls back to Fast Rules if unavailable</span>
+        </div>
+        <div class="llm-config-band">
+          <label for="llmClsModel" style="font-weight:600;">Fast classifier model:</label>
+          <select id="llmClsModel" class="ap-select"></select>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 5: TRY IT OUT ==================== -->
+    <section class="wizard-page hidden" data-page="4" aria-labelledby="heading-step-5">
+      <div class="page-header">
+        <h2 id="heading-step-5">Try It Out</h2>
+        <p>Type a real sub-agent prompt and adjust simulated quota pools to verify your lanes, tags, vertical fallback order, and quota policy work end-to-end.</p>
+      </div>
+
+      <div class="panel">
+        <!-- Band 1: Task Prompt -->
+        <div class="sim-band">
+          <div class="sub-label">
+            <label for="testPrompt">What is the sub-agent trying to accomplish?</label>
+            <span class="sub-hint">Free-text prompt input</span>
+          </div>
+          <input type="text" class="prompt-input" id="testPrompt" value="Debug race condition in OAuth token refresh and redesign architecture" placeholder="Type any task description..." aria-label="Task prompt description" />
+          <div class="sample-row" id="samplePrompts">
+            <button type="button" class="chip-btn" data-prompt="Debug race condition in OAuth token refresh and redesign architecture">Hard: Debug &amp; architecture</button>
+            <button type="button" class="chip-btn" data-prompt="Write unit tests and refactor the billing checkout handler">Everyday: Tests &amp; refactor</button>
+            <button type="button" class="chip-btn" data-prompt="Quick file search to summarize where config.yaml is loaded">Quick: Search &amp; summary</button>
+          </div>
+        </div>
+
+        <!-- Band 2: Simulated Quota Pools + Mechanical Detent Sliders -->
+        <div class="sim-band">
+          <div class="sub-label">
+            <span>Simulated Quota Pools</span>
+            <label class="critical-toggle">
+              <input type="checkbox" id="simCritical" />
+              <span>Mark task as <strong>Critical</strong></span>
+            </label>
+          </div>
+
+          <div class="sample-row" id="scenarioRow" role="group" aria-label="Quota scenario presets">
+            <button type="button" class="chip-btn" data-scen="fresh" aria-pressed="false">Normal day (all cool)</button>
+            <button type="button" class="chip-btn active" data-scen="hot" aria-pressed="true">Claude Code 80% · 3.5d left</button>
+            <button type="button" class="chip-btn" data-scen="resetting" aria-pressed="false">Claude Code 80% · resets tonight</button>
+            <button type="button" class="chip-btn" data-scen="burst" aria-pressed="false">Claude Code 5h burst full (92%)</button>
+          </div>
+
+          <div class="slider-strip">
+            <div class="sim-slider-cell">
+              <div class="sim-slider-head">
+                <label for="simClaudeUsed">Claude Code</label>
+                <strong id="lblSimClaude">80% · 3.5d left</strong>
+              </div>
+              <div class="detent-wrap">
+                <div class="detent-ticks" aria-hidden="true"><span></span><span></span><span></span></div>
+                <input type="range" class="detent-range" id="simClaudeUsed" min="0" max="100" value="80" style="--slider-color: var(--claude); --val: 80%;" aria-label="Claude Code weekly quota usage percentage" />
+              </div>
+            </div>
+
+            <div class="sim-slider-cell">
+              <div class="sim-slider-head">
+                <label for="simAgyGeminiUsed">Antigravity · Gemini Pool</label>
+                <strong id="lblSimAgyGemini">30% · 3.5d left</strong>
+              </div>
+              <div class="detent-wrap">
+                <div class="detent-ticks" aria-hidden="true"><span></span><span></span><span></span></div>
+                <input type="range" class="detent-range" id="simAgyGeminiUsed" min="0" max="100" value="30" style="--slider-color: var(--agy); --val: 30%;" aria-label="Antigravity Gemini pool weekly quota usage percentage" />
+              </div>
+            </div>
+
+            <div class="sim-slider-cell">
+              <div class="sim-slider-head">
+                <label for="simAgyClaudeUsed">Antigravity · Claude Pool</label>
+                <strong id="lblSimAgyClaude">45% · 3.5d left</strong>
+              </div>
+              <div class="detent-wrap">
+                <div class="detent-ticks" aria-hidden="true"><span></span><span></span><span></span></div>
+                <input type="range" class="detent-range" id="simAgyClaudeUsed" min="0" max="100" value="45" style="--slider-color: var(--pool3); --val: 45%;" aria-label="Antigravity Claude pool weekly quota usage percentage" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Band 3: Two-Column Routing Slip -->
+        <div class="result-band" id="resultBox" aria-live="polite"></div>
+
+        <!-- Band 4: Collapsible CLI JSON & YAML -->
+        <div class="hood-band">
+          <details class="hood-details">
+            <summary>
+              <svg class="icon chevron-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+              <span>Peek under the hood (CLI JSON response &amp; config.yaml)</span>
+            </summary>
+            <pre id="underHood"></pre>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- WIZARD FOOTER -->
+    <footer class="wizard-footer">
+      <button type="button" class="nav-btn" id="prevBtn"></button>
+      <span class="step-counter" id="stepCounter">Step 01 of 05</span>
+      <button type="button" class="nav-btn primary" id="nextBtn"></button>
+    </footer>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>

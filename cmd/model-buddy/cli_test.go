@@ -353,3 +353,21 @@ func TestCLIRecordReleaseRefreshDedupShimAndStatusDrift(t *testing.T) {
 		t.Fatalf("setup claude-code --uninstall exit=%d out=%s stderr=%s", code, stdout.String(), stderr.String())
 	}
 }
+
+func TestCLIUISubcommandUsageAndValidation(t *testing.T) {
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	deps := newTestCLIDeps(t, now, sampleAgyUsage, nil)
+
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{"help"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || !strings.Contains(stdout.String(), "model-buddy ui") {
+		t.Fatalf("expected help output to document model-buddy ui; code=%d out=%s", code, stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"ui", "--port", "-1"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitUsage {
+		t.Fatalf("expected invalid --port to exit %d, got %d (stderr=%s)", exitUsage, code, stderr.String())
+	}
+}

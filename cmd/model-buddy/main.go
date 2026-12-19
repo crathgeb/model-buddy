@@ -70,6 +70,8 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, deps cliDe
 		return runRelease(subArgs, stdout, stderr, deps)
 	case "status":
 		return runStatus(subArgs, stdout, stderr, deps)
+	case "ui":
+		return runUI(subArgs, stdout, stderr, deps)
 	case "setup":
 		return runSetup(subArgs, stdout, stderr, deps)
 	case "record":
@@ -94,6 +96,7 @@ func printUsage(w io.Writer) {
 Usage:
   model-buddy pick [flags]
   model-buddy status [--refresh] [--json] [--config <path>]
+  model-buddy ui [--port 4317] [--host 127.0.0.1] [--no-open] [--config <path>]
   model-buddy setup <claude-code [--uninstall] | antigravity>
   model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]
   model-buddy release <reservation_id> [--json]`)
