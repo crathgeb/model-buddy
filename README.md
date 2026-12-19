@@ -103,6 +103,36 @@ Tools:
 - `quota_status` — Show live weekly and 5-hour usage across enabled harnesses.
 - `list_lanes` — List configured routing lanes, tags, and fallback order.
 
+## Agent Plugin & Skill
+
+The `plugin/` folder bundles the `model-buddy` MCP server config and a skill teaching agents when and how to route tasks, read quota status, and release reservations. Make sure `model-buddy` is built and on your `PATH` first.
+
+- **Antigravity:**
+
+  ```bash
+  agy plugin install ./plugin
+  ```
+
+- **Claude Code:**
+
+  ```bash
+  # Load the full plugin (MCP server + skill)
+  claude --plugin-dir ./plugin
+
+  # Or install just the skill into your user skills folder
+  ln -s "$(pwd)/plugin/skills/model-buddy" ~/.claude/skills/model-buddy
+  ```
+
+- **Codex & other Agent Skills hosts:**
+
+  ```bash
+  # Codex
+  ln -s "$(pwd)/plugin/skills/model-buddy" ~/.codex/skills/model-buddy
+
+  # Other Agent Skills directories (~/.gemini/config/skills/ or .agents/skills/)
+  ln -s "$(pwd)/plugin/skills/model-buddy" .agents/skills/model-buddy
+  ```
+
 ## Harnesses
 
 - **Claude Code (`claude-code`)** — Discovers Claude aliases and settings; run `model-buddy setup claude-code` (or use the UI) to capture live usage with a `statusLine` wrapper that preserves any existing `statusLine` command.

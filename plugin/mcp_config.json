@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "model-buddy": {
+      "command": "model-buddy",
+      "args": ["mcp"]
+    }
+  }
+}

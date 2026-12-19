@@ -1,0 +1,9 @@
+{
+  "name": "model-buddy",
+  "version": "0.1.0",
+  "description": "Route sub-agent tasks to the best (harness, model, effort) based on configured lanes and live quota pacing.",
+  "author": {
+    "name": "crathgeb"
+  },
+  "mcpServers": "./mcp_config.json"
+}
