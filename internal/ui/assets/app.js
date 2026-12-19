@@ -125,6 +125,12 @@
   let simTimer = null;
   let simSeq = 0;
 
+  const TELEMETRY_POLL_INTERVAL_MS = 3000;
+  let telemetryPollTimer = null;
+  let telemetryPollInFlight = false;
+  let telemetrySyncEpoch = 0;
+  let lastForegroundCheckAt = 0;
+
   function escHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -370,8 +376,147 @@
     }
   }
 
+  function isHarnessAwaitingTelemetry(h) {
+    if (!h || !h.setup || h.setup.installed !== true) return false;
+    const pools = Array.isArray(h.pools) ? h.pools : [];
+    return pools.some(p => p && p.source === 'none');
+  }
+
+  function hasAnyHarnessAwaitingTelemetry() {
+    return state.harnesses.some(isHarnessAwaitingTelemetry);
+  }
+
+  function harnessReceivedLiveTelemetry(prevH, nextH) {
+    if (!prevH || !nextH) return false;
+    const prevPools = Array.isArray(prevH.pools) ? prevH.pools : [];
+    const nextPools = Array.isArray(nextH.pools) ? nextH.pools : [];
+    const prevNonePoolIds = new Set(
+      prevPools.filter(p => p && p.source === 'none').map(p => p.pool_id)
+    );
+    if (prevNonePoolIds.size === 0) return false;
+    return nextPools.some(p => p && prevNonePoolIds.has(p.pool_id) && p.source && p.source !== 'none');
+  }
+
+  function harnessRenderSignature(harnesses) {
+    if (!Array.isArray(harnesses)) return '[]';
+    return JSON.stringify(harnesses.map(h => ({
+      id: h.id || '',
+      name: h.name || '',
+      source_label: h.source_label || '',
+      discovery_cmd: h.discovery_cmd || '',
+      last_synced: h.last_synced || '',
+      warnings: Array.isArray(h.warnings) ? h.warnings : [],
+      setup: h.setup ? {
+        supported: Boolean(h.setup.supported),
+        installed: Boolean(h.setup.installed),
+        action_label: h.setup.action_label || '',
+        description: h.setup.description || ''
+      } : null,
+      models: Array.isArray(h.models) ? h.models : [],
+      pools: (Array.isArray(h.pools) ? h.pools : []).map(p => ({
+        pool_id: p.pool_id || '',
+        pool_label: p.pool_label || '',
+        source: p.source || '',
+        level: p.level || '',
+        label: p.label || '',
+        stale: Boolean(p.stale),
+        inflight_count: Number(p.inflight_count || 0),
+        effective_weekly_pct: Math.round(Number(p.effective_weekly_pct || 0)),
+        effective_burst_5h_pct: Math.round(Number(p.effective_burst_5h_pct || 0)),
+        days_left: Number(p.days_left ?? 7.0).toFixed(1),
+        elapsed_pct: Math.round(Number(p.elapsed_frac || 0.08) * 100),
+        weekly_reset_at: p.weekly_reset_at || '',
+        burst_5h_reset_at: p.burst_5h_reset_at || '',
+        fetched_at: p.fetched_at || ''
+      }))
+    })));
+  }
+
+  function stopTelemetryPolling() {
+    if (telemetryPollTimer !== null) {
+      clearInterval(telemetryPollTimer);
+      telemetryPollTimer = null;
+    }
+  }
+
+  function syncTelemetryPolling() {
+    if (!state.loaded || document.visibilityState === 'hidden' || !hasAnyHarnessAwaitingTelemetry()) {
+      stopTelemetryPolling();
+      return;
+    }
+    if (telemetryPollTimer === null) {
+      telemetryPollTimer = setInterval(() => {
+        if (document.visibilityState === 'hidden') {
+          stopTelemetryPolling();
+          return;
+        }
+        pollLiveTelemetry();
+      }, TELEMETRY_POLL_INTERVAL_MS);
+    }
+  }
+
+  async function pollLiveTelemetry() {
+    if (!state.loaded || telemetryPollInFlight || document.visibilityState === 'hidden') return;
+    if (state.setupBusyHarnesses.size > 0 || state.refreshingHarnesses.size > 0) return;
+
+    telemetryPollInFlight = true;
+    const epoch = telemetrySyncEpoch;
+
+    try {
+      const [hData, qData] = await Promise.all([
+        apiFetch('/api/harnesses'),
+        apiFetch('/api/quota')
+      ]);
+
+      if (epoch !== telemetrySyncEpoch) return;
+      if (state.setupBusyHarnesses.size > 0 || state.refreshingHarnesses.size > 0) return;
+
+      const nextHarnesses = Array.isArray(hData && hData.harnesses) ? hData.harnesses : null;
+      if (qData) {
+        state.quotaPools = Array.isArray(qData.pools) ? qData.pools : [];
+        state.inflightCount = Number(qData.inflight_count || 0);
+      }
+
+      if (nextHarnesses) {
+        const newlyLiveNames = [];
+        nextHarnesses.forEach(nextH => {
+          const prevH = state.harnesses.find(h => h.id === nextH.id);
+          if (harnessReceivedLiveTelemetry(prevH, nextH)) {
+            newlyLiveNames.push(nextH.name || nextH.id);
+          }
+        });
+
+        const changed = harnessRenderSignature(state.harnesses) !== harnessRenderSignature(nextHarnesses);
+        if (changed) {
+          state.harnesses = nextHarnesses;
+          renderHarnesses();
+        }
+
+        if (newlyLiveNames.length > 0) {
+          showToast(`Live telemetry received for ${newlyLiveNames.join(', ')}`);
+        }
+      }
+    } catch (_) {
+      // Background polling fails silently; retry on next tick or foreground check.
+    } finally {
+      telemetryPollInFlight = false;
+      syncTelemetryPolling();
+    }
+  }
+
+  function triggerForegroundTelemetryCheck() {
+    if (!state.loaded || document.visibilityState === 'hidden') return;
+    syncTelemetryPolling();
+    if (state.step !== 0 && !hasAnyHarnessAwaitingTelemetry()) return;
+    const now = Date.now();
+    if (now - lastForegroundCheckAt < 400) return;
+    lastForegroundCheckAt = now;
+    pollLiveTelemetry();
+  }
+
   async function refreshHarness(harnessId) {
     if (state.refreshingHarnesses.has(harnessId)) return;
+    telemetrySyncEpoch++;
     state.refreshingHarnesses.add(harnessId);
     renderHarnesses();
 
@@ -379,6 +524,7 @@
       const updated = await apiFetch(`/api/harnesses/${encodeURIComponent(harnessId)}/refresh`, {
         method: 'POST'
       });
+      telemetrySyncEpoch++;
       const idx = state.harnesses.findIndex(h => h.id === harnessId);
       if (idx >= 0) {
         state.harnesses[idx] = updated;
@@ -401,11 +547,13 @@
     } finally {
       state.refreshingHarnesses.delete(harnessId);
       renderHarnesses();
+      syncTelemetryPolling();
     }
   }
 
   async function setupHarnessTelemetry(harnessId) {
     if (state.setupBusyHarnesses.has(harnessId)) return;
+    telemetrySyncEpoch++;
     state.setupBusyHarnesses.add(harnessId);
     renderHarnesses();
 
@@ -413,6 +561,7 @@
       const data = await apiFetch(`/api/harnesses/${encodeURIComponent(harnessId)}/setup`, {
         method: 'POST'
       });
+      telemetrySyncEpoch++;
       if (data && data.harness) {
         const idx = state.harnesses.findIndex(h => h.id === harnessId);
         if (idx >= 0) {
@@ -441,11 +590,13 @@
     } finally {
       state.setupBusyHarnesses.delete(harnessId);
       renderHarnesses();
+      syncTelemetryPolling();
     }
   }
 
   async function uninstallHarnessTelemetry(harnessId) {
     if (state.setupBusyHarnesses.has(harnessId)) return;
+    telemetrySyncEpoch++;
     state.setupBusyHarnesses.add(harnessId);
     renderHarnesses();
 
@@ -453,6 +604,7 @@
       const data = await apiFetch(`/api/harnesses/${encodeURIComponent(harnessId)}/setup`, {
         method: 'DELETE'
       });
+      telemetrySyncEpoch++;
       if (data && data.harness) {
         const idx = state.harnesses.findIndex(h => h.id === harnessId);
         if (idx >= 0) {
@@ -474,6 +626,7 @@
     } finally {
       state.setupBusyHarnesses.delete(harnessId);
       renderHarnesses();
+      syncTelemetryPolling();
     }
   }
 
@@ -692,10 +845,15 @@
         }
         if (setup && setup.installed) {
           const uninstallLabel = isSetupBusy ? 'Uninstalling...' : (setup.action_label || 'Uninstall shim');
+          const awaitingTelemetry = isHarnessAwaitingTelemetry(h);
+          const listeningHtml = awaitingTelemetry
+            ? `<span class="harness-setup-listening" aria-live="polite"><span class="listening-dot" aria-hidden="true"></span><span>Listening for live telemetry...</span></span>`
+            : '';
           setupBandHtml = `
             <div class="harness-setup-band">
               <div class="harness-setup-status">
                 <span class="pill ok">${ICONS.check}<span>Telemetry shim installed</span></span>
+                ${listeningHtml}
               </div>
               <button type="button" class="btn-secondary harness-setup-btn" data-setup-uninstall="${escHtml(h.id)}" ${isSetupBusy ? 'disabled' : ''} title="${escHtml(setup.description || 'Uninstall telemetry shim')}" aria-label="Uninstall telemetry shim for ${escHtml(h.name)}">${ICONS.x}<span>${escHtml(uninstallLabel)}</span></button>
             </div>
@@ -1668,6 +1826,20 @@
     scheduleSimulate(true);
   };
 
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      stopTelemetryPolling();
+    } else {
+      triggerForegroundTelemetryCheck();
+    }
+  });
+
+  window.addEventListener('focus', () => {
+    triggerForegroundTelemetryCheck();
+  });
+
+  window.addEventListener('pagehide', stopTelemetryPolling);
+
   // --- Bootstrap ---
   async function init() {
     let savedMode = 'dark';
@@ -1699,6 +1871,7 @@
       }
       state.loaded = true;
       renderAll();
+      syncTelemetryPolling();
       await runSimulate();
     } catch (err) {
       showToast(`Failed to load UI state: ${err.message}`, true);

@@ -915,6 +915,7 @@ code {
 .harness-setup-status {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
 }
@@ -923,6 +924,29 @@ code {
   font-family: var(--mono);
   font-size: 0.71875rem;
   color: var(--muted);
+}
+
+.harness-setup-listening {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 0.71875rem;
+  color: var(--muted);
+}
+
+.listening-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--ok);
+  flex-shrink: 0;
+  animation: listening-blink 2.2s ease-in-out infinite;
+}
+
+@keyframes listening-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
 }
 
 .harness-setup-btn {
@@ -1997,5 +2021,8 @@ code {
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+  .listening-dot {
+    animation: none;
   }
 }
