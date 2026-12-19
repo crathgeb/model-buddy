@@ -1,8 +1,8 @@
 # model-buddy — Engineering Specification (`docs/spec.md`)
 
-> **Status:** Authoritative engineering specification for Milestones **M1–M4**.  
-> **Companion Specs:** [docs/model-buddy-plan.md](model-buddy-plan.md) (product overview & milestones), [DESIGN.md](../DESIGN.md) (locked Atelier Press visual design system), [mockups/model-buddy-ui-mock.html](../mockups/model-buddy-ui-mock.html) (locked 5-step Web UI reference).  
-> **Runtime Target:** Single-binary Go `1.25+` (`darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`), zero external runtime dependencies for Core CLI, Fast Rules classifier, and embedded Web UI (`embed.FS`).
+> **Status:** Authoritative engineering specification — **Milestones M1–M4 implemented and shipped**.  
+> **Companion Specs:** [docs/model-buddy-plan.md](model-buddy-plan.md) (product overview & completed milestones), [DESIGN.md](../DESIGN.md) (locked Atelier Press Dark-Mode visual design system), [internal/ui/assets/](../internal/ui/assets/) (shipped embedded 5-step Web UI; [mockups/model-buddy-ui-mock.html](../mockups/model-buddy-ui-mock.html) is the historical M0 prototype).  
+> **Runtime Target:** Single-binary Go `1.25+` (`darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`), zero external runtime dependencies for Core CLI, Fast Rules classifier, MCP server, and embedded Web UI (`embed.FS`).
 
 ---
 
@@ -16,12 +16,12 @@
 ├── internal/
 │   ├── config/                # YAML schema, defaults, validation, atomic save
 │   ├── store/                 # State paths, atomic JSON IO, flock-based inflight TTL store
-│   ├── harness/               # HarnessAdapter interface, registry, antigravity, claude_code (+ codex/custom in M4)
+│   ├── harness/               # HarnessAdapter interface, registry, antigravity, claude_code, codex, custom
 │   ├── quota/                 # Option C pacing evaluator, PoolState calculation, stale-data policy
 │   ├── classifier/            # Classifier interface: fast_rules, system_one, harness_llm
-│   ├── sysone/                # System One registry, artifact installer/remover, health checks
-│   ├── engine/                # Core Pick() pipeline: Classify -> Filter/Validate -> Walk Fallbacks -> Pace -> Reserve -> Explain
-│   ├── ui/                    # Localhost net/http API + embed.FS Atelier Press static web UI
+│   ├── sysone/                # System One 3-model registry (kev, openjev, jev-api), real installers, PID daemons, health checks
+│   ├── engine/                # Core Pick() & Simulate() pipeline: Classify -> Filter/Validate -> Walk Fallbacks -> Pace -> Reserve -> Explain
+│   ├── ui/                    # Localhost net/http API + embed.FS Atelier Press dark-mode web UI (internal/ui/assets/)
 │   └── mcp/                   # Stdio MCP server wrapping internal/engine
 ├── docs/
 │   ├── model-buddy-plan.md    # High-level product plan & milestones
@@ -36,7 +36,7 @@
 ### 1.2 Dependency Policy
 
 Keep the dependency graph minimal to preserve fast compile times, small binary size, and sub-5ms CLI cold starts:
-- **HTTP server & routing:** Go stdlib `net/http` (`http.ServeMux` method+path patterns) + `embed.FS`. Do **not** introduce heavy API codegen frameworks (e.g., Goa) for the 5 private localhost UI endpoints.
+- **HTTP server & routing:** Go stdlib `net/http` (`http.ServeMux` method+path patterns) + `embed.FS`. Do **not** introduce heavy API codegen frameworks (e.g., Goa) for the private localhost UI endpoints.
 - **YAML:** `gopkg.in/yaml.v3`.
 - **File locking:** `golang.org/x/sys/unix` (`Flock`) on Unix/macOS (with build-tagged fallback for non-Unix targets).
 - **MCP server (M4):** Official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk`) over `stdio`.
@@ -79,16 +79,34 @@ harnesses:
   antigravity:
     enabled: true
     extra_models: []
+  # Optional built-in Codex CLI harness (registered by default; add to enable):
+  # codex:
+  #   enabled: true
+  #   extra_models: []
+  # Optional user-defined custom shell harness (type: "custom"):
+  # my-cli:
+  #   enabled: true
+  #   type: custom            # "" (built-in) | "custom"
+  #   display_name: My CLI    # defaults to harness ID
+  #   binary: my-cli          # executable name for PickResult.Command (defaults to harness ID)
+  #   discover_cmd: "my-cli models --json"
+  #   usage_cmd: "my-cli usage --json"
+  #   timeout_ms: 10000       # per-command timeout in ms (default 10000)
+  #   model_flag: "--model"   # CLI flag for model selection (default "--model")
+  #   effort_flag: "--effort" # CLI flag for effort selection (default "--effort")
+  #   default_pool: "my-cli-main"  # fallback pool ID (defaults to "<id>-main")
+  #   source_label: "my-cli usage --json"
+  #   extra_models: []
 
 quota_policy: smart           # enum: spread | smart | quality
 
 classifier:
   mode: deterministic         # enum: deterministic | system_one | llm
   system_one:
-    active_model: ""          # "", "laya-onnx", "kev", "openjev", "jev-api"
-    endpoint: ""              # e.g. "http://localhost:8787/v1/systemone" or "local://laya-onnx"
-    api_key_env: "OPENROUTER_API_KEY"
-    timeout_ms: 500
+    active_model: ""          # enum: "" | "kev" | "openjev" | "jev-api"
+    endpoint: ""              # e.g. "http://127.0.0.1:8009/v1/systemone" or "https://api.typesafe.ai/v1/systemone"
+    api_key_env: "TYPESAFE_API_KEY"
+    timeout_ms: 2500
   llm:
     harness: "antigravity"    # harness ID for fast LLM classification
     model: "gemini-4-hydrogen"
@@ -148,8 +166,14 @@ lanes:
 
 - If `config.yaml` does not exist on read, `config.Load()` returns `config.Default()` (matching the defaults above) without failing; `config.Save()` creates parent directories and writes atomically.
 - `schema_version`: must be `1` (missing defaults to `1`).
+- `harnesses`:
+  - Built-in harnesses (`claude-code`, `antigravity`, `codex`) use `type: ""` (omitted). `config.Default()` enables `claude-code` and `antigravity`; `codex` is registered in `DefaultRegistry` and can be enabled by adding `codex: { enabled: true }` in `config.yaml` (or toggling it in the Web UI).
+  - User-defined shell adapters set `type: "custom"` and may configure `display_name`, `binary`, `discover_cmd`, `usage_cmd`, `timeout_ms` (`>= 0`; `0` uses `10000ms`), `model_flag` (default `"--model"`), `effort_flag` (default `"--effort"`), `default_pool` (default `"<id>-main"`), `source_label`, and `extra_models`. Any `type` other than `""` or `"custom"` fails validation.
 - `quota_policy`: must be one of `spread`, `smart`, `quality`.
 - `classifier.mode`: must be one of `deterministic`, `system_one`, `llm`.
+  - `classifier.system_one.timeout_ms`: defaults to `2500` when `<= 0`.
+  - `classifier.system_one.api_key_env`: defaults to `"TYPESAFE_API_KEY"` when empty.
+  - `classifier.llm.timeout_ms`: defaults to `4000` when `<= 0`.
 - `lanes`:
   - At least 1 lane required.
   - Lane `id`: non-empty, unique, lowercase kebab-case matching `^[a-z0-9][a-z0-9-]{0,63}$`.
@@ -305,6 +329,9 @@ Grounded in live `claude --help`, `~/.claude/settings.json`, and Claude Code `st
         - Pipes the exact original `stdin` to the saved upstream command and prints its exact `stdout` (or prints empty line if there was no prior statusline).
      4. Writes updated `~/.claude/settings.json` atomically (`0600`) after creating a timestamped backup `~/.claude/settings.json.model-buddy.bak` (first install only).
      5. Supports `model-buddy setup claude-code --uninstall` to cleanly restore the original `statusLine` entry.
+   - **Installation detection (`IsStatuslineInstalled()`):**
+     - Inspects `~/.claude/settings.json` and returns `true` iff `statusLine.command` points to model-buddy's telemetry shim (`~/.local/state/model-buddy/shims/claude-statusline.sh`, a path ending in `shims/claude-statusline.sh`, or containing `model-buddy _shim claude-statusline`).
+     - Used by `FetchQuotaWithMode` to emit an actionable warning (`"claude-code telemetry shim installed; run any Claude Code prompt to record live quota"` when installed vs. `"claude-code quota telemetry missing; run 'model-buddy setup claude-code'"` when not installed) and by `GET /api/harnesses` to drive Step 1's one-click setup/uninstall button and live telemetry polling.
 
 3. **Quota Fetch (`FetchQuota`):**
    - Primary source: read `~/.local/state/model-buddy/usage/claude-code.json`.
@@ -317,7 +344,48 @@ Grounded in live `claude --help`, `~/.claude/settings.json`, and Claude Code `st
    - If `effort != ""`, return `["--model", model, "--effort", effort]`; else return `["--model", model]`.
    - Full argv `command` is `append([]string{"claude"}, cliFlags...)` (e.g. `["claude", "--model", "opus", "--effort", "high"]`).
 
-### 4.4 Cached Catalog & Live-Catalog Model Drift Validation
+### 4.4 Codex CLI Adapter (`codex`)
+
+Grounded in local `~/.codex/sessions/` JSONL session telemetry:
+
+1. **Identity & Metadata:**
+   - `ID()`: `"codex"`, `DisplayName()`: `"Codex CLI"`, `Binary()`: `"codex"`, `SourceLabel()`: `"~/.codex/sessions JSONL"`, `DiscoveryCmd()`: `"~/.codex/sessions"`.
+   - Single pool: `codex-main` (`Codex CLI Pool`).
+
+2. **Model Discovery (`DiscoverModels`):**
+   - Includes baseline models (`gpt-5.3-codex`, `gpt-5.2-codex` with efforts `["low", "medium", "high", "xhigh"]`; `gpt-5.1-codex`, `gpt-5.1-codex-mini`, `o3`, `o4-mini` with efforts `["low", "medium", "high"]`), augmented with models observed in recent `~/.codex/sessions/**/*.jsonl` files, `observed_model_id` in `usage/codex.json`, and `config.harnesses["codex"].extra_models`.
+   - Persists discovered catalog to `~/.local/state/model-buddy/models/codex.json`.
+
+3. **Quota Fetch (`FetchQuota` & `FetchQuotaWithMode`):**
+   - Walks `~/.codex/sessions/` for up to the 25 most recent `.jsonl` files (lines up to `4 MiB`) and selects the newest `rate_limits` entry (supporting both top-level and `payload.rate_limits`).
+   - Maps `primary` / `five_hour` (`window_minutes < 1440`) to `Burst5hPct` / `Burst5hResetAt` and `secondary` / `seven_day` (`window_minutes >= 1440`) to `WeeklyUsedPct` / `WeeklyResetAt` (accepting `used_percent` or `used_percentage`, and RFC3339 string, Unix epoch seconds, or `resets_in_seconds`).
+   - Saves raw observation to `~/.local/state/model-buddy/usage/codex.json` (`Source: "codex-jsonl"`), prunes superseded in-flight reservations, rolls over expired windows to `0%`, and marks snapshots older than `6h` as `Stale: true`.
+   - Fails open with `Source: "none"`, `Stale: true` and a diagnostic warning when `~/.codex/sessions` is absent or contains no `rate_limits` entries.
+
+4. **CLI Flag Formatting (`FormatCLIArgs`):**
+   - If `effort != ""` and `catalog` defines `RawModelIDs[effort]`, returns `["--model", rawID]`; otherwise returns `["--model", model, "-c", "model_reasoning_effort=" + effort]`. When `effort == ""`, returns `["--model", model]`.
+
+### 4.5 Custom Shell Harness Adapter (`type: "custom"`)
+
+Registered automatically by `harness.RegistryForConfig()` in sorted ID order for every `config.harnesses.<id>` entry with `type: "custom"`:
+
+1. **Configuration & Defaults:**
+   - `DisplayName` defaults to `<id>`, `Binary` defaults to `<id>`, `DefaultPool` defaults to `"<id>-main"`, `ModelFlag` defaults to `"--model"`, `EffortFlag` defaults to `"--effort"`, `TimeoutMS` defaults to `10000` (`10s`), `SourceLabel` defaults to `usage_cmd` (or `"custom shell adapter"`).
+   - Commands run via `sh -c <cmd>` with context deadline enforcement.
+
+2. **Model Discovery (`discover_cmd`):**
+   - Accepts either a JSON object `{"models": [<ModelSpec>...], "pools": [<PoolMeta>...]}` or a top-level JSON array `[<ModelSpec>...]`.
+   - Missing `label` defaults to `id`; missing `pool_id` defaults to `default_pool`; configured `extra_models` are appended (deduplicated). If `pools` is omitted, pools are derived from models (or `default_pool`). Persists catalog to `models/<id>.json`.
+
+3. **Quota Fetch (`usage_cmd` & `FetchQuotaWithMode`):**
+   - Accepts `{"pools": [...]}` envelope, a top-level array `[...]`, or a single pool object supporting `pool_id`/`id`, `pool_label`/`label`, `weekly_used_pct`/`used_pct`, `weekly_reset_at`/`reset_at` (RFC3339), `burst_5h_pct`, and `burst_5h_reset_at` (RFC3339). Expired reset timestamps roll over to `0%`.
+   - Writes `usage/<id>.json` (`Source: "custom-shell"`) and prunes superseded in-flight reservations.
+   - `FetchQuotaWithMode` serves cached snapshots within `CustomFreshTTL` (`60s`); on timeout, non-zero exit, malformed JSON, or omitted `usage_cmd`, falls back to stale cache if present or fails open with `Source: "none"` and a warning.
+
+4. **CLI Flag Formatting (`FormatCLIArgs`):**
+   - Uses `RawModelIDs[effort]` if present (`[model_flag, rawID]`), otherwise `[model_flag, model, effort_flag, effort]` (or `[model_flag, model]` when `effort == ""`).
+
+### 4.6 Cached Catalog & Live-Catalog Model Drift Validation
 
 - Each harness caches its latest discovered `[]ModelSpec` in `~/.local/state/model-buddy/models/<harness>.json`.
 - Whenever a **non-empty** cached discovered catalog exists for a harness, `engine.Pick()` validates each candidate fallback's `model` against:
@@ -383,7 +451,7 @@ Given a `PoolSnapshot` `s`, current time `now`, and active in-flight reservation
 Before evaluating quota pacing for each fallback in a lane (in rank order), `engine.Pick()` checks candidate eligibility in order:
 1. **Harness enabled:** If `!config.Harnesses[fb.Harness].Enabled`, skip and record in `skipped[]`.
 2. **Caller-side constraints (`--harness`, `--exclude`):** If `--harness` is set and `fb.Harness` is not in the allowlist, or if `--exclude` matches `fb.Harness` or `<fb.Harness>:<fb.Model>`, skip and record in `skipped[]` (e.g., `"excluded by --harness filter"` / `"excluded by --exclude filter"`).
-3. **Live-catalog model drift validation (§4.4):** If a non-empty cached discovered catalog exists for `fb.Harness` and `fb.Model` is in neither the discovered catalog nor `config.Harnesses[fb.Harness].extra_models`, skip, record in `skipped[]`, and append a warning to `PickResult.Warnings`.
+3. **Live-catalog model drift validation (§4.6):** If a non-empty cached discovered catalog exists for `fb.Harness` and `fb.Model` is in neither the discovered catalog nor `config.Harnesses[fb.Harness].extra_models`, skip, record in `skipped[]`, and append a warning to `PickResult.Warnings`.
 4. **Quota pacing (`ShouldSkip`):** Evaluate the candidate's pool using the truth table below:
 
 | `poolState.Level` | `policy = spread` | `policy = smart` | `policy = quality` |
@@ -456,26 +524,56 @@ type ClassifyResult struct {
   - Highest total score wins; ties break by **earliest lane in `config.Lanes` order** (so `hard` beats `everyday` beats `quick` on equal score).
   - If max score is `0`, return `config.DefaultLane` with `MatchedTags: []`.
 
-### 6.3 `SystemOneClassifier` (`system_one`, ~80ms, M3)
+### 6.3 `SystemOneClassifier` (`system_one`, `~110–180ms`)
 
-- **HTTP `/v1/systemone` contract** (used by Kev, OpenJev, and Hosted Jev API):
-  - `POST <endpoint>` (`Content-Type: application/json`, optional `Authorization: Bearer <env(api_key_env)>`, timeout `config.Classifier.SystemOne.TimeoutMS`, default `500ms`):
+- **Canonical TypeSafe `/v1/systemone` HTTP wire protocol** (used by Kev, OpenJev, and Hosted Jev API):
+  - `POST <endpoint>` (`Content-Type: application/json`, `Accept: application/json`, optional `Authorization: Bearer <env(api_key_env)>`, timeout `config.Classifier.SystemOne.TimeoutMS`, default `2500ms`):
     ```json
     {
-      "input": "Debug race condition in OAuth token refresh and redesign architecture",
-      "options": [
-        { "id": "hard",     "label": "Hard / Deep Work", "tags": ["architecture", "debug", "race condition"] },
-        { "id": "everyday", "label": "Everyday Coding",  "tags": ["feature", "tests", "refactor"] },
-        { "id": "quick",    "label": "Quick & Light",    "tags": ["search", "summarize", "docs"] }
-      ]
+      "state": "Debug race condition in OAuth token refresh and redesign architecture",
+      "model": "kev",
+      "questions": {
+        "lane": {
+          "type": "choice",
+          "instructions": "Select the routing lane that best matches the task.",
+          "criteria": {
+            "hard": "Hard / Deep Work: architecture, debug, race condition, ...",
+            "everyday": "Everyday Coding: feature, tests, refactor, ...",
+            "quick": "Quick & Light: search, summarize, docs, ..."
+          }
+        }
+      }
     }
     ```
-  - Expected response:
+    - If `req.ExplicitTags` are supplied, they are appended to `state` as `(tags: ...)`.
+    - `model` is sent as `"jev-latest"` when `active_model == "jev-api"`, `"system-one"` when empty, or `active_model` otherwise.
+  - Expected response (canonical TypeSafe format):
     ```json
-    { "selected": "hard", "confidence": 0.94, "matched_tags": ["race condition", "architecture"] }
+    {
+      "model": "kev",
+      "answers": {
+        "lane": {
+          "type": "choice",
+          "choice": "hard",
+          "confidence": 0.94,
+          "matched_tags": ["race condition", "architecture"]
+        }
+      }
+    }
     ```
-- **Local ONNX (`laya-onnx`):** Invokes managed local runner binary/weights under `~/.local/state/model-buddy/system-one/laya-onnx/` (installed via `model-buddy setup system-one laya-onnx` or Web UI Step 4).
-- **Model Registry (`internal/sysone`):** Tracks the 4 catalog entries (`laya-onnx`, `kev`, `openjev`, `jev-api`), install state on disk, SHA-256 checksum verification for downloads, and health checks.
+    - Reads `answers.lane.choice` (falling back to the sole entry in `answers` if differently keyed, and supporting `answer_confidence` in addition to `confidence`).
+    - **Legacy fallback:** Also accepts flat `{"selected": "hard", "confidence": 0.94, "matched_tags": [...]}` responses for compatibility with simple mock/custom servers.
+    - If `matched_tags` is absent or empty in the response, derives matched tags deterministically from the selected lane's tags.
+    - Also supports `local://<id>` executable runners (stdin/stdout JSON using the same request/response schema) for custom verified local artifacts.
+- **3-Model Registry, Real Installers & PID-Managed Daemons (`internal/sysone`):**
+  - Tracks the 3 catalog models under `~/.local/state/model-buddy/system-one/<id>/` (persisting `manifest.json` atomically after health verification; `laya-onnx` was removed):
+    1. **`kev` (`Kev (Qwen3.5 System One)`, badge: `Recommended`)** — `jaredpalmer/kev · Local Qwen3.5 (uv / MLX)`, `~1.6 GB`, `~180ms · $0`, default endpoint `http://127.0.0.1:8009/v1/systemone`. Requires `git` + `uv` on `PATH`; clones `https://github.com/jaredpalmer/kev.git`, runs `uv sync --extra serve`, writes `start.sh`/`stop.sh`, launches `uv run --extra serve python -m kev.serve --run jaredpalmer/kev-0.8b --host 127.0.0.1 --port <port>` as a detached `setsid` daemon (`server.pid`, `server.log`), and waits for HTTP health before succeeding.
+    2. **`openjev` (`OpenJev`, badge: `Open weights`)** — `ejhshen/OpenJev · CUDA Python (Qwen3.5-4B)`, `~8 GB`, `~110ms · $0`, default endpoint `http://127.0.0.1:8788/v1/systemone`. Local install requires Linux + NVIDIA CUDA (`nvidia-smi`, `fla-core==0.5.2`); clones `https://github.com/ejhshen/OpenJev.git`, builds `.venv`, installs `.[serve]` + `fla-core==0.5.2`, writes `server.py` + `start.sh`/`stop.sh`, launches a detached `setsid` daemon, and waits for strict HTTP 200 `/health`. Non-loopback `--endpoint` URLs register a remote OpenJev server directly after verifying reachability.
+    3. **`jev-api` (`Hosted Jev API (TypeSafe AI)`, badge: `No download`)** — `TypeSafe AI · Hosted /v1/systemone API`, `0 MB`, `~150ms · API $`, default endpoint `https://api.typesafe.ai/v1/systemone`, default `api_key_env: "TYPESAFE_API_KEY"`.
+  - **Lifecycle & Honest Health Checks:**
+    - `Start()` / `EnsureStarted()` restarts an installed stopped local daemon from `start.sh` and verifies health; `Remove()` cleanly sends `SIGTERM` (escalating to `SIGKILL` after 2s) via `server.pid` before deleting the model directory.
+    - `Status()` reports `healthy: true` only when live checks pass: for local HTTP daemons, an actual `GET /health` probe (`400ms` timeout) succeeds; for `jev-api`, the configured `api_key_env` environment variable is non-empty (and `/health` responds if loopback); for `local://` runners, an executable runner binary exists on disk.
+    - Custom prebuilt artifact downloads verify SHA-256 digests (`DownloadAndVerify`) before atomic rename.
 
 ### 6.4 `HarnessLLMClassifier` (`llm`, ~1–2s, M3)
 
@@ -495,7 +593,7 @@ type ClassifyResult struct {
 | `model-buddy status` | `--refresh`, `--json`, `--config <path>` | Displays enabled harnesses, discovered model counts, per-pool weekly/5h usage, pace level, active in-flight count, staleness warnings, and live-catalog model drift warnings. |
 | `model-buddy ui` | `--port <int>` (default `4317`), `--host <ip>` (default `127.0.0.1`), `--no-open`, `--config <path>` | Serves embedded Atelier Press Web UI + local HTTP API; opens browser unless `--no-open`. |
 | `model-buddy mcp` | `--config <path>` | Runs stdio MCP server (`M4`). |
-| `model-buddy setup <target>` | `claude-code [--uninstall]`, `antigravity`, `system-one <id> [--remove]` | Configures local telemetry shims, verifies CLI adapters, or installs/removes System One models. |
+| `model-buddy setup <target>` | `claude-code [--uninstall] [--settings <path>] [--json]`, `antigravity [--json]`, `system-one <id> [--remove \| --start] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>] [--json]` | Configures local telemetry shims, verifies CLI adapters, or installs/starts/removes System One models (`kev`, `openjev`, `jev-api`). |
 | `model-buddy record` | `--harness <id>`, `--pool <id>`, `--ttl <dur>` (default `10m`), `--json` | Explicitly records an in-flight dispatch reservation in `inflight.json` and prints its `reservation_id`. |
 | `model-buddy release <reservation_id>` | `--json` | Removes `<reservation_id>` from `inflight.json` under exclusive `flock`. **Idempotent**: exits `0` if already released, expired, or not found. |
 | `model-buddy _refresh` | `--harness <id>` *(internal)* | Detached background SWR revalidator. Acquires non-blocking `flock` on `~/.local/state/model-buddy/refresh-<harness>.lock` (exiting `0` immediately if locked), runs `FetchQuota()`, atomically writes `usage/<harness>.json`, and auto-prunes superseded reservations (`created_at <= fetched_at`). |
@@ -562,28 +660,36 @@ type ClassifyResult struct {
 
 ---
 
-## 8. Embedded Web UI & Local HTTP API (`internal/ui`, M2)
+## 8. Embedded Web UI & Local HTTP API (`internal/ui`)
 
-### 8.1 Security & Serving
+### 8.1 Security, Serving & Shipped UI Behavior
 
 - Binds strictly to `127.0.0.1:<port>` by default (refuses non-loopback unless explicitly passed `--host`).
-- Rejects mutating requests (`PUT`, `POST`, `DELETE`) whose `Origin` header (when present) is not `http://127.0.0.1:<port>` or `http://localhost:<port>` (`403 Forbidden`).
-- Static UI built directly from the locked Atelier Press design ([DESIGN.md](../DESIGN.md) & [mockups/model-buddy-ui-mock.html](../mockups/model-buddy-ui-mock.html)) embedded via `//go:embed`.
+- Rejects mutating requests (`PUT`, `POST`, `DELETE`, `PATCH`) whose `Origin` header (when present) is not `http://127.0.0.1:<port>`, `http://localhost:<port>`, `http://[::1]:<port>`, or the explicitly bound host on the same port (`403 Forbidden`).
+- Static assets in `internal/ui/assets/` (`index.html`, `app.css`, `app.js`) are embedded via `//go:embed assets/*` and styled strictly in **Atelier Press Dark Mode** (`data-mode="dark"`, Light Mode and theme toggle removed; see [DESIGN.md](../DESIGN.md)).
+- **Step 1 Harness panel UX:**
+  - Compact icon-only Refresh button (`28×28px`) in each harness header next to the enable/disable switch (`POST /api/harnesses/{id}/refresh`).
+  - One-click interactive telemetry shim setup & uninstall for `claude-code` (`POST` / `DELETE /api/harnesses/{id}/setup`), driven by `HarnessView.setup`.
+  - Automatic live telemetry polling (`3s` interval while tab is visible, plus immediate recheck on `visibilitychange` / window `focus`) whenever an installed telemetry shim is awaiting its first live reading (`source == "none"`), surfacing an inline `"Listening for live telemetry..."` indicator and a toast once live quota arrives.
 
 ### 8.2 HTTP Endpoints
 
 | Method & Path | Request Body | Response (`200 OK`) |
 |---|---|---|
-| `GET /` | — | Embedded Atelier Press `index.html` |
+| `GET /` | — | Embedded Atelier Press dark-mode `index.html` |
+| `GET /assets/*` | — | Embedded static assets (`app.css`, `app.js`) |
 | `GET /api/config` | — | `{ "config": <Config>, "config_path": "...", "yaml": "..." }` |
 | `PUT /api/config` | `<Config>` JSON | Validates & atomically writes `config.yaml`; returns `{ "ok": true, "config": <Config>, "yaml": "..." }` (`400` on validation error with `{"error":"..."}`) |
-| `GET /api/harnesses` | — | `{ "harnesses": [ { "id", "name", "enabled", "source_label", "discovery_cmd", "last_synced", "pools": [<PoolView>], "models": [<ModelSpec>], "warnings": [...] } ] }` |
+| `GET /api/harnesses` | — | `{ "harnesses": [ { "id", "name", "enabled", "source_label", "discovery_cmd", "last_synced", "pools": [<PoolState>], "models": [<ModelSpec>], "warnings": [...], "setup"?: { "supported", "installed", "action_label"?, "description"? } } ] }` |
 | `POST /api/harnesses/{id}/refresh` | — | Forces live `DiscoverModels()` + `FetchQuota()` bypassing cache; returns updated `<HarnessView>` (`404` unknown ID) |
-| `GET /api/quota` | — | `{ "pools": [<EvaluatedPool>], "inflight_count": N }` |
-| `POST /api/simulate` | `{ "prompt": "...", "critical": false, "policy": "smart", "classifier": "deterministic", "lanes": [...], "enabled": {...}, "pools": { "<pool_id>": { "used": 80, "days_left": 3.5, "burst_5h": 30 } } }` | Runs `engine.Simulate()` (pure in-memory, never writes `inflight.json`) and returns full `PickResult` + generated `yaml` preview |
-| `GET /api/system-one` *(M3)* | — | `{ "active": "<id>", "models": [ { "id", "name", "badge", "runtime", "size", "latency", "installed", "active", "healthy" } ] }` |
-| `POST /api/system-one/{id}/install` *(M3)* | `{ "api_key_env"?: "..." }` | Installs/configures System One model and sets active |
-| `DELETE /api/system-one/{id}` *(M3)* | — | Removes installed System One model files |
+| `POST /api/harnesses/{id}/setup` | — | Installs/updates interactive telemetry shim (`claude-code`); returns `{ "ok": true, "setup": <ClaudeSetupResult>, "harness": <HarnessView> }` (`400` unsupported harness, `404` unknown ID) |
+| `DELETE /api/harnesses/{id}/setup` | — | Uninstalls interactive telemetry shim (`claude-code`) and restores upstream `statusLine`; returns `{ "ok": true, "setup": <ClaudeSetupResult>, "harness": <HarnessView> }` (`400` unsupported harness, `404` unknown ID) |
+| `GET /api/quota` | — | `{ "pools": [<PoolState>], "inflight_count": N }` |
+| `POST /api/simulate` | `{ "prompt": "...", "critical": false, "policy": "smart", "classifier": "deterministic", "default_lane"?: "...", "llm"?: {...}, "system_one"?: {...}, "lanes": [...], "enabled": {...}, "pools": { "<pool_id>": { "used": 80, "days_left": 3.5, "burst_5h": 30 } } }` | Runs `engine.Simulate()` (pure in-memory, never writes `inflight.json`) and returns full `PickResult` + generated `yaml` preview (plus optional `error` string if no eligible fallback) |
+| `GET /api/system-one` | — | `{ "active": "<id>", "models": [ { "id", "name", "badge", "runtime", "size", "latency", "installed", "active", "healthy", "endpoint"?, "api_key_env"? } ] }` |
+| `POST /api/system-one/{id}/install` | `{ "api_key_env"?: "...", "endpoint"?: "..." }` | Runs real installer/daemon startup (or hosted API configuration), updates `config.yaml`, and returns updated `<StatusSnapshot>` |
+| `POST /api/system-one/{id}/start` | `{ "activate"?: true }` | Starts an installed stopped local System One daemon (`EnsureStarted`), optionally marks it active in `config.yaml`, and returns updated `<StatusSnapshot>` |
+| `DELETE /api/system-one/{id}` | — | Stops running daemon (if any), removes installed System One model files, clears `active_model`/`endpoint` if active, and returns updated `<StatusSnapshot>` |
 
 ---
 
@@ -663,9 +769,9 @@ type ClassifyResult struct {
 - UI wired end-to-end to real `/api/*` endpoints (no hardcoded fake save or fake simulation).
 
 ### M3 — System One & Harness LLM Classifiers
-- `SystemOneClassifier` tests with `httptest` mock `/v1/systemone` server: valid classification, timeout degradation (`500ms`) → `FastRulesClassifier` with `classifier_fallback_reason`, HTTP 500 degradation, invalid lane ID degradation.
+- `SystemOneClassifier` tests with `httptest` mock TypeSafe `/v1/systemone` server: valid classification (`answers.lane.choice` and legacy `selected` fallback), timeout degradation (`2500ms` default) → `FastRulesClassifier` with `classifier_fallback_reason`, HTTP 500 degradation, invalid lane ID degradation.
 - `HarnessLLMClassifier` tests with fake CLI stub: valid JSON parse, malformed output degradation, timeout degradation.
-- `internal/sysone` install/remove/status tests + Step 4 UI endpoints wired end-to-end.
+- `internal/sysone` 3-model catalog (`kev`, `openjev`, `jev-api`), real installer/daemon lifecycle, SHA-256 verification, remove, and honest health check tests + Step 4 UI endpoints (`/api/system-one`, `/install`, `/start`, `DELETE`) wired end-to-end.
 
 ### M4 — MCP Server & Extensibility
 - `model-buddy mcp` golden stdio JSON-RPC tests for `initialize`, `tools/list`, and `tools/call` on `recommend_model`, `quota_status`, and `list_lanes` (verifying `stdout` contains only valid JSON-RPC frames).

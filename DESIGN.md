@@ -1,8 +1,8 @@
 ---
 name: Atelier Press
-description: Industrial-spec visual design system for model-buddy's embedded 5-step Web UI — dark-first with a composed light mode anchored by a committed dark top shell and surgical International Signal Orange accents.
+description: Industrial-spec dark-mode visual design system for model-buddy's embedded 5-step Web UI — obsidian dark surfaces anchored by a committed dark top shell and surgical International Signal Orange accents.
 colors:
-  # Dark mode (default — data-mode="dark")
+  # Dark mode (Atelier Press — data-mode="dark")
   dark-canvas: "#101112"
   dark-canvas-subtle: "#151618"
   dark-surface: "#181a1d"
@@ -30,41 +30,11 @@ colors:
   dark-status-warn-soft: "rgba(229, 176, 61, 0.14)"
   dark-status-danger: "#e85858"
   dark-status-danger-soft: "rgba(232, 88, 88, 0.14)"
-  # Committed top shell (shared anchor across dark and light modes)
+  # Committed top shell
   shell-bg: "#151618"
   shell-text: "#f3f4f6"
-  shell-muted-dark: "#9398a1"
-  shell-muted-light: "#989da6"
-  shell-border-dark: "#282b30"
-  shell-border-light: "#2a2d33"
-  # Light mode (composed — data-mode="light")
-  light-canvas: "#ebede8"
-  light-canvas-subtle: "#e2e4de"
-  light-surface: "#ffffff"
-  light-surface-hover: "#f5f6f3"
-  light-surface-well: "#eff1ec"
-  light-border: "#d0d3cc"
-  light-border-strong: "#a7aca2"
-  light-text: "#131517"
-  light-text-secondary: "#373b40"
-  light-text-muted: "#5d626a"
-  light-signal-orange: "#d94616"
-  light-signal-orange-fg: "#ffffff"
-  light-signal-orange-hover: "#bf3b10"
-  light-signal-orange-soft: "rgba(217, 70, 22, 0.09)"
-  light-signal-orange-border: "rgba(217, 70, 22, 0.42)"
-  light-harness-claude: "#9e6b14"
-  light-harness-claude-soft: "rgba(158, 107, 20, 0.12)"
-  light-harness-antigravity: "#1e5ec2"
-  light-harness-antigravity-soft: "rgba(30, 94, 194, 0.11)"
-  light-pool-third-party: "#6c43b5"
-  light-pool-third-party-soft: "rgba(108, 67, 181, 0.11)"
-  light-status-ok: "#127848"
-  light-status-ok-soft: "rgba(18, 120, 72, 0.11)"
-  light-status-warn: "#996306"
-  light-status-warn-soft: "rgba(153, 99, 6, 0.12)"
-  light-status-danger: "#bd2727"
-  light-status-danger-soft: "rgba(189, 39, 39, 0.11)"
+  shell-muted: "#9398a1"
+  shell-border: "#282b30"
 typography:
   page-title:
     fontFamily: '"Barlow", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
@@ -135,7 +105,7 @@ components:
   top-shell:
     background: "{colors.shell-bg}"
     color: "{colors.shell-text}"
-    borderBottom: "1px solid {colors.shell-border-dark}"
+    borderBottom: "1px solid {colors.shell-border}"
   brand-mark:
     width: "32px"
     height: "32px"
@@ -148,42 +118,30 @@ components:
     indexBackground: "{colors.dark-signal-orange}"
     indexForeground: "{colors.dark-signal-orange-fg}"
     indexRadius: "{rounded.sm}"
-  primary-cta-dark:
+  primary-cta:
     background: "{colors.dark-signal-orange}"
     hoverBackground: "{colors.dark-signal-orange-hover}"
     color: "{colors.dark-signal-orange-fg}"
     borderRadius: "{rounded.md}"
-  primary-cta-light:
-    background: "{colors.light-signal-orange}"
-    hoverBackground: "{colors.light-signal-orange-hover}"
-    color: "{colors.light-signal-orange-fg}"
-    borderRadius: "{rounded.md}"
-  panel-dark:
+  panel:
     background: "{colors.dark-surface}"
     wellBackground: "{colors.dark-surface-well}"
     border: "1px solid {colors.dark-border}"
     borderRadius: "{rounded.lg}"
-  panel-light:
-    background: "{colors.light-surface}"
-    wellBackground: "{colors.light-surface-well}"
-    border: "1px solid {colors.light-border}"
-    borderRadius: "{rounded.lg}"
-  choice-card-selected-dark:
+  choice-card-selected:
     background: "{colors.dark-signal-orange-soft}"
     border: "1.5px solid {colors.dark-signal-orange}"
     borderRadius: "{rounded.lg}"
-  choice-card-selected-light:
-    background: "{colors.light-signal-orange-soft}"
-    border: "1.5px solid {colors.light-signal-orange}"
-    borderRadius: "{rounded.lg}"
-  routing-slip-dark:
+  routing-slip:
     mainBackground: "{colors.dark-surface}"
     telemetryBackground: "{colors.dark-surface-well}"
     divider: "1px solid {colors.dark-border}"
-  routing-slip-light:
-    mainBackground: "{colors.light-surface}"
-    telemetryBackground: "{colors.light-surface-well}"
-    divider: "1px solid {colors.light-border}"
+  harness-refresh-btn:
+    width: "28px"
+    height: "28px"
+    background: "{colors.dark-surface-well}"
+    border: "1px solid {colors.dark-border}"
+    borderRadius: "{rounded.md}"
   detent-slider-thumb:
     width: "12px"
     height: "16px"
@@ -195,7 +153,7 @@ components:
 
 # model-buddy — Visual Design System (`DESIGN.md`)
 
-Authoritative visual design specification for `model-buddy`'s embedded 5-step Web UI (`model-buddy ui`, served via Go `embed.FS` in M2). Reference implementation: [mockups/model-buddy-ui-mock.html](mockups/model-buddy-ui-mock.html).
+Authoritative visual design specification for `model-buddy`'s shipped embedded 5-step Web UI (`model-buddy ui`, served via Go `embed.FS`). Live implementation: [internal/ui/assets/](internal/ui/assets/) (`index.html`, `app.css`, `app.js`). *(Historical M0 prototype: [mockups/model-buddy-ui-mock.html](mockups/model-buddy-ui-mock.html).)*
 
 ---
 
@@ -214,8 +172,8 @@ Authoritative visual design specification for `model-buddy`'s embedded 5-step We
 
 ### Key Characteristics
 
-- **Dark-first with a first-class composed Light mode:** Defaults to `data-mode="dark"` (`#101112` obsidian canvas) and toggles cleanly to `data-mode="light"` (`#ebede8` warm industrial stock canvas) via the top bar mode button.
-- **Committed dark top rail:** Both themes are anchored by the same `#151618` sticky top shell housing the Signal Orange geometric brand mark, unsaved-changes indicator, Dark/Light toggle, primary Save CTA, and segmented `01`–`05` step index rail.
+- **Committed Dark Mode (`data-mode="dark"`):** The shipped UI is exclusively dark (`#101112` obsidian canvas, `#181a1d` machined panels, `#111214` recessed wells). Light Mode and theme-toggle controls were intentionally removed to keep the instrument focused and free of redundant chrome.
+- **Committed dark top rail:** Sticky `#151618` top shell housing the Signal Orange geometric brand mark, unsaved-changes indicator, primary Save CTA, and segmented `01`–`05` step index rail.
 - **Flat hairline architecture:** Zero nested cards-in-cards. Panels subdivide using crisp 1px borders and alternating `--surface` / `--surface-well` bands.
 - **Signature moves:** Mechanical detent range sliders (`25% / 50% / 75%` track ticks + machined `12×16px` square thumbs) and Step 5's two-column **Routing Slip** pairing plain-English dispatch explanations with a monospace telemetry strip.
 - **Single inline SVG icon vocabulary:** Every glyph uses a unified `1.75px`-stroke inline SVG library (`viewBox="0 0 16 16"`). Zero Unicode glyphs (`↻`, `⋮⋮`, `×`, `←`, `→`, `✓`) are used as icons.
@@ -224,9 +182,9 @@ Authoritative visual design specification for `model-buddy`'s embedded 5-step We
 
 ## Colors
 
-All colors are defined as CSS custom properties on `:root, [data-mode="dark"]` and overridden on `[data-mode="light"]`.
+All colors are defined as CSS custom properties on `:root, [data-mode="dark"]` (`color-scheme: dark`).
 
-### Dark Mode (Default — `data-mode="dark"`)
+### Dark Mode Palette (`data-mode="dark"`)
 
 | Role | CSS Variable | Value | Usage |
 |---|---|---|---|
@@ -234,7 +192,7 @@ All colors are defined as CSS custom properties on `:root, [data-mode="dark"]` a
 | Subtle Band | `--bg-subtle` | `#151618` | Secondary strips (e.g., "More harnesses" footer strip) |
 | Surface | `--surface` | `#181a1d` | Primary panels, choice cards, fallback rows |
 | Surface Hover | `--surface-hover` | `#1f2226` | Interactive row/button/card hover fill |
-| Recessed Well | `--surface-well` | `#111214` | Quota pool bands, tag wells, telemetry strip, selects |
+| Recessed Well | `--surface-well` | `#111214` | Quota pool bands, setup/polling bands, tag wells, telemetry strip, selects |
 | Border | `--border` | `#2a2d32` | Structural 1px hairlines and panel frames |
 | Border Strong | `--border-strong` | `#41464f` | Hover borders, dashed triggers, switch tracks |
 | Text Primary | `--text` | `#f2f3f5` | Headings, labels, primary values |
@@ -246,43 +204,23 @@ All colors are defined as CSS custom properties on `:root, [data-mode="dark"]` a
 | Accent Soft | `--accent-soft` | `rgba(242, 92, 42, 0.13)` | Active choice card fill, active master lane, rank #1 pill |
 | Accent Border | `--accent-border` | `rgba(242, 92, 42, 0.48)` | Accent outline buttons, focused input containers |
 
-### Composed Light Mode (`data-mode="light"`)
-
-| Role | CSS Variable | Value | Usage |
-|---|---|---|---|
-| Canvas | `--bg` | `#ebede8` | Warm industrial drafting-paper canvas |
-| Subtle Band | `--bg-subtle` | `#e2e4de` | Secondary strips |
-| Surface | `--surface` | `#ffffff` | Crisp white primary panels and cards |
-| Surface Hover | `--surface-hover` | `#f5f6f3` | Subtle warm row/card hover state |
-| Recessed Well | `--surface-well` | `#eff1ec` | Pool bands, input wells, telemetry strip |
-| Border | `--border` | `#d0d3cc` | Structural 1px hairlines |
-| Border Strong | `--border-strong` | `#a7aca2` | Hover borders, dashed triggers, switch frames |
-| Text Primary | `--text` | `#131517` | High-contrast ink primary text |
-| Text Secondary | `--text-secondary` | `#373b40` | Secondary copy and explanations |
-| Text Muted | `--muted` | `#5d626a` | Metadata and labels (WCAG AA compliant) |
-| Primary / Accent | `--accent`, `--primary-bg` | `#d94616` | Darkened Signal Orange for WCAG AA ≥4.5:1 with white text |
-| Primary Foreground | `--primary-fg` | `#ffffff` | Text/icons on `#d94616` CTA |
-| Primary Hover | `--primary-hover` | `#bf3b10` | Primary CTA hover fill |
-| Accent Soft | `--accent-soft` | `rgba(217, 70, 22, 0.09)` | Selected states and soft accent surfaces |
-| Accent Border | `--accent-border` | `rgba(217, 70, 22, 0.42)` | Outline buttons and active borders |
-
 ### Harness, Pool & Semantic Roles
 
 Harness identities are deliberately separated from International Signal Orange so routing ownership never collides with interactive selection or CTAs:
 
-| Role | CSS Variable | Dark Value | Dark Soft | Light Value | Light Soft |
-|---|---|---|---|---|---|
-| Claude Code | `--claude` / `--claude-soft` | `#e0a64b` | `rgba(224, 166, 75, 0.14)` | `#9e6b14` | `rgba(158, 107, 20, 0.12)` |
-| Antigravity (Gemini) | `--agy` / `--agy-soft` | `#5b9ef0` | `rgba(91, 158, 240, 0.14)` | `#1e5ec2` | `rgba(30, 94, 194, 0.11)` |
-| Antigravity 3rd-Party Pool | `--pool3` / `--pool3-soft` | `#a685e2` | `rgba(166, 133, 226, 0.14)` | `#6c43b5` | `rgba(108, 67, 181, 0.11)` |
-| Semantic OK | `--ok` / `--ok-soft` | `#3ec182` | `rgba(62, 193, 130, 0.14)` | `#127848` | `rgba(18, 120, 72, 0.11)` |
-| Semantic Warn | `--warn` / `--warn-soft` | `#e5b03d` | `rgba(229, 176, 61, 0.14)` | `#996306` | `rgba(153, 99, 6, 0.12)` |
-| Semantic Danger | `--danger` / `--danger-soft` | `#e85858` | `rgba(232, 88, 88, 0.14)` | `#bd2727` | `rgba(189, 39, 39, 0.11)` |
+| Role | CSS Variable | Value | Soft Fill |
+|---|---|---|---|
+| Claude Code | `--claude` / `--claude-soft` | `#e0a64b` | `rgba(224, 166, 75, 0.14)` |
+| Antigravity (Gemini) | `--agy` / `--agy-soft` | `#5b9ef0` | `rgba(91, 158, 240, 0.14)` |
+| Antigravity 3rd-Party Pool / Other Harnesses | `--pool3` / `--pool3-soft` | `#a685e2` | `rgba(166, 133, 226, 0.14)` |
+| Semantic OK | `--ok` / `--ok-soft` | `#3ec182` | `rgba(62, 193, 130, 0.14)` |
+| Semantic Warn | `--warn` / `--warn-soft` | `#e5b03d` | `rgba(229, 176, 61, 0.14)` |
+| Semantic Danger | `--danger` / `--danger-soft` | `#e85858` | `rgba(232, 88, 88, 0.14)` |
 
 ### Named Rules
 
-- **The Surgical Orange Rule:** International Signal Orange (`#f25c2a` dark / `#d94616` light) is reserved strictly for active navigation state, selected options, primary CTAs (`Save Configuration`, `Next`), rank `#1` priority, matched tag highlights, `CRITICAL: YES`, focus rings, and the brand mark tile. Never flood large background panels with solid orange or reuse orange as a harness identity color.
-- **The Committed Shell Rule:** The sticky top navigation bar and segmented `01`–`05` step rail remain dark (`--shell-bg: #151618`, `--shell-text: #f3f4f6`, `--shell-border: #282b30` / `#2a2d33`, `--shell-muted: #9398a1` / `#989da6`) in both Dark and Light modes. In Light mode, the dark rail provides a grounded architectural header over the `#ebede8` drafting canvas.
+- **The Surgical Orange Rule:** International Signal Orange (`#f25c2a`) is reserved strictly for active navigation state, selected options, primary CTAs (`Save Configuration`, `Next`), rank `#1` priority, matched tag highlights, `CRITICAL: YES`, focus rings, and the brand mark tile. Never flood large background panels with solid orange or reuse orange as a harness identity color.
+- **The Committed Shell Rule:** The sticky top navigation bar and segmented `01`–`05` step rail stay anchored on `--shell-bg: #151618`, `--shell-text: #f3f4f6`, `--shell-border: #282b30`, and `--shell-muted: #9398a1`.
 
 ---
 
@@ -291,7 +229,7 @@ Harness identities are deliberately separated from International Signal Orange s
 Two typefaces carry clearly separated jobs:
 
 - **UI Sans (`--sans`):** `Barlow` (Google Fonts weights `400`, `500`, `600`, `700`; fallback `-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`). Used for all headings, descriptions, button labels, harness/model names, and plain-English routing explanations.
-- **Data / Code Mono (`--mono`):** `JetBrains Mono` (Google Fonts weights `400`, `500`, `600`, `700`; fallback `ui-monospace, SFMono-Regular, Menlo, monospace`). Strictly reserved for structured technical data: step indices (`01`–`05`), fallback ranks (`1st`–`3rd`), latency/cost badges (`~1ms · $0`), CLI commands, effort lists, tag chips, Routing Slip telemetry (`LANE`, `POOL`, `USAGE`, `BURST 5H`, `CRITICAL`), and CLI JSON / `config.yaml` output.
+- **Data / Code Mono (`--mono`):** `JetBrains Mono` (Google Fonts weights `400`, `500`, `600`, `700`; fallback `ui-monospace, SFMono-Regular, Menlo, monospace`). Strictly reserved for structured technical data: step indices (`01`–`05`), fallback ranks (`1st`–`3rd`), latency/cost badges (`~1ms · $0`), CLI commands, effort lists, tag chips, telemetry setup/listening notes, Routing Slip telemetry (`LANE`, `POOL`, `USAGE`, `BURST 5H`, `CRITICAL`), and CLI JSON / `config.yaml` output.
 
 ### Type Scale & Rules
 
@@ -307,7 +245,7 @@ Two typefaces carry clearly separated jobs:
 | Telemetry & Badges | `JetBrains Mono` | `0.71875rem` (11.5px) | `600` | `1.45` | `font-variant-numeric: tabular-nums` |
 | CLI JSON / YAML | `JetBrains Mono` | `0.75rem` (12px) | `400` | `1.55` | Horizontal scroll container |
 
-Always apply `font-variant-numeric: tabular-nums` on quota percentages, reset countdowns, 5h burst readings, model counts, and timestamps so live slider adjustments never cause horizontal jitter.
+Always apply `font-variant-numeric: tabular-nums` on quota percentages, reset countdowns, 5h burst readings, model counts, and timestamps so live slider adjustments and telemetry updates never cause horizontal jitter.
 
 ---
 
@@ -316,7 +254,7 @@ Always apply `font-variant-numeric: tabular-nums` on quota percentages, reset co
 - **Max Content Width:** `1020px` centered (`margin: 0 auto`), horizontal padding `24px` desktop (`16px` at `≤760px`).
 - **Spacing Scale:** `4px` base unit (`--sp-1: 4px`, `--sp-2: 8px`, `--sp-3: 12px`, `--sp-4: 16px`, `--sp-5: 20px`, `--sp-6: 24px`, `--sp-8: 32px`).
 - **Persistent Shell:** Sticky top bar (`z-index: 30`) composed of two stacked hairlined rows:
-  1. Primary header (`brand` left; `dirtyIndicator`, `modeToggleBtn`, `saveBtn` right).
+  1. Primary header (`brand` left; `dirtyIndicator` and `saveBtn` right).
   2. Segmented 5-column equal-width step rail (`01 Harnesses` … `05 Try It Out`), collapsing to horizontally scrollable flex items at `≤840px`.
 - **Page Grids:**
   - Step 1 (Harnesses): `grid-template-columns: repeat(2, minmax(0, 1fr))` (`16px` gap), stacking to `1fr` at `≤760px`.
@@ -335,10 +273,10 @@ Always apply `font-variant-numeric: tabular-nums` on quota percentages, reset co
 
 Atelier Press rejects drop shadows and blurred glow stacks. Depth is communicated strictly through **tonal stepping** and **1px structural hairlines**:
 
-1. **Layer 0 — Canvas (`--bg`):** `#101112` (dark) / `#ebede8` (light).
-2. **Layer 1 — Recessed Well (`--surface-well`):** `#111214` (dark) / `#eff1ec` (light) for input wells, quota pool bands, slider strips, and telemetry columns.
-3. **Layer 2 — Surface (`--surface`):** `#181a1d` (dark) / `#ffffff` (light) bounded by `1px solid var(--border)` for top-level panels and selectable cards.
-4. **Layer 3 — Committed Chrome (`--shell-bg`):** `#151618` sticky top rail and fixed status toast (`z-index: 50`, crisp `1px solid var(--ok)` border, no blur shadow).
+1. **Layer 0 — Canvas (`--bg`):** `#101112`.
+2. **Layer 1 — Recessed Well (`--surface-well`):** `#111214` for input wells, quota pool bands, telemetry setup/polling bands, slider strips, and telemetry columns.
+3. **Layer 2 — Surface (`--surface`):** `#181a1d` bounded by `1px solid var(--border)` for top-level panels and selectable cards.
+4. **Layer 3 — Committed Chrome (`--shell-bg`):** `#151618` sticky top rail and fixed status toast (`z-index: 50`, crisp `1px solid var(--ok)` or `--danger` border, no blur shadow).
 5. **Active/Selection Emphasis:** Communicated with crisp full-perimeter borders, tinted fills, and square status markers (full `1.5px solid var(--accent)` border + `--accent-soft` fill on selected choice cards; `--accent-soft` fill + `6×6px` square `--accent` indicator dot on active master lane; `--ok-soft` fill + `Active` pill on active System One model; `2px` bottom rail indicator on the flat segmented step tab) — never blurred shadows or one-sided accent stripes on rounded boxes.
 
 ---
@@ -350,7 +288,7 @@ All corners use tight, machined chamfered radii. Puffy SaaS pills (`999px`) and 
 | Token | Value | Usage |
 |---|---|---|
 | `--r-sm` | `3px` | Inputs, selects, rank badges, icon buttons, step index chips, switches, inline code |
-| `--r-md` | `4px` | Buttons, brand mark tile, tag wells, fallback list container, slider strip, toast |
+| `--r-md` | `4px` | Buttons, header refresh icon button, brand mark tile, tag wells, fallback list container, slider strip, toast |
 | `--r-lg` | `5px` | Top-level panels (`.panel`, `.harness-panel`, `.master-pane`, `.detail-pane`, `.choice-card`, `.spec-panel`) |
 | `--r-pill` | `4px` | Status badges, harness pills, tag chips, sample/scenario chips |
 | Thumb / Swatch | `2px` | Range slider thumb (`12×16px`), quota meter bar, switch knob, harness color swatches, critical checkbox |
@@ -364,7 +302,7 @@ All corners use tight, machined chamfered radii. Puffy SaaS pills (`999px`) and 
 
 ## Components
 
-Every interactive control must implement **default**, **hover**, **focus-visible** (`outline: 2px solid var(--accent); outline-offset: 2px`), **active/selected**, and **disabled** states, and honor `@media (prefers-reduced-motion: reduce)`.
+Every interactive control implements **default**, **hover**, **focus-visible** (`outline: 2px solid var(--accent); outline-offset: 2px`), **active/selected**, and **disabled** states, and honors `@media (prefers-reduced-motion: reduce)`.
 
 ### 1. Committed Top Bar & Segmented Step Index Rail
 
@@ -372,14 +310,20 @@ Every interactive control must implement **default**, **hover**, **focus-visible
 - **Hover:** Subtle `rgba(255, 255, 255, 0.03)` wash, `--shell-text` label.
 - **Active (`aria-current="step"`):** `rgba(242, 92, 42, 0.07)` wash, `2px` bottom `#f25c2a` bar, index chip flips to solid `#f25c2a` with `#111214` text.
 - **Unsaved Indicator (`#dirtyIndicator`):** `role="status" aria-live="polite"`, hidden until dirty; amber `#e5b03d` monospace chip with `6×6px` square status marker.
-- **Dark/Light Toggle (`#modeToggleBtn`):** Outlined shell button with `1.75px`-stroke SVG sun/moon icon and `aria-pressed`.
-- **Save CTA (`#saveBtn`):** Solid `--primary-bg` (`#f25c2a` dark / `#d94616` light), `--primary-fg` text, hover `--primary-hover`, active `filter: brightness(0.95)`.
+- **Save CTA (`#saveBtn`):** Solid `--primary-bg` (`#f25c2a`), `--primary-fg` (`#111214`) text, hover `--primary-hover` (`#ff6e3d`), active `filter: brightness(0.95)`, disabled `opacity: 0.55`.
 
 ### 2. Flat Harness Panel (Step 1)
 
-- Single `.harness-panel` (`--r-lg`) divided into three flat hairline-separated bands (`harness-head` → `pool-band`(s) → `discovered-band`) with **zero nested bordered cards**.
-- **Disabled Harness (`.off`):** `opacity: 0.5`; toggle switch shifts from `--ok` right-aligned knob to `--muted` left-aligned knob.
+- Single `.harness-panel` (`--r-lg`) divided into flat hairline-separated bands (`harness-head` → `pool-band`(s) → optional `harness-warnings` → optional `harness-setup-band` → `discovered-band`) with **zero nested bordered cards**.
+- **Header Actions (`.harness-head-actions`):**
+  - **Icon-Only Refresh Button (`.harness-refresh-btn`):** `28×28px` square button (`--surface-well`, `1px solid var(--border)`, `--r-md`) positioned immediately to the left of the enable/disable switch. Shows the `1.75px`-stroke refresh SVG icon with descriptive `aria-label` and `title` (including last-synced time). While refreshing (`.is-refreshing`), disables and spins smoothly (`ap-spin 0.8s linear infinite`; paused under `prefers-reduced-motion`).
+  - **Enable/Disable Switch:** Disabling sets `.harness-panel.off` (`opacity: 0.5`) and shifts the switch knob from `--ok` right-aligned to `--muted` left-aligned.
 - **Quota Meter:** `6px` height track (`--border`), `2px` radius fill in harness pool color (`--claude`, `--agy`, `--pool3`), and a `2px` vertical elapsed-time marker (`--tick-color`) extending `3px` above/below the bar.
+- **Inline Telemetry Setup & Live Polling Band (`.harness-setup-band` / `.harness-warnings.has-action`):**
+  - For harnesses supporting interactive telemetry setup (`claude-code`), surfaces a flat hairline-separated action band:
+    - **Not installed:** Inline `Set up telemetry` accent-outline button (`btn-accent-outline`) inside `.harness-warnings.has-action` (when missing-telemetry warnings are present) or `.harness-setup-band`.
+    - **Installed:** Flat `--surface-well` `.harness-setup-band` displaying an OK `Telemetry shim installed` pill on the left and a secondary `Uninstall shim` button on the right.
+    - **Awaiting first live reading (`source == "none"`):** Displays an inline monospace `.harness-setup-listening` status (`6×6px` pulsing `--ok` square `.listening-dot` + `"Listening for live telemetry..."`) while polling `/api/harnesses` and `/api/quota` every `3s` (pausing when hidden, rechecking immediately on tab visibility/focus).
 - **Discovered Models:** Hairline-divided rows with `--surface-hover` highlight and right-aligned monospace effort list (`low · medium · high · max` or `fixed`).
 
 ### 3. Master / Detail Lane Editor & Inline Add Lane (Step 2)
@@ -393,14 +337,19 @@ Every interactive control must implement **default**, **hover**, **focus-visible
   - Cascading custom SVG-chevron `<select>` controls (`Harness → Model → Effort`; Effort disabled when model has fixed effort).
   - Keyboard **Move Up** and **Move Down** icon buttons (`disabled` at top/bottom bounds, restoring focus cleanly after reorder) plus **Remove** icon button (danger hover when `fallbacks.length > 1`).
 
-### 4. Choice Cards (Steps 3 & 4)
+### 4. Choice Cards & System One Catalog (Steps 3 & 4)
 
 - Implemented as semantic `<button type="button" class="choice-card" aria-pressed="true|false">`.
 - **Default:** `--surface` fill, `1px solid var(--border)`.
 - **Hover:** `--surface-hover` fill, `--border-strong`.
 - **Selected (`aria-pressed="true"`):** `--accent-soft` fill and full `1.5px solid var(--accent)` perimeter border.
 - **Latency/Cost Pills (Step 4):** Monospace squared badges (`~1ms · $0`, `~80ms · $0`, `~1-2s · quota`).
-- **System One Install List (Step 4):** Flat hairline-separated `.sysone-row` items inside `.spec-panel`; active installed model uses `--ok-soft` fill paired with its `Active` pill. Action buttons handle `Install` / `Configure API` → `Installing...` (`disabled`) → `Active` / `Use This` + `Remove`.
+- **System One 3-Model Install List (Step 4):** Flat hairline-separated `.sysone-row` items inside `.spec-panel` for the 3 catalog models:
+  1. **`kev`** — *Kev (Qwen3.5 System One)* (`Recommended` OK pill, `~180ms · $0`, `~1.6 GB`)
+  2. **`openjev`** — *OpenJev* (`Open weights` muted pill, `~110ms · $0`, `~8 GB`)
+  3. **`jev-api`** — *Hosted Jev API (TypeSafe AI)* (`No download` pool3 pill, `~150ms · API $`, `0 MB`)
+  - Active installed model uses `--ok-soft` fill paired with health pill (`Running` / `Healthy` in `--ok`, or `Installed · Stopped` / `Needs API Key` in `--warn`) and an `Active` pill.
+  - Action controls handle `Install` / `Configure API` → `Installing & downloading...` / `Configuring...` (`disabled`) → `Start` (when active & stopped), `Start & Use` / `Use This` (when installed & inactive), and `Remove`.
 
 ### 5. Mechanical Detent Range Sliders (Step 5)
 
@@ -413,11 +362,11 @@ Every interactive control must implement **default**, **hover**, **focus-visible
 
 - Signature output band (`.routing-slip`) inside the Step 5 `.panel`:
   - **Left Column (`.slip-main`):**
-    1. Classification breadcrumb (`Classified via [Classifier]` + SVG arrow + Lane pill + matched tag chips).
+    1. Classification breadcrumb (`Classified via [Classifier]` + SVG arrow + Lane pill + matched tag chips + optional `fallback: fast rules` warning badge).
     2. `RECOMMENDED DISPATCH` mono status label (`--ok`, or `--danger` when blocked).
     3. Prominent dispatch tuple: `[Harness pill]` `Model Label` `[effort: X]`.
     4. Plain-English decision rationale (`max-width: 68ch`).
-    5. Conditional skipped-fallback trace (`.slip-trace`, dashed top hairline, `SKIP #N` warning tag + reason for each bypassed fallback).
+    5. Conditional skipped-fallback and warning traces (`.slip-trace`, dashed top hairline, `SKIP #N` / `WARN` tag + reason).
   - **Right Column (`.slip-telemetry`):**
     - `235px` recessed `--surface-well` column separated by `1px solid var(--border)` (collapses to top-bordered block at `≤840px`).
     - Monospace tabular-nums key-value rows: `LANE`, `POOL`, `USAGE`, `BURST 5H`, and `CRITICAL` (`YES` in `--accent`, `NO` in `--text`).
@@ -433,24 +382,23 @@ Every interactive control must implement **default**, **hover**, **focus-visible
 
 ## Do's and Don'ts
 
-Concrete implementation guardrails for **M2 (`internal/ui/` Go `embed.FS`)**:
+Concrete maintenance guardrails for the shipped embedded UI (`internal/ui/assets/`):
 
 ### Do
 
-- **Do** keep `data-mode="dark"` as the initial HTML attribute and preserve exact dark/light CSS custom properties from the frontmatter and Color tables (`#101112` dark canvas, `#ebede8` light canvas, `#151618` committed shell, `#f25c2a` / `#d94616` Signal Orange).
+- **Do** keep `data-mode="dark"` as the sole mode and preserve the exact dark CSS custom properties from the frontmatter and Color tables (`#101112` canvas, `#181a1d` surface, `#111214` recessed well, `#151618` committed shell, `#f25c2a` Signal Orange).
 - **Do** subdivide panels using flat hairline bands (`border-bottom: 1px solid var(--border)` + `--surface` / `--surface-well` alternation) instead of nesting bordered cards inside cards.
-- **Do** use the unified `1.75px`-stroke inline SVG icon set (`viewBox="0 0 16 16"`) for every control icon, and preserve accessible `aria-label` text on icon-only buttons.
+- **Do** use the unified `1.75px`-stroke inline SVG icon set (`viewBox="0 0 16 16"`) for every control icon, and preserve accessible `aria-label` text on icon-only buttons (such as `.harness-refresh-btn`).
 - **Do** render all choice cards (`#policyCards`, `#classifierCards`) as `<button type="button">` with `aria-pressed`, mark the active step tab with `aria-current="step"`, and provide keyboard Move Up / Move Down buttons alongside drag-and-drop on fallback rows.
 - **Do** use `font-variant-numeric: tabular-nums` and `JetBrains Mono` for step indices (`01`–`05`), fallback ranks, quota metrics, latency pills, and the Routing Slip telemetry strip.
-- **Do** bundle or gracefully fall back from `Barlow` and `JetBrains Mono` cleanly so `model-buddy ui` remains crisp even completely offline (the fallback stacks `-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif` and `ui-monospace, SFMono-Regular, Menlo, monospace` are tuned to match metrics).
-- **Do** keep all DOM IDs and data contracts synchronized with the Go HTTP API (`/api/config`, `/api/harnesses`, `/api/harnesses/:id/refresh`, `/api/quota`, `/api/simulate`) while preserving the locked 5-step wizard UX.
+- **Do** keep graceful offline fallbacks for `Barlow` and `JetBrains Mono` (`-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif` and `ui-monospace, SFMono-Regular, Menlo, monospace`) so `model-buddy ui` remains crisp offline.
+- **Do** keep all DOM IDs and data contracts synchronized with the Go HTTP API (`/api/config`, `/api/harnesses`, `/api/harnesses/{id}/refresh`, `/api/harnesses/{id}/setup`, `/api/quota`, `/api/simulate`, `/api/system-one`, `/api/system-one/{id}/install`, `/api/system-one/{id}/start`, `DELETE /api/system-one/{id}`).
 
 ### Don't
 
+- **Don't** reintroduce Light Mode tokens, theme-switcher buttons, or design-process scaffolding into `internal/ui/assets/`.
 - **Don't** nest rounded bordered cards inside `.harness-panel` (Step 1), `.detail-pane` (Step 2), `.spec-panel` (Steps 3–4), or `.panel` (Step 5).
 - **Don't** introduce Unicode icon glyphs (`↻`, `⋮⋮`, `×`, `←`, `→`, `✓`, emoji) anywhere in static markup or JS templates.
 - **Don't** use `window.prompt()`, `window.confirm()`, or `window.alert()` for lane creation or deletion—always use inline form controls.
-- **Don't** turn the committed `#151618` top shell white in Light mode, and don't use `#f25c2a` on white surfaces in Light mode (always use `#d94616` in Light mode for WCAG AA contrast).
 - **Don't** add box-shadow glows, multi-color gradients, glassmorphism (`backdrop-filter`), puffy `999px` pills, or `>5px` border radii.
 - **Don't** use monospace fonts for narrative prose or step descriptions; keep prose in `Barlow` constrained to `65ch`–`75ch`.
-- **Don't** ship design-process artifacts, theme-studio switchers, or unused demo scaffolding into the embedded Go UI.
