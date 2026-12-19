@@ -1,0 +1,355 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/crathgeb/model-buddy/internal/config"
+	"github.com/crathgeb/model-buddy/internal/engine"
+	"github.com/crathgeb/model-buddy/internal/harness"
+	"github.com/crathgeb/model-buddy/internal/store"
+)
+
+type mockCLIAgyAdapter struct {
+	*harness.AntigravityAdapter
+	fetchCount *atomic.Int32
+}
+
+func (m *mockCLIAgyAdapter) FetchQuota(ctx context.Context) ([]harness.PoolSnapshot, error) {
+	if m.fetchCount != nil {
+		m.fetchCount.Add(1)
+	}
+	return m.AntigravityAdapter.FetchQuota(ctx)
+}
+
+func newTestCLIDeps(t *testing.T, now time.Time, agyUsageJSON string, fetchCounter *atomic.Int32) cliDeps {
+	t.Helper()
+	base := t.TempDir()
+	paths := store.Paths{
+		ConfigDir: filepath.Join(base, "cfg"),
+		StateDir:  filepath.Join(base, "state"),
+	}
+	return cliDeps{
+		paths: paths,
+		now:   func() time.Time { return now },
+		registryFactory: func(p store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry {
+			cc := harness.NewClaudeCodeAdapter(p, inflight)
+			cc.Now = func() time.Time { return now }
+			cc.ClaudeSettingsPath = filepath.Join(base, "missing-claude-settings.json")
+
+			agy := harness.NewAntigravityAdapter(p, inflight)
+			agy.Now = func() time.Time { return now }
+			agy.SpawnRefresh = func(string) error { return nil }
+			agy.ExecCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				if len(args) > 0 && args[0] == "models" {
+					return []byte("gemini-4-neon-high Gemini Neon (High)\ngemini-4-carbon-medium Gemini Carbon (Medium)\ngemini-4-hydrogen-low Gemini Hydrogen (Low)\nclaude-opus-5-5-high Claude Opus 5.5 (High)\n"), nil
+				}
+				return []byte(agyUsageJSON), nil
+			}
+			if cfg != nil {
+				cc.ExtraModels = cfg.ExtraModelsFor(harness.ClaudeHarnessID)
+				agy.ExtraModels = cfg.ExtraModelsFor(harness.AgyHarnessID)
+			}
+			return harness.NewRegistry(cc, &mockCLIAgyAdapter{AntigravityAdapter: agy, fetchCount: fetchCounter})
+		},
+	}
+}
+
+const sampleAgyUsage = `{
+  "status": "SUCCESS",
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {
+          "name": "Gemini Models",
+          "description": "Models within this group: Gemini Neon, Gemini Carbon, Gemini Hydrogen",
+          "buckets": [
+            { "id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.80, "reset_time": "2026-12-22T00:00:00Z" },
+            { "id": "gemini-5h",     "window": "5h",     "remaining_fraction": 0.90, "reset_time": "2026-12-19T00:00:00Z" }
+          ]
+        },
+        {
+          "name": "Claude and GPT models",
+          "description": "Models within this group: Claude Opus 5.5",
+          "buckets": [
+            { "id": "3p-weekly", "window": "weekly", "remaining_fraction": 1.0 },
+            { "id": "3p-5h",     "window": "5h",     "remaining_fraction": 1.0 }
+          ]
+        }
+      ]
+    }
+  }
+}`
+
+func TestCLIPickFormatsConflictsStdinCapAndExitCodes(t *testing.T) {
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	deps := newTestCLIDeps(t, now, sampleAgyUsage, nil)
+
+	// Seed Claude usage as hot (80%, 3.5d left) so pick steps to antigravity gemini-4-neon-high.
+	reset := now.Add(84 * time.Hour)
+	_ = harness.SaveUsageCache(deps.paths, harness.UsageCache{
+		HarnessID: harness.ClaudeHarnessID,
+		FetchedAt: now.Add(-1 * time.Minute),
+		Pools: []harness.PoolSnapshot{{
+			HarnessID:     harness.ClaudeHarnessID,
+			PoolID:        harness.ClaudePoolID,
+			PoolLabel:     harness.ClaudePoolLabel,
+			WeeklyUsedPct: 80,
+			WeeklyResetAt: &reset,
+			Burst5hPct:    10,
+			FetchedAt:     now.Add(-1 * time.Minute),
+			Source:        harness.ClaudeSourceShim,
+		}},
+	})
+	_ = harness.SaveModelCatalog(deps.paths, harness.AgyHarnessID, now, []harness.ModelSpec{
+		{
+			ID:          "gemini-4-neon",
+			Label:       "Gemini Neon",
+			PoolID:      harness.AgyGeminiPoolID,
+			Efforts:     []string{"high"},
+			RawModelIDs: map[string]string{"high": "gemini-4-neon-high"},
+		},
+		{
+			ID:          "claude-opus-5-5",
+			Label:       "Claude Opus 5.5",
+			PoolID:      harness.AgyClaudePoolID,
+			Efforts:     []string{"high"},
+			RawModelIDs: map[string]string{"high": "claude-opus-5-5-high"},
+		},
+	}, nil)
+
+	// 1. --json output with --reserve includes command argv and reservation_id.
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{"pick", "--prompt", "Debug a race condition in auth middleware", "--reserve", "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("pick --json exit=%d stderr=%s", code, stderr.String())
+	}
+	var res engine.PickResult
+	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
+		t.Fatalf("unmarshal PickResult: %v (raw=%s)", err, stdout.String())
+	}
+	if res.Harness != "antigravity" || res.Model != "gemini-4-neon" || !res.Reserved || res.ReservationID == "" {
+		t.Fatalf("unexpected pick result: %+v", res)
+	}
+	wantCmd := []string{"agy", "--model", "gemini-4-neon-high"}
+	if !reflect.DeepEqual(res.Command, wantCmd) {
+		t.Fatalf("command = %v, want %v", res.Command, wantCmd)
+	}
+
+	// 2. --format env outputs POSIX single-quoted KEY='VALUE' lines.
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"pick", "--lane", "hard", "--format", "env"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("pick --format env exit=%d stderr=%s", code, stderr.String())
+	}
+	envOut := stdout.String()
+	for _, wantLine := range []string{
+		"MODEL_BUDDY_HARNESS='antigravity'",
+		"MODEL_BUDDY_MODEL='gemini-4-neon'",
+		"MODEL_BUDDY_EFFORT='high'",
+		"MODEL_BUDDY_LANE='hard'",
+		"MODEL_BUDDY_QUOTA_POOL='agy-gemini'",
+		"MODEL_BUDDY_CLI_FLAGS='--model gemini-4-neon-high'",
+		"MODEL_BUDDY_COMMAND='agy --model gemini-4-neon-high'",
+	} {
+		if !strings.Contains(envOut, wantLine) {
+			t.Errorf("--format env missing %q in:\n%s", wantLine, envOut)
+		}
+	}
+
+	// 3. --format flags outputs space-separated flags.
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"pick", "--lane", "hard", "--format", "flags"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || strings.TrimSpace(stdout.String()) != "--model gemini-4-neon-high" {
+		t.Fatalf("--format flags exit=%d out=%q stderr=%s", code, stdout.String(), stderr.String())
+	}
+
+	// 4. --format text outputs human-readable summary.
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"pick", "--lane", "hard", "--format", "text"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || !strings.Contains(stdout.String(), "Harness: antigravity") {
+		t.Fatalf("--format text exit=%d out=%q", code, stdout.String())
+	}
+
+	// 5. Conflicting --json and --format text exits 2.
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"pick", "--lane", "hard", "--json", "--format", "text"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitUsage {
+		t.Fatalf("conflicting --json + --format text exit=%d, want 2", code)
+	}
+
+	// 6. Unknown --harness exits 2; unknown --lane exits 2; invalid --ttl exits 2.
+	for _, badArgs := range [][]string{
+		{"pick", "--lane", "hard", "--harness", "bogus"},
+		{"pick", "--lane", "bogus"},
+		{"pick", "--lane", "hard", "--ttl", "-5m"},
+		{"pick", "--lane", "hard", "--ttl", "notadur"},
+	} {
+		stdout.Reset()
+		stderr.Reset()
+		if got := runCLI(badArgs, strings.NewReader(""), &stdout, &stderr, deps); got != exitUsage {
+			t.Errorf("args %v exit=%d, want 2 (stderr=%s)", badArgs, got, stderr.String())
+		}
+	}
+
+	// 7. Filtering out all candidates via --exclude exits 3 (never forced fallback).
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"pick", "--lane", "hard", "--exclude", "claude-code", "--exclude", "antigravity", "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitNoChoice {
+		t.Fatalf("all excluded exit=%d, want 3 (stderr=%s)", code, stderr.String())
+	}
+
+	// 8. --prompt - reads stdin and enforces 64 KiB cap with warning.
+	oversized := "debug deadlock " + strings.Repeat("a", maxStdinPromptBytes+1024)
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"pick", "--prompt", "-", "--json"}, strings.NewReader(oversized), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("pick --prompt - exit=%d stderr=%s", code, stderr.String())
+	}
+	var stdinRes engine.PickResult
+	if err := json.Unmarshal(stdout.Bytes(), &stdinRes); err != nil {
+		t.Fatalf("unmarshal stdin pick: %v", err)
+	}
+	if stdinRes.Lane != "hard" {
+		t.Errorf("expected hard lane from stdin prompt, got %q", stdinRes.Lane)
+	}
+	foundTruncWarn := false
+	for _, w := range stdinRes.Warnings {
+		if strings.Contains(w, "64 KiB") {
+			foundTruncWarn = true
+		}
+	}
+	if !foundTruncWarn {
+		t.Errorf("expected 64 KiB truncation warning, got %v", stdinRes.Warnings)
+	}
+}
+
+func TestCLIRecordReleaseRefreshDedupShimAndStatusDrift(t *testing.T) {
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	var fetches atomic.Int32
+	deps := newTestCLIDeps(t, now, sampleAgyUsage, &fetches)
+
+	// 1. record + idempotent release.
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{"record", "--harness", "claude-code", "--pool", "claude-main", "--ttl", "5m", "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("record exit=%d stderr=%s", code, stderr.String())
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &rec); err != nil {
+		t.Fatalf("unmarshal record: %v", err)
+	}
+	resID, _ := rec["reservation_id"].(string)
+	if resID == "" {
+		t.Fatalf("missing reservation_id: %+v", rec)
+	}
+
+	// Release existing ID -> exit 0, released=true.
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"release", resID, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || !strings.Contains(stdout.String(), `"released": true`) {
+		t.Fatalf("first release exit=%d out=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	// Release again -> idempotent exit 0, released=false.
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"release", resID, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || !strings.Contains(stdout.String(), `"released": false`) {
+		t.Fatalf("second release exit=%d out=%s", code, stdout.String())
+	}
+
+	// 2. _refresh non-blocking flock deduplication.
+	releaseLock, acquired, err := store.TryFileLock(deps.paths.RefreshLockFile(harness.AgyHarnessID))
+	if err != nil || !acquired {
+		t.Fatalf("TryFileLock setup failed: acquired=%v err=%v", acquired, err)
+	}
+	stderr.Reset()
+	code = runCLI([]string{"_refresh", "--harness", "antigravity"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || fetches.Load() != 0 {
+		t.Fatalf("locked _refresh should exit 0 without calling FetchQuota: code=%d fetches=%d stderr=%s", code, fetches.Load(), stderr.String())
+	}
+	_ = releaseLock()
+
+	// Seed a reservation before _refresh so we verify auto-pruning on refresh!
+	inflight := store.NewInflightStore(deps.paths)
+	inflight.Now = func() time.Time { return now.Add(-1 * time.Minute) }
+	if _, err := inflight.Add(harness.AgyHarnessID, harness.AgyGeminiPoolID, 15*time.Minute); err != nil {
+		t.Fatalf("seed reservation: %v", err)
+	}
+
+	// Now unlocked _refresh runs FetchQuota, writes cache, and prunes superseded reservation.
+	stderr.Reset()
+	code = runCLI([]string{"_refresh", "--harness", "antigravity"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || fetches.Load() != 1 {
+		t.Fatalf("unlocked _refresh code=%d fetches=%d stderr=%s", code, fetches.Load(), stderr.String())
+	}
+	inflight.Now = func() time.Time { return now }
+	active, _ := inflight.Active()
+	if len(active) != 0 {
+		t.Fatalf("expected _refresh to auto-prune superseded reservation, got %d", len(active))
+	}
+
+	// 3. _shim claude-statusline writes usage/claude-code.json.
+	shimInput := `{"model":{"id":"claude-opus-5-5"},"rate_limits":{"five_hour":{"used_percentage":15,"resets_at":1797640000},"seven_day":{"used_percentage":25,"resets_at":1798000000}}}`
+	stderr.Reset()
+	code = runCLI([]string{"_shim", "claude-statusline"}, strings.NewReader(shimInput), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("_shim claude-statusline exit=%d stderr=%s", code, stderr.String())
+	}
+
+	// 4. status --json flags live-catalog model drift warnings.
+	_ = harness.SaveModelCatalog(deps.paths, harness.AgyHarnessID, now, []harness.ModelSpec{
+		{ID: "gemini-4-hydrogen", Label: "Gemini Hydrogen", PoolID: harness.AgyGeminiPoolID},
+	}, nil)
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"status", "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("status --json exit=%d stderr=%s", code, stderr.String())
+	}
+	var st statusOutput
+	if err := json.Unmarshal(stdout.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal status: %v", err)
+	}
+	foundDrift := false
+	for _, w := range st.Warnings {
+		if strings.Contains(w, "gemini-4-neon") {
+			foundDrift = true
+		}
+	}
+	if !foundDrift {
+		t.Errorf("expected status --json to report catalog drift warning for gemini-4-neon, got warnings=%v", st.Warnings)
+	}
+
+	// 5. setup claude-code --settings <temp> + --uninstall via CLI.
+	tmpSettings := filepath.Join(t.TempDir(), "settings.json")
+	_ = os.WriteFile(tmpSettings, []byte(`{"statusLine":{"type":"command","command":"echo hi"}}`), 0600)
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"setup", "claude-code", "--settings", tmpSettings, "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || !strings.Contains(stdout.String(), `"action": "installed"`) {
+		t.Fatalf("setup claude-code exit=%d out=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"setup", "claude-code", "--settings", tmpSettings, "--uninstall", "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK || !strings.Contains(stdout.String(), `"action": "uninstalled"`) {
+		t.Fatalf("setup claude-code --uninstall exit=%d out=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+}

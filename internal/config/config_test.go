@@ -1,0 +1,193 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestDefaultConfigAndLaneTTLs(t *testing.T) {
+	cfg := Default()
+	if err := cfg.ValidateAndNormalize(); err != nil {
+		t.Fatalf("Default() failed validation: %v", err)
+	}
+	if cfg.SchemaVersion != 1 {
+		t.Fatalf("expected schema_version 1, got %d", cfg.SchemaVersion)
+	}
+	if cfg.QuotaPolicy != "smart" {
+		t.Fatalf("expected quota_policy smart, got %q", cfg.QuotaPolicy)
+	}
+	if cfg.DefaultLane != "everyday" {
+		t.Fatalf("expected default_lane everyday, got %q", cfg.DefaultLane)
+	}
+
+	wantTTLs := map[string]time.Duration{
+		"hard":     15 * time.Minute,
+		"everyday": 8 * time.Minute,
+		"quick":    2 * time.Minute,
+	}
+	for id, want := range wantTTLs {
+		lane, ok := cfg.FindLane(id)
+		if !ok {
+			t.Fatalf("missing default lane %q", id)
+		}
+		if got := lane.EffectiveReserveTTL(); got != want {
+			t.Errorf("lane %q EffectiveReserveTTL() = %v, want %v", id, got, want)
+		}
+		if len(lane.Tags) < 15 {
+			t.Errorf("lane %q expected richer default tags (>=15), got %d", id, len(lane.Tags))
+		}
+	}
+
+	// Custom lane without explicit reserve_ttl defaults to 10m.
+	custom := Lane{ID: "custom-ops", Name: "Custom Ops"}
+	if got := custom.EffectiveReserveTTL(); got != 10*time.Minute {
+		t.Errorf("custom lane EffectiveReserveTTL() = %v, want 10m", got)
+	}
+}
+
+func TestLoadMissingReturnsDefault(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "nonexistent", "config.yaml")
+	cfg, err := Load(missing)
+	if err != nil {
+		t.Fatalf("Load missing file returned error: %v", err)
+	}
+	if cfg.DefaultLane != "everyday" || len(cfg.Lanes) != 3 {
+		t.Fatalf("unexpected default config: %+v", cfg)
+	}
+}
+
+func TestSaveAndLoadAtomicPermissions(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cfgdir")
+	path := filepath.Join(dir, "config.yaml")
+
+	cfg := Default()
+	cfg.Lanes[0].Tags = append(cfg.Lanes[0].Tags, "  Security ", "", "DEBUG")
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	dirInfo, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat dir: %v", err)
+	}
+	if perm := dirInfo.Mode().Perm(); perm != 0700 {
+		t.Errorf("config dir perm = %o, want 0700", perm)
+	}
+
+	fileInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat file: %v", err)
+	}
+	if perm := fileInfo.Mode().Perm(); perm != 0600 {
+		t.Errorf("config file perm = %o, want 0600", perm)
+	}
+
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load saved config failed: %v", err)
+	}
+	if loaded.QuotaPolicy != cfg.QuotaPolicy || len(loaded.Lanes) != len(cfg.Lanes) {
+		t.Fatalf("round-trip mismatch: got %+v", loaded)
+	}
+	// Verify tag normalization deduplicated "Security" / "DEBUG" / "".
+	seen := map[string]bool{}
+	for _, tag := range loaded.Lanes[0].Tags {
+		if tag == "" || seen[tag] {
+			t.Errorf("tag not normalized/deduplicated: %q", tag)
+		}
+		seen[tag] = true
+	}
+}
+
+func TestValidationRejectsInvalidConfigs(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*Config)
+	}{
+		{
+			name:   "bad schema version",
+			mutate: func(c *Config) { c.SchemaVersion = 2 },
+		},
+		{
+			name:   "bad quota policy",
+			mutate: func(c *Config) { c.QuotaPolicy = "aggressive" },
+		},
+		{
+			name:   "bad classifier mode",
+			mutate: func(c *Config) { c.Classifier.Mode = "magic" },
+		},
+		{
+			name:   "no lanes",
+			mutate: func(c *Config) { c.Lanes = nil },
+		},
+		{
+			name:   "invalid lane id uppercase",
+			mutate: func(c *Config) { c.Lanes[0].ID = "Hard_Lane" },
+		},
+		{
+			name:   "duplicate lane id",
+			mutate: func(c *Config) { c.Lanes[1].ID = c.Lanes[0].ID },
+		},
+		{
+			name:   "empty lane name",
+			mutate: func(c *Config) { c.Lanes[0].Name = "   " },
+		},
+		{
+			name:   "invalid reserve_ttl string",
+			mutate: func(c *Config) { c.Lanes[0].ReserveTTL = "not-a-duration" },
+		},
+		{
+			name:   "zero reserve_ttl",
+			mutate: func(c *Config) { c.Lanes[0].ReserveTTL = "0s" },
+		},
+		{
+			name:   "negative reserve_ttl",
+			mutate: func(c *Config) { c.Lanes[0].ReserveTTL = "-5m" },
+		},
+		{
+			name:   "empty fallbacks",
+			mutate: func(c *Config) { c.Lanes[0].Fallbacks = nil },
+		},
+		{
+			name:   "empty fallback harness",
+			mutate: func(c *Config) { c.Lanes[0].Fallbacks[0].Harness = "" },
+		},
+		{
+			name:   "empty fallback model",
+			mutate: func(c *Config) { c.Lanes[0].Fallbacks[0].Model = "  " },
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Default()
+			tc.mutate(cfg)
+			if err := cfg.ValidateAndNormalize(); err == nil {
+				t.Errorf("expected validation error for %s, got nil", tc.name)
+			}
+		})
+	}
+}
+
+func TestOrphanedDefaultLaneFallback(t *testing.T) {
+	cfg := Default()
+	cfg.DefaultLane = "nonexistent"
+	if err := cfg.ValidateAndNormalize(); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.DefaultLane != "everyday" {
+		t.Errorf("expected orphaned default_lane to fallback to everyday, got %q", cfg.DefaultLane)
+	}
+
+	// If everyday is also absent, falls back to lanes[0].ID.
+	cfg.Lanes = []Lane{cfg.Lanes[0]}
+	cfg.DefaultLane = "missing"
+	if err := cfg.ValidateAndNormalize(); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.DefaultLane != "hard" {
+		t.Errorf("expected fallback to lanes[0].ID (hard), got %q", cfg.DefaultLane)
+	}
+}

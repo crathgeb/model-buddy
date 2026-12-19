@@ -1,0 +1,728 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/crathgeb/model-buddy/internal/classifier"
+	"github.com/crathgeb/model-buddy/internal/config"
+	"github.com/crathgeb/model-buddy/internal/engine"
+	"github.com/crathgeb/model-buddy/internal/harness"
+	"github.com/crathgeb/model-buddy/internal/quota"
+	"github.com/crathgeb/model-buddy/internal/store"
+)
+
+const (
+	exitOK       = 0
+	exitRuntime  = 1
+	exitUsage    = 2
+	exitNoChoice = 3
+
+	maxStdinPromptBytes = 64 * 1024 // 64 KiB cap per docs/spec.md §7.2
+)
+
+type cliDeps struct {
+	paths          store.Paths
+	registryFactory func(paths store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry
+	now            func() time.Time
+}
+
+func defaultDeps() cliDeps {
+	return cliDeps{
+		paths: store.DefaultPaths(),
+		registryFactory: func(paths store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry {
+			extras := map[string][]string{}
+			if cfg != nil {
+				for id, hc := range cfg.Harnesses {
+					extras[id] = hc.ExtraModels
+				}
+			}
+			return harness.DefaultRegistry(paths, inflight, extras)
+		},
+		now: time.Now,
+	}
+}
+
+func main() {
+	code := runCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, defaultDeps())
+	os.Exit(code)
+}
+
+func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, deps cliDeps) int {
+	if len(args) == 0 {
+		printUsage(stderr)
+		return exitUsage
+	}
+
+	sub := args[0]
+	subArgs := args[1:]
+
+	switch sub {
+	case "pick":
+		return runPick(subArgs, stdin, stdout, stderr, deps)
+	case "release":
+		return runRelease(subArgs, stdout, stderr, deps)
+	case "status":
+		return runStatus(subArgs, stdout, stderr, deps)
+	case "setup":
+		return runSetup(subArgs, stdout, stderr, deps)
+	case "record":
+		return runRecord(subArgs, stdout, stderr, deps)
+	case "_refresh":
+		return runInternalRefresh(subArgs, stderr, deps)
+	case "_shim":
+		return runInternalShim(subArgs, stdin, stderr, deps)
+	case "-h", "--help", "help":
+		printUsage(stdout)
+		return exitOK
+	default:
+		fmt.Fprintf(stderr, "unknown command %q\n\n", sub)
+		printUsage(stderr)
+		return exitUsage
+	}
+}
+
+func printUsage(w io.Writer) {
+	fmt.Fprintln(w, `model-buddy — smart sub-agent model & quota router
+
+Usage:
+  model-buddy pick [flags]
+  model-buddy status [--refresh] [--json] [--config <path>]
+  model-buddy setup <claude-code [--uninstall] | antigravity>
+  model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]
+  model-buddy release <reservation_id> [--json]`)
+}
+
+type stringListFlag []string
+
+func (s *stringListFlag) String() string {
+	return strings.Join(*s, ",")
+}
+
+func (s *stringListFlag) Set(val string) error {
+	*s = append(*s, val)
+	return nil
+}
+
+func emitError(stdout, stderr io.Writer, jsonOut bool, err error) {
+	fmt.Fprintf(stderr, "error: %v\n", err)
+	if jsonOut {
+		_ = writeJSON(stdout, map[string]string{"error": err.Error()})
+	}
+}
+
+func runPick(args []string, stdin io.Reader, stdout, stderr io.Writer, deps cliDeps) int {
+	fs := flag.NewFlagSet("pick", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var (
+		laneFlag    string
+		promptFlag  string
+		tagsFlag    stringListFlag
+		harnessFlag stringListFlag
+		excludeFlag stringListFlag
+		critical    bool
+		reserve     bool
+		ttlFlag     string
+		fresh       bool
+		formatFlag  string
+		jsonFlag    bool
+		configPath  string
+	)
+
+	fs.StringVar(&laneFlag, "lane", "", "explicit routing lane ID")
+	fs.StringVar(&promptFlag, "prompt", "", "task description (or '-' to read from stdin, capped at 64 KiB)")
+	fs.Var(&tagsFlag, "tags", "comma-separated explicit task tags (repeatable)")
+	fs.Var(&harnessFlag, "harness", "allowlist harness ID (repeatable)")
+	fs.Var(&excludeFlag, "exclude", "exclude harness or harness:model (repeatable)")
+	fs.BoolVar(&critical, "critical", false, "allow consuming reserved quota headroom")
+	fs.BoolVar(&reserve, "reserve", false, "record a short-TTL in-flight reservation")
+	fs.StringVar(&ttlFlag, "ttl", "", "override reservation TTL duration (e.g. 5m)")
+	fs.BoolVar(&fresh, "fresh", false, "bypass SWR cache and perform synchronous quota refresh")
+	fs.StringVar(&formatFlag, "format", "", "output format: json | text | env | flags")
+	fs.BoolVar(&jsonFlag, "json", false, "shorthand for --format json")
+	fs.StringVar(&configPath, "config", "", "path to config.yaml")
+
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+
+	// Resolve --format vs --json conflict.
+	formatExplicit := formatFlag != ""
+	if jsonFlag && formatExplicit && formatFlag != "json" {
+		fmt.Fprintf(stderr, "error: conflicting flags --json and --format %s\n", formatFlag)
+		return exitUsage
+	}
+	outputFormat := "text"
+	if formatExplicit {
+		outputFormat = formatFlag
+	} else if jsonFlag {
+		outputFormat = "json"
+	}
+	switch outputFormat {
+	case "json", "text", "env", "flags":
+	default:
+		fmt.Fprintf(stderr, "error: invalid --format %q (must be json, text, env, or flags)\n", outputFormat)
+		return exitUsage
+	}
+	isJSON := outputFormat == "json"
+
+	var ttl time.Duration
+	if ttlFlag != "" {
+		d, err := time.ParseDuration(ttlFlag)
+		if err != nil || d <= 0 {
+			emitError(stdout, stderr, isJSON, fmt.Errorf("invalid --ttl %q (must be a positive duration)", ttlFlag))
+			return exitUsage
+		}
+		ttl = d
+	}
+
+	if configPath == "" {
+		configPath = deps.paths.ConfigFile()
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		emitError(stdout, stderr, isJSON, err)
+		return exitUsage
+	}
+
+	// Handle stdin prompt when --prompt -.
+	var extraWarnings []string
+	prompt := promptFlag
+	if promptFlag == "-" {
+		limited := io.LimitReader(stdin, maxStdinPromptBytes+1)
+		raw, rErr := io.ReadAll(limited)
+		if rErr != nil {
+			emitError(stdout, stderr, isJSON, fmt.Errorf("read stdin prompt: %w", rErr))
+			return exitRuntime
+		}
+		if len(raw) > maxStdinPromptBytes {
+			raw = raw[:maxStdinPromptBytes]
+			extraWarnings = append(extraWarnings, fmt.Sprintf("stdin prompt exceeded 64 KiB cap; truncated to %d bytes", maxStdinPromptBytes))
+		}
+		prompt = string(raw)
+	}
+
+	// Split comma-separated --tags values.
+	var explicitTags []string
+	for _, raw := range tagsFlag {
+		for _, part := range strings.Split(raw, ",") {
+			if t := strings.TrimSpace(part); t != "" {
+				explicitTags = append(explicitTags, t)
+			}
+		}
+	}
+
+	inflight := store.NewInflightStore(deps.paths)
+	inflight.Now = deps.now
+	reg := deps.registryFactory(deps.paths, inflight, cfg)
+
+	eng := engine.New(cfg, deps.paths, reg, inflight)
+	eng.Now = deps.now
+
+	res, err := eng.Pick(context.Background(), engine.PickRequest{
+		Prompt:        prompt,
+		ExplicitLane:  laneFlag,
+		ExplicitTags:  explicitTags,
+		HarnessFilter: harnessFlag,
+		ExcludeFilter: excludeFlag,
+		Critical:      critical,
+		Reserve:       reserve,
+		TTL:           ttl,
+		Fresh:         fresh,
+		ExtraWarnings: extraWarnings,
+	})
+	if err != nil {
+		emitError(stdout, stderr, isJSON, err)
+		switch {
+		case errors.Is(err, classifier.ErrUnknownLane), errors.Is(err, engine.ErrUnknownHarness):
+			return exitUsage
+		case errors.Is(err, engine.ErrNoEligibleFallback):
+			return exitNoChoice
+		default:
+			return exitRuntime
+		}
+	}
+
+	if err := formatPickOutput(stdout, res, outputFormat); err != nil {
+		emitError(stdout, stderr, isJSON, err)
+		return exitRuntime
+	}
+	return exitOK
+}
+
+func runRelease(args []string, stdout, stderr io.Writer, deps cliDeps) int {
+	// Support both `release <id> --json` and `release --json <id>`.
+	var jsonOut bool
+	var positional []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--json" || a == "-json":
+			jsonOut = true
+		case a == "--json=true":
+			jsonOut = true
+		case a == "--json=false":
+			jsonOut = false
+		case strings.HasPrefix(a, "-"):
+			fmt.Fprintf(stderr, "error: unknown flag %q\n", a)
+			return exitUsage
+		default:
+			positional = append(positional, a)
+		}
+	}
+
+	if len(positional) != 1 || strings.TrimSpace(positional[0]) == "" {
+		err := errors.New("usage: model-buddy release <reservation_id> [--json]")
+		emitError(stdout, stderr, jsonOut, err)
+		return exitUsage
+	}
+
+	resID := strings.TrimSpace(positional[0])
+	inflight := store.NewInflightStore(deps.paths)
+	inflight.Now = deps.now
+
+	removed, err := inflight.Release(resID)
+	if err != nil {
+		emitError(stdout, stderr, jsonOut, err)
+		return exitRuntime
+	}
+
+	if jsonOut {
+		_ = writeJSON(stdout, map[string]any{
+			"reservation_id": resID,
+			"released":       removed,
+		})
+	} else if removed {
+		fmt.Fprintf(stdout, "Released reservation %s\n", resID)
+	} else {
+		fmt.Fprintf(stdout, "Reservation %s not active (already released or expired)\n", resID)
+	}
+	return exitOK
+}
+
+type statusOutput struct {
+	ConfigPath     string              `json:"config_path"`
+	QuotaPolicy    string              `json:"quota_policy"`
+	ClassifierMode string              `json:"classifier_mode"`
+	InflightCount  int                 `json:"inflight_count"`
+	Harnesses      []statusHarnessView `json:"harnesses"`
+	Warnings       []string            `json:"warnings"`
+}
+
+type statusHarnessView struct {
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Enabled      bool              `json:"enabled"`
+	SourceLabel  string            `json:"source_label"`
+	DiscoveryCmd string            `json:"discovery_cmd"`
+	ModelCount   int               `json:"model_count"`
+	Pools        []quota.PoolState `json:"pools"`
+	Warnings     []string          `json:"warnings"`
+}
+
+func runStatus(args []string, stdout, stderr io.Writer, deps cliDeps) int {
+	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var (
+		refresh    bool
+		jsonOut    bool
+		configPath string
+	)
+	fs.BoolVar(&refresh, "refresh", false, "bypass caches and synchronously refresh models and quota")
+	fs.BoolVar(&jsonOut, "json", false, "output structured JSON")
+	fs.StringVar(&configPath, "config", "", "path to config.yaml")
+
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+
+	if configPath == "" {
+		configPath = deps.paths.ConfigFile()
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		emitError(stdout, stderr, jsonOut, err)
+		return exitUsage
+	}
+
+	now := deps.now().UTC()
+	inflight := store.NewInflightStore(deps.paths)
+	inflight.Now = deps.now
+	activeRes, err := inflight.Active()
+	if err != nil {
+		emitError(stdout, stderr, jsonOut, err)
+		return exitRuntime
+	}
+
+	reg := deps.registryFactory(deps.paths, inflight, cfg)
+	ctx := context.Background()
+
+	fetchMode := harness.QuotaModeSWR
+	if refresh {
+		fetchMode = harness.QuotaModeFresh
+	}
+
+	out := statusOutput{
+		ConfigPath:     configPath,
+		QuotaPolicy:    cfg.QuotaPolicy,
+		ClassifierMode: cfg.Classifier.Mode,
+		InflightCount:  len(activeRes),
+		Harnesses:      make([]statusHarnessView, 0),
+		Warnings:       make([]string, 0),
+	}
+
+	catalogs := make(map[string][]harness.ModelSpec)
+
+	for _, adapter := range reg.All() {
+		hID := adapter.ID()
+		enabled := cfg.HarnessEnabled(hID)
+
+		hv := statusHarnessView{
+			ID:           hID,
+			Name:         adapter.DisplayName(),
+			Enabled:      enabled,
+			SourceLabel:  adapter.SourceLabel(),
+			DiscoveryCmd: adapter.DiscoveryCmd(),
+			Pools:        make([]quota.PoolState, 0),
+			Warnings:     make([]string, 0),
+		}
+
+		// Load or refresh model catalog.
+		var models []harness.ModelSpec
+		if refresh && enabled {
+			discovered, _, dErr := adapter.DiscoverModels(ctx)
+			if dErr != nil {
+				hv.Warnings = append(hv.Warnings, fmt.Sprintf("%s model discovery failed: %v", hID, dErr))
+				if cached, cErr := harness.LoadModelCatalog(deps.paths, hID); cErr == nil && cached != nil {
+					models = cached.Models
+				}
+			} else {
+				models = discovered
+			}
+		} else {
+			if cached, cErr := harness.LoadModelCatalog(deps.paths, hID); cErr == nil && cached != nil {
+				models = cached.Models
+			} else if hID == harness.ClaudeHarnessID {
+				// Local-only discovery is instant for Claude Code.
+				if discovered, _, dErr := adapter.DiscoverModels(ctx); dErr == nil {
+					models = discovered
+				}
+			}
+		}
+		hv.ModelCount = len(models)
+		if len(models) > 0 {
+			catalogs[hID] = models
+		}
+
+		// Fetch quota snapshots.
+		if enabled {
+			var snaps []harness.PoolSnapshot
+			if swrAdapter, ok := adapter.(harness.SWRQuotaAdapter); ok {
+				qRes, qErr := swrAdapter.FetchQuotaWithMode(ctx, fetchMode)
+				if qErr != nil {
+					hv.Warnings = append(hv.Warnings, fmt.Sprintf("%s quota fetch error: %v", hID, qErr))
+				} else {
+					snaps = qRes.Snapshots
+					hv.Warnings = append(hv.Warnings, qRes.Warnings...)
+				}
+			} else {
+				var qErr error
+				snaps, qErr = adapter.FetchQuota(ctx)
+				if qErr != nil {
+					hv.Warnings = append(hv.Warnings, fmt.Sprintf("%s quota fetch error: %v", hID, qErr))
+				}
+			}
+
+			for _, s := range snaps {
+				hv.Pools = append(hv.Pools, quota.Evaluate(s, now, activeRes))
+			}
+		}
+
+		out.Warnings = append(out.Warnings, hv.Warnings...)
+		out.Harnesses = append(out.Harnesses, hv)
+	}
+
+	// Run live-catalog model drift check across all configured lane fallbacks.
+	driftWarnings := engine.CheckCatalogDrift(cfg, catalogs)
+	out.Warnings = append(out.Warnings, driftWarnings...)
+
+	if jsonOut {
+		if err := writeJSON(stdout, out); err != nil {
+			emitError(stdout, stderr, true, err)
+			return exitRuntime
+		}
+		return exitOK
+	}
+
+	// Human-readable output.
+	fmt.Fprintf(stdout, "Policy: %s | Classifier: %s | Active in-flight: %d\n", out.QuotaPolicy, out.ClassifierMode, out.InflightCount)
+	for _, hv := range out.Harnesses {
+		state := "enabled"
+		if !hv.Enabled {
+			state = "disabled"
+		}
+		fmt.Fprintf(stdout, "\n%s (%s) [%s] — %d models\n", hv.Name, hv.ID, state, hv.ModelCount)
+		for _, p := range hv.Pools {
+			staleMark := ""
+			if p.Stale {
+				staleMark = " [stale]"
+			}
+			fmt.Fprintf(stdout, "  - %s (%s): weekly %.1f%% (eff %.1f%%), 5h %.1f%%, %.1fd left, pace %.2fx → %s (%s), in-flight %d%s\n",
+				p.PoolLabel, p.PoolID, p.WeeklyUsedPct, p.EffectiveWeekly, p.EffectiveBurst5h, p.DaysLeft, p.Pace, p.Level, p.Label, p.InFlightCount, staleMark)
+		}
+	}
+	if len(out.Warnings) > 0 {
+		fmt.Fprintln(stdout, "\nWarnings:")
+		for _, w := range out.Warnings {
+			fmt.Fprintf(stdout, "  ! %s\n", w)
+		}
+	}
+	return exitOK
+}
+
+func runSetup(args []string, stdout, stderr io.Writer, deps cliDeps) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "error: usage: model-buddy setup <claude-code [--uninstall] | antigravity>")
+		return exitUsage
+	}
+
+	target := args[0]
+	targetArgs := args[1:]
+
+	switch target {
+	case "claude-code":
+		fs := flag.NewFlagSet("setup claude-code", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		var (
+			uninstall    bool
+			jsonOut      bool
+			settingsPath string
+		)
+		fs.BoolVar(&uninstall, "uninstall", false, "restore original Claude Code statusLine and remove shim")
+		fs.BoolVar(&jsonOut, "json", false, "output structured JSON")
+		fs.StringVar(&settingsPath, "settings", "", "override path to ~/.claude/settings.json")
+		if err := fs.Parse(targetArgs); err != nil {
+			return exitUsage
+		}
+
+		inflight := store.NewInflightStore(deps.paths)
+		inflight.Now = deps.now
+		cc := harness.NewClaudeCodeAdapter(deps.paths, inflight)
+		cc.Now = deps.now
+		if settingsPath != "" {
+			cc.ClaudeSettingsPath = settingsPath
+		}
+
+		res, err := cc.SetupStatusline(uninstall)
+		if err != nil {
+			emitError(stdout, stderr, jsonOut, err)
+			return exitRuntime
+		}
+
+		if jsonOut {
+			_ = writeJSON(stdout, res)
+		} else {
+			switch res.Action {
+			case "installed":
+				fmt.Fprintf(stdout, "Installed Claude Code statusLine shim at %s\n", res.ShimPath)
+				if res.ChainedUpstream != "" {
+					fmt.Fprintf(stdout, "Chained existing statusLine command: %s\n", res.ChainedUpstream)
+				}
+				if res.BackupPath != "" {
+					fmt.Fprintf(stdout, "Backed up original settings to %s\n", res.BackupPath)
+				}
+			case "already_installed":
+				fmt.Fprintf(stdout, "Claude Code statusLine shim already installed (updated %s)\n", res.ShimPath)
+			case "uninstalled":
+				fmt.Fprintf(stdout, "Uninstalled Claude Code statusLine shim from %s\n", res.SettingsPath)
+				if res.RestoredUpstream != "" {
+					fmt.Fprintf(stdout, "Restored original statusLine command: %s\n", res.RestoredUpstream)
+				}
+			}
+		}
+		return exitOK
+
+	case "antigravity":
+		fs := flag.NewFlagSet("setup antigravity", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		var jsonOut bool
+		fs.BoolVar(&jsonOut, "json", false, "output structured JSON")
+		if err := fs.Parse(targetArgs); err != nil {
+			return exitUsage
+		}
+
+		inflight := store.NewInflightStore(deps.paths)
+		inflight.Now = deps.now
+		reg := deps.registryFactory(deps.paths, inflight, nil)
+		adapter, ok := reg.Get(harness.AgyHarnessID)
+		if !ok {
+			emitError(stdout, stderr, jsonOut, errors.New("antigravity adapter not registered"))
+			return exitRuntime
+		}
+
+		ctx := context.Background()
+		snaps, qErr := adapter.FetchQuota(ctx)
+		if qErr != nil {
+			emitError(stdout, stderr, jsonOut, fmt.Errorf("verify antigravity usage: %w", qErr))
+			return exitRuntime
+		}
+		models, pools, mErr := adapter.DiscoverModels(ctx)
+		if mErr != nil {
+			emitError(stdout, stderr, jsonOut, fmt.Errorf("verify antigravity models: %w", mErr))
+			return exitRuntime
+		}
+
+		if jsonOut {
+			_ = writeJSON(stdout, map[string]any{
+				"harness":     harness.AgyHarnessID,
+				"ok":          true,
+				"model_count": len(models),
+				"pools":       pools,
+				"snapshots":   snaps,
+			})
+		} else {
+			fmt.Fprintf(stdout, "Verified Antigravity CLI: discovered %d models across %d quota pools.\n", len(models), len(snaps))
+		}
+		return exitOK
+
+	default:
+		fmt.Fprintf(stderr, "error: unknown setup target %q (expected claude-code or antigravity)\n", target)
+		return exitUsage
+	}
+}
+
+func runRecord(args []string, stdout, stderr io.Writer, deps cliDeps) int {
+	fs := flag.NewFlagSet("record", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var (
+		harnessID string
+		poolID    string
+		ttlFlag   string
+		jsonOut   bool
+	)
+	fs.StringVar(&harnessID, "harness", "", "harness ID (required)")
+	fs.StringVar(&poolID, "pool", "", "quota pool ID (required)")
+	fs.StringVar(&ttlFlag, "ttl", "10m", "reservation TTL duration (default 10m)")
+	fs.BoolVar(&jsonOut, "json", false, "output structured JSON")
+
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+
+	harnessID = strings.TrimSpace(harnessID)
+	poolID = strings.TrimSpace(poolID)
+	if harnessID == "" || poolID == "" {
+		emitError(stdout, stderr, jsonOut, errors.New("both --harness and --pool are required"))
+		return exitUsage
+	}
+
+	ttl, err := time.ParseDuration(ttlFlag)
+	if err != nil || ttl <= 0 {
+		emitError(stdout, stderr, jsonOut, fmt.Errorf("invalid --ttl %q (must be a positive duration)", ttlFlag))
+		return exitUsage
+	}
+
+	inflight := store.NewInflightStore(deps.paths)
+	inflight.Now = deps.now
+
+	res, err := inflight.Add(harnessID, poolID, ttl)
+	if err != nil {
+		emitError(stdout, stderr, jsonOut, err)
+		return exitRuntime
+	}
+
+	if jsonOut {
+		_ = writeJSON(stdout, map[string]any{
+			"reservation_id": res.ID,
+			"id":             res.ID,
+			"harness":        res.Harness,
+			"pool":           res.Pool,
+			"created_at":     res.CreatedAt,
+			"expires_at":     res.ExpiresAt,
+		})
+	} else {
+		fmt.Fprintln(stdout, res.ID)
+	}
+	return exitOK
+}
+
+func runInternalRefresh(args []string, stderr io.Writer, deps cliDeps) int {
+	fs := flag.NewFlagSet("_refresh", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var harnessID string
+	fs.StringVar(&harnessID, "harness", "", "harness ID to refresh")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	harnessID = strings.TrimSpace(harnessID)
+	if harnessID == "" {
+		fmt.Fprintln(stderr, "error: --harness is required")
+		return exitUsage
+	}
+
+	release, acquired, err := store.TryFileLock(deps.paths.RefreshLockFile(harnessID))
+	if err != nil {
+		fmt.Fprintf(stderr, "error: acquire refresh lock: %v\n", err)
+		return exitRuntime
+	}
+	if !acquired {
+		// Another _refresh is already running for this harness; deduplicate cleanly.
+		return exitOK
+	}
+	defer func() {
+		_ = release()
+	}()
+
+	inflight := store.NewInflightStore(deps.paths)
+	inflight.Now = deps.now
+	reg := deps.registryFactory(deps.paths, inflight, nil)
+
+	adapter, ok := reg.Get(harnessID)
+	if !ok {
+		fmt.Fprintf(stderr, "error: unknown harness %q\n", harnessID)
+		return exitUsage
+	}
+
+	if _, err := adapter.FetchQuota(context.Background()); err != nil {
+		fmt.Fprintf(stderr, "error: refresh %s quota: %v\n", harnessID, err)
+		return exitRuntime
+	}
+	return exitOK
+}
+
+func runInternalShim(args []string, stdin io.Reader, stderr io.Writer, deps cliDeps) int {
+	if len(args) != 1 || args[0] != "claude-statusline" {
+		fmt.Fprintln(stderr, "error: usage: model-buddy _shim claude-statusline")
+		return exitUsage
+	}
+
+	data, err := io.ReadAll(io.LimitReader(stdin, 1024*1024))
+	if err != nil {
+		fmt.Fprintf(stderr, "error: read stdin: %v\n", err)
+		return exitRuntime
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return exitOK
+	}
+
+	inflight := store.NewInflightStore(deps.paths)
+	inflight.Now = deps.now
+	cc := harness.NewClaudeCodeAdapter(deps.paths, inflight)
+	cc.Now = deps.now
+
+	if err := cc.IngestStatusline(data); err != nil {
+		fmt.Fprintf(stderr, "error: ingest claude statusline: %v\n", err)
+		return exitRuntime
+	}
+	return exitOK
+}
