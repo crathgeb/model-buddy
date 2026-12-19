@@ -16,7 +16,8 @@ func TestCustomShellAdapterValidCatalogUsageAndCLIArgs(t *testing.T) {
 	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
 	inflight := store.NewInflightStore(paths)
 	inflight.Now = func() time.Time { return now.Add(-1 * time.Minute) }
-	if _, err := inflight.Add("my-cli", "my-pool", 15*time.Minute); err != nil {
+	seededRes, err := inflight.Add("my-cli", "my-pool", 15*time.Minute)
+	if err != nil {
 		t.Fatalf("seed reservation: %v", err)
 	}
 	inflight.Now = func() time.Time { return now }
@@ -65,7 +66,7 @@ func TestCustomShellAdapterValidCatalogUsageAndCLIArgs(t *testing.T) {
 		t.Errorf("FormatCLIArgs no-effort = %v, want [-m manual-v1]", got)
 	}
 
-	// FetchQuotaWithMode parses JSON usage, caches it, and prunes superseded reservations.
+	// FetchQuotaWithMode parses JSON usage, caches it, and preserves active reservations.
 	qRes, err := adapter.FetchQuotaWithMode(context.Background(), QuotaModeFresh)
 	if err != nil {
 		t.Fatalf("FetchQuotaWithMode: %v", err)
@@ -78,8 +79,8 @@ func TestCustomShellAdapterValidCatalogUsageAndCLIArgs(t *testing.T) {
 		t.Fatalf("unexpected snapshot: %+v", s)
 	}
 	active, _ := inflight.Active()
-	if len(active) != 0 {
-		t.Fatalf("expected superseded custom harness reservation to be pruned, got %d", len(active))
+	if len(active) != 1 || active[0].ID != seededRes.ID {
+		t.Fatalf("expected custom harness reservation %q to persist across FetchQuotaWithMode, got %+v", seededRes.ID, active)
 	}
 }
 

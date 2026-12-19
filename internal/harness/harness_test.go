@@ -175,12 +175,22 @@ func TestAntigravitySWRCacheAndFreshBehavior(t *testing.T) {
 		return nil
 	}
 
-	// Seed a cache at t=0.
+	// Seed a reservation before FetchQuota to verify saving a newer snapshot does NOT delete it.
+	seededRes, err := inflight.Add(AgyHarnessID, AgyGeminiPoolID, 15*time.Minute)
+	if err != nil {
+		t.Fatalf("seed reservation: %v", err)
+	}
+
+	// Seed a cache at t=100ms (after reservation created_at).
+	now = now.Add(100 * time.Millisecond)
 	if _, err := adapter.FetchQuota(context.Background()); err != nil {
 		t.Fatalf("seed FetchQuota: %v", err)
 	}
 	if execCalls != 1 {
 		t.Fatalf("expected 1 exec call on seed, got %d", execCalls)
+	}
+	if active, err := inflight.Active(); err != nil || len(active) != 1 || active[0].ID != seededRes.ID {
+		t.Fatalf("expected Antigravity FetchQuota to preserve active reservation %q, got %+v (err=%v)", seededRes.ID, active, err)
 	}
 
 	// 1. age = 30s (<= 60s FreshTTL): served from cache without ExecCmd or SpawnRefresh.
@@ -320,13 +330,15 @@ func TestClaudeCodeDiscoveryStatuslineAndRollover(t *testing.T) {
 	cc.ExtraModels = []string{"claude-custom-preview"}
 	cc.Now = func() time.Time { return now }
 
-	// Seed a reservation before statusline ingestion to verify auto-pruning.
-	if _, err := inflight.Add(ClaudeHarnessID, ClaudePoolID, 15*time.Minute); err != nil {
+	// Seed a reservation 100ms before statusline ingestion to verify a newer
+	// statusLine redraw does NOT prematurely wipe active in-flight reservations.
+	res, err := inflight.Add(ClaudeHarnessID, ClaudePoolID, 15*time.Minute)
+	if err != nil {
 		t.Fatalf("Add reservation: %v", err)
 	}
 
-	// Ingest Claude statusline JSON with future resets_at.
-	now = now.Add(1 * time.Minute)
+	// Ingest Claude statusline JSON 100ms later with future resets_at.
+	now = now.Add(100 * time.Millisecond)
 	future5h := now.Add(3 * time.Hour).Unix()
 	future7d := now.Add(72 * time.Hour).Unix()
 	statuslineJSON := `{
@@ -340,13 +352,21 @@ func TestClaudeCodeDiscoveryStatuslineAndRollover(t *testing.T) {
 		t.Fatalf("IngestStatusline: %v", err)
 	}
 
-	// Verify superseded reservation was pruned automatically.
+	// Verify active reservation is preserved in inflight.json after statusline ingestion.
 	active, err := inflight.Active()
 	if err != nil {
 		t.Fatalf("Active: %v", err)
 	}
-	if len(active) != 0 {
-		t.Fatalf("expected superseded reservation to be pruned on statusline ingestion, got %d", len(active))
+	if len(active) != 1 || active[0].ID != res.ID {
+		t.Fatalf("expected active reservation %q to persist across statusline ingestion, got %+v", res.ID, active)
+	}
+
+	// Explicit Release removes the reservation cleanly.
+	if removed, err := inflight.Release(res.ID); err != nil || !removed {
+		t.Fatalf("Release(%s) = (%v, %v), want (true, nil)", res.ID, removed, err)
+	}
+	if active, err := inflight.Active(); err != nil || len(active) != 0 {
+		t.Fatalf("expected 0 active reservations after explicit Release, got %+v (err=%v)", active, err)
 	}
 
 	// DiscoverModels should include aliases (opus, sonnet, haiku, fable), concrete modelSettings, observed_model_id, and extra_models.

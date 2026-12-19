@@ -20,8 +20,10 @@ func TestCodexAdapterValidRateLimitsNewestSessionAndDiscovery(t *testing.T) {
 	inflight := store.NewInflightStore(paths)
 	inflight.Now = func() time.Time { return now.Add(-15 * time.Minute) }
 
-	// Seed an older reservation that should be auto-pruned when newer session rate_limits is read.
-	if _, err := inflight.Add(CodexHarnessID, CodexPoolID, 30*time.Minute); err != nil {
+	// Seed an active reservation before the newer session rate_limits timestamp;
+	// reading newer telemetry must NOT delete active reservations.
+	seededRes, err := inflight.Add(CodexHarnessID, CodexPoolID, 30*time.Minute)
+	if err != nil {
 		t.Fatalf("seed reservation: %v", err)
 	}
 	inflight.Now = func() time.Time { return now }
@@ -93,13 +95,13 @@ func TestCodexAdapterValidRateLimitsNewestSessionAndDiscovery(t *testing.T) {
 		t.Fatalf("unexpected WeeklyResetAt: %v", s.WeeklyResetAt)
 	}
 
-	// Verify superseded in-flight reservation was pruned.
+	// Verify active in-flight reservation is preserved after reading newer session rate_limits.
 	active, err := inflight.Active()
 	if err != nil {
 		t.Fatalf("Active: %v", err)
 	}
-	if len(active) != 0 {
-		t.Fatalf("expected superseded codex reservation to be pruned, got %d", len(active))
+	if len(active) != 1 || active[0].ID != seededRes.ID {
+		t.Fatalf("expected codex reservation %q to persist across FetchQuota, got %+v", seededRes.ID, active)
 	}
 
 	// DiscoverModels includes baseline, observed session models, and extra_models.

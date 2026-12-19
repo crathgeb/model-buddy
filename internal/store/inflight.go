@@ -218,60 +218,16 @@ func (s *InflightStore) Active() ([]Reservation, error) {
 	return result, nil
 }
 
-// PruneSuperseded removes expired reservations and any reservation for the given harness
-// whose pool is in poolsFetched and whose created_at <= fetched_at.
-func (s *InflightStore) PruneSuperseded(harness string, poolsFetched map[string]time.Time) (int, error) {
-	if len(poolsFetched) == 0 {
-		return 0, nil
-	}
-	var pruned int
-	err := WithFileLock(s.Paths.InflightLockFile(), func() error {
-		now := s.now()
-		data, err := s.loadUnlocked()
-		if err != nil {
-			return err
-		}
-
-		kept := make([]Reservation, 0, len(data.Reservations))
-		changed := false
-		for _, r := range data.Reservations {
-			if !r.ExpiresAt.After(now) {
-				changed = true
-				continue
-			}
-			if r.Harness == harness {
-				if fetchedAt, ok := poolsFetched[r.Pool]; ok && !fetchedAt.IsZero() && !r.CreatedAt.After(fetchedAt) {
-					pruned++
-					changed = true
-					continue
-				}
-			}
-			kept = append(kept, r)
-		}
-
-		if changed {
-			data.Reservations = kept
-			return s.saveUnlocked(data)
-		}
-		return nil
-	})
-	return pruned, err
-}
-
-// CountActiveForPool counts active reservations for (harness, pool) that have not been
-// superseded by snapshotFetchedAt. When snapshotSource == "none" or snapshotFetchedAt.IsZero(),
-// all non-expired reservations for (harness, pool) are counted.
-func CountActiveForPool(reservations []Reservation, harness, pool string, now time.Time, snapshotFetchedAt time.Time, snapshotSource string) int {
+// CountActiveForPool counts all non-expired reservations for (harness, pool) as of now.
+// Reservations remain active until explicitly released or until ExpiresAt passes,
+// regardless of when newer telemetry snapshots arrive.
+func CountActiveForPool(reservations []Reservation, harness, pool string, now time.Time) int {
 	count := 0
-	dedupBySnapshot := snapshotSource != "none" && !snapshotFetchedAt.IsZero()
 	for _, r := range reservations {
 		if r.Harness != harness || r.Pool != pool {
 			continue
 		}
 		if !r.ExpiresAt.After(now) {
-			continue
-		}
-		if dedupBySnapshot && !r.CreatedAt.After(snapshotFetchedAt) {
 			continue
 		}
 		count++

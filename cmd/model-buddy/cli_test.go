@@ -289,14 +289,15 @@ func TestCLIRecordReleaseRefreshDedupShimAndStatusDrift(t *testing.T) {
 	}
 	_ = releaseLock()
 
-	// Seed a reservation before _refresh so we verify auto-pruning on refresh!
+	// Seed a reservation before _refresh to verify refresh does NOT delete active reservations.
 	inflight := store.NewInflightStore(deps.paths)
-	inflight.Now = func() time.Time { return now.Add(-1 * time.Minute) }
-	if _, err := inflight.Add(harness.AgyHarnessID, harness.AgyGeminiPoolID, 15*time.Minute); err != nil {
+	inflight.Now = func() time.Time { return now.Add(-100 * time.Millisecond) }
+	agyRes, err := inflight.Add(harness.AgyHarnessID, harness.AgyGeminiPoolID, 15*time.Minute)
+	if err != nil {
 		t.Fatalf("seed reservation: %v", err)
 	}
 
-	// Now unlocked _refresh runs FetchQuota, writes cache, and prunes superseded reservation.
+	// Now unlocked _refresh runs FetchQuota, writes cache, and preserves the active reservation.
 	stderr.Reset()
 	code = runCLI([]string{"_refresh", "--harness", "antigravity"}, strings.NewReader(""), &stdout, &stderr, deps)
 	if code != exitOK || fetches.Load() != 1 {
@@ -304,16 +305,34 @@ func TestCLIRecordReleaseRefreshDedupShimAndStatusDrift(t *testing.T) {
 	}
 	inflight.Now = func() time.Time { return now }
 	active, _ := inflight.Active()
-	if len(active) != 0 {
-		t.Fatalf("expected _refresh to auto-prune superseded reservation, got %d", len(active))
+	if len(active) != 1 || active[0].ID != agyRes.ID {
+		t.Fatalf("expected _refresh to preserve active reservation %q, got %+v", agyRes.ID, active)
 	}
 
-	// 3. _shim claude-statusline writes usage/claude-code.json.
+	// 3. _shim claude-statusline writes usage/claude-code.json and preserves active Claude reservations.
+	inflight.Now = func() time.Time { return now.Add(-100 * time.Millisecond) }
+	claudeRes, err := inflight.Add(harness.ClaudeHarnessID, harness.ClaudePoolID, 15*time.Minute)
+	if err != nil {
+		t.Fatalf("seed claude reservation: %v", err)
+	}
 	shimInput := `{"model":{"id":"claude-opus-5-5"},"rate_limits":{"five_hour":{"used_percentage":15,"resets_at":1797640000},"seven_day":{"used_percentage":25,"resets_at":1798000000}}}`
 	stderr.Reset()
 	code = runCLI([]string{"_shim", "claude-statusline"}, strings.NewReader(shimInput), &stdout, &stderr, deps)
 	if code != exitOK {
 		t.Fatalf("_shim claude-statusline exit=%d stderr=%s", code, stderr.String())
+	}
+	inflight.Now = func() time.Time { return now }
+	active, _ = inflight.Active()
+	if len(active) != 2 {
+		t.Fatalf("expected _shim claude-statusline to preserve both active reservations (agy=%s, claude=%s), got %+v", agyRes.ID, claudeRes.ID, active)
+	}
+	// Clean up via CLI release.
+	for _, id := range []string{agyRes.ID, claudeRes.ID} {
+		stdout.Reset()
+		stderr.Reset()
+		if code := runCLI([]string{"release", id, "--json"}, strings.NewReader(""), &stdout, &stderr, deps); code != exitOK || !strings.Contains(stdout.String(), `"released": true`) {
+			t.Fatalf("release %s exit=%d out=%s stderr=%s", id, code, stdout.String(), stderr.String())
+		}
 	}
 
 	// 4. status --json flags live-catalog model drift warnings.

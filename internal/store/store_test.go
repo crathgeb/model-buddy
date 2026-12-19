@@ -92,7 +92,7 @@ func TestInflightStoreLifecycleAndIdempotentRelease(t *testing.T) {
 	}
 }
 
-func TestInflightSnapshotDeduplicationAndPruneSuperseded(t *testing.T) {
+func TestCountActiveForPoolCountsAllNonExpiredUntilReleaseOrExpiry(t *testing.T) {
 	base := t.TempDir()
 	paths := Paths{ConfigDir: filepath.Join(base, "cfg"), StateDir: filepath.Join(base, "state")}
 
@@ -101,61 +101,66 @@ func TestInflightSnapshotDeduplicationAndPruneSuperseded(t *testing.T) {
 	st := NewInflightStore(paths)
 	st.Now = func() time.Time { return current }
 
-	// Reservation created at t0.
-	rOld, err := st.Add("antigravity", "agy-gemini", 15*time.Minute)
+	// Reservation created at t0 with 15m TTL.
+	r1, err := st.Add("antigravity", "agy-gemini", 15*time.Minute)
 	if err != nil {
-		t.Fatalf("Add rOld: %v", err)
+		t.Fatalf("Add r1: %v", err)
 	}
-	// Reservation created at t0 + 2m (after telemetry fetched at t0 + 1m).
+	// Reservation created at t0 + 2m with 2m TTL (expires at t0 + 4m).
 	current = t0.Add(2 * time.Minute)
-	rNew, err := st.Add("antigravity", "agy-gemini", 15*time.Minute)
+	r2, err := st.Add("antigravity", "agy-gemini", 2*time.Minute)
 	if err != nil {
-		t.Fatalf("Add rNew: %v", err)
+		t.Fatalf("Add r2: %v", err)
 	}
-	// Reservation on another pool created at t0.
+	// Reservation on another pool on the same harness.
 	current = t0
-	rOther, err := st.Add("antigravity", "agy-claude", 15*time.Minute)
+	rOtherPool, err := st.Add("antigravity", "agy-claude", 15*time.Minute)
 	if err != nil {
-		t.Fatalf("Add rOther: %v", err)
+		t.Fatalf("Add rOtherPool: %v", err)
+	}
+	// Reservation on another harness.
+	rOtherHarness, err := st.Add("claude-code", "claude-main", 15*time.Minute)
+	if err != nil {
+		t.Fatalf("Add rOtherHarness: %v", err)
 	}
 
+	// At t0 + 3m, both r1 and r2 are active for (antigravity, agy-gemini).
 	current = t0.Add(3 * time.Minute)
 	active, err := st.Active()
 	if err != nil {
 		t.Fatalf("Active: %v", err)
 	}
-
-	snapshotFetchedAt := t0.Add(1 * time.Minute)
-	// Deduplication: only rNew (created_at > fetched_at) should count for agy-gemini.
-	if got := CountActiveForPool(active, "antigravity", "agy-gemini", current, snapshotFetchedAt, "agy-usage-json"); got != 1 {
-		t.Fatalf("CountActiveForPool = %d, want 1 (rOld=%v should be ignored, rNew=%v counted)", got, rOld.CreatedAt, rNew.CreatedAt)
+	if got := CountActiveForPool(active, "antigravity", "agy-gemini", current); got != 2 {
+		t.Fatalf("CountActiveForPool(agy-gemini) = %d, want 2 (r1=%s, r2=%s)", got, r1.ID, r2.ID)
 	}
-	// When Source == "none", all non-expired reservations count.
-	if got := CountActiveForPool(active, "antigravity", "agy-gemini", current, snapshotFetchedAt, "none"); got != 2 {
-		t.Fatalf("CountActiveForPool(source=none) = %d, want 2", got)
+	if got := CountActiveForPool(active, "antigravity", "agy-claude", current); got != 1 {
+		t.Fatalf("CountActiveForPool(agy-claude) = %d, want 1 (rOtherPool=%s)", got, rOtherPool.ID)
 	}
-
-	// PruneSuperseded for agy-gemini at t0+1m removes rOld, keeps rNew and rOther.
-	pruned, err := st.PruneSuperseded("antigravity", map[string]time.Time{
-		"agy-gemini": snapshotFetchedAt,
-	})
-	if err != nil {
-		t.Fatalf("PruneSuperseded: %v", err)
-	}
-	if pruned != 1 {
-		t.Fatalf("PruneSuperseded pruned = %d, want 1", pruned)
+	if got := CountActiveForPool(active, "claude-code", "claude-main", current); got != 1 {
+		t.Fatalf("CountActiveForPool(claude-main) = %d, want 1 (rOtherHarness=%s)", got, rOtherHarness.ID)
 	}
 
+	// Advancing past r2's ExpiresAt (t0 + 4m): CountActiveForPool ignores expired r2 even on an unpruned slice.
+	atExpiry := t0.Add(4 * time.Minute)
+	if got := CountActiveForPool(active, "antigravity", "agy-gemini", atExpiry); got != 1 {
+		t.Fatalf("CountActiveForPool at r2 expiry = %d, want 1", got)
+	}
+
+	// Explicitly releasing r1 drops active count for agy-gemini to 0.
+	current = atExpiry
+	removed, err := st.Release(r1.ID)
+	if err != nil || !removed {
+		t.Fatalf("Release(r1) = (%v, %v), want (true, nil)", removed, err)
+	}
 	remaining, err := st.Active()
 	if err != nil {
-		t.Fatalf("Active after prune: %v", err)
+		t.Fatalf("Active after release: %v", err)
+	}
+	if got := CountActiveForPool(remaining, "antigravity", "agy-gemini", current); got != 0 {
+		t.Fatalf("CountActiveForPool after release + expiry = %d, want 0", got)
 	}
 	if len(remaining) != 2 {
-		t.Fatalf("expected 2 remaining reservations (rNew, rOther), got %d", len(remaining))
-	}
-	ids := map[string]bool{remaining[0].ID: true, remaining[1].ID: true}
-	if !ids[rNew.ID] || !ids[rOther.ID] {
-		t.Fatalf("unexpected remaining IDs: %+v", remaining)
+		t.Fatalf("expected 2 remaining reservations (rOtherPool, rOtherHarness), got %d", len(remaining))
 	}
 }
 

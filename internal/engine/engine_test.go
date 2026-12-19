@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -296,6 +297,125 @@ func TestEngineConcurrent20GoroutinesPickReserve(t *testing.T) {
 	}
 	if len(active) != workers {
 		t.Fatalf("expected %d persisted reservations without corruption, got %d", workers, len(active))
+	}
+}
+
+func TestEngineReservationPersistsAcrossNewerTelemetrySnapshot(t *testing.T) {
+	base := t.TempDir()
+	paths := store.Paths{
+		ConfigDir: filepath.Join(base, "cfg"),
+		StateDir:  filepath.Join(base, "state"),
+	}
+	cfg := config.Default()
+
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	inflight := store.NewInflightStore(paths)
+	inflight.Now = func() time.Time { return now }
+
+	cc := harness.NewClaudeCodeAdapter(paths, inflight)
+	cc.Now = func() time.Time { return now }
+	cc.ClaudeSettingsPath = filepath.Join(base, "missing-settings.json")
+
+	// Seed Claude usage at 73.5% mid-week (3.5d left):
+	// - 0 in-flight -> 73.5% (< 75% SmartReservePct) -> picks claude-code
+	// - 1 in-flight -> 75.0% (>= 75% & pace > 1.15) -> reserve -> spills to antigravity
+	reset7d := now.Add(84 * time.Hour).Unix()
+	reset5h := now.Add(3 * time.Hour).Unix()
+	statusline := func(weeklyPct float64) []byte {
+		return []byte(fmt.Sprintf(
+			`{"model":{"id":"claude-opus-5-5"},"rate_limits":{"five_hour":{"used_percentage":10,"resets_at":%d},"seven_day":{"used_percentage":%.1f,"resets_at":%d}}}`,
+			reset5h, weeklyPct, reset7d,
+		))
+	}
+	if err := cc.IngestStatusline(statusline(73.5)); err != nil {
+		t.Fatalf("initial IngestStatusline: %v", err)
+	}
+
+	agyGem := makeSnap(harness.AgyHarnessID, harness.AgyGeminiPoolID, 20, 5, 3.5, now)
+	agy3p := makeSnap(harness.AgyHarnessID, harness.AgyClaudePoolID, 10, 5, 3.5, now)
+	reg := harness.NewRegistry(
+		cc,
+		&stubAdapter{
+			id:     harness.AgyHarnessID,
+			name:   "Antigravity",
+			binary: "agy",
+			snaps:  []harness.PoolSnapshot{agyGem, agy3p},
+		},
+	)
+
+	eng := New(cfg, paths, reg, inflight)
+	eng.Now = func() time.Time { return now }
+
+	// 1. First pick --reserve selects claude-code and records a reservation.
+	res1, err := eng.Pick(context.Background(), PickRequest{
+		ExplicitLane: "hard",
+		Reserve:      true,
+	})
+	if err != nil {
+		t.Fatalf("first Pick: %v", err)
+	}
+	if res1.Harness != harness.ClaudeHarnessID || !res1.Reserved || res1.ReservationID == "" {
+		t.Fatalf("expected reserved claude-code pick, got %+v", res1)
+	}
+
+	// 2. 100ms later, Claude Code statusLine redraws and writes a newer snapshot (CreatedAt < FetchedAt).
+	now = now.Add(100 * time.Millisecond)
+	if err := cc.IngestStatusline(statusline(73.5)); err != nil {
+		t.Fatalf("redraw IngestStatusline: %v", err)
+	}
+
+	// Reservation MUST remain persisted in inflight.json.
+	active, err := inflight.Active()
+	if err != nil {
+		t.Fatalf("Active after redraw: %v", err)
+	}
+	if len(active) != 1 || active[0].ID != res1.ReservationID {
+		t.Fatalf("expected reservation %q to survive statusLine redraw, got %+v", res1.ReservationID, active)
+	}
+
+	// 3. Second pick MUST still count the active reservation (73.5% + 1.5% = 75.0% -> reserve) and spill to antigravity.
+	res2, err := eng.Pick(context.Background(), PickRequest{ExplicitLane: "hard"})
+	if err != nil {
+		t.Fatalf("second Pick after redraw: %v", err)
+	}
+	if res2.Harness != harness.AgyHarnessID {
+		t.Fatalf("expected active reservation to push claude-main into reserve and spill to antigravity, got %+v", res2)
+	}
+
+	// 4. After explicit release, effective usage drops back to 73.5% and claude-code is picked again.
+	if removed, err := inflight.Release(res1.ReservationID); err != nil || !removed {
+		t.Fatalf("Release(%s) = (%v, %v), want (true, nil)", res1.ReservationID, removed, err)
+	}
+	res3, err := eng.Pick(context.Background(), PickRequest{ExplicitLane: "hard"})
+	if err != nil {
+		t.Fatalf("third Pick after release: %v", err)
+	}
+	if res3.Harness != harness.ClaudeHarnessID {
+		t.Fatalf("expected claude-code after releasing reservation, got %+v", res3)
+	}
+
+	// 5. Repeat with TTL expiry: reservation survives a statusLine redraw and only clears once ExpiresAt passes.
+	res4, err := eng.Pick(context.Background(), PickRequest{
+		ExplicitLane: "hard",
+		Reserve:      true,
+		TTL:          2 * time.Minute,
+	})
+	if err != nil || res4.Harness != harness.ClaudeHarnessID {
+		t.Fatalf("fourth Pick with 2m TTL: res=%+v err=%v", res4, err)
+	}
+	now = now.Add(100 * time.Millisecond)
+	if err := cc.IngestStatusline(statusline(73.5)); err != nil {
+		t.Fatalf("redraw2 IngestStatusline: %v", err)
+	}
+	res5, err := eng.Pick(context.Background(), PickRequest{ExplicitLane: "hard"})
+	if err != nil || res5.Harness != harness.AgyHarnessID {
+		t.Fatalf("expected spill-over while 2m reservation is active after redraw, got res=%+v err=%v", res5, err)
+	}
+	// Advance past 2m TTL -> reservation expires and claude-code is eligible again.
+	now = now.Add(3 * time.Minute)
+	res6, err := eng.Pick(context.Background(), PickRequest{ExplicitLane: "hard"})
+	if err != nil || res6.Harness != harness.ClaudeHarnessID {
+		t.Fatalf("expected claude-code after TTL expiry, got res=%+v err=%v", res6, err)
 	}
 }
 

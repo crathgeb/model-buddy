@@ -288,7 +288,7 @@ Grounded in live `agy` CLI output (`agy models`, `agy usage --json`, `agy --help
        - **`age <= 60s` (fresh):** Serve directly from cache (`Stale: false`); do not shell out to `agy usage --json`.
        - **`60s < age <= 30m` (SWR):** `model-buddy pick` returns immediately (`<5ms`) using the cached snapshot plus active in-flight reservation counts (`Stale: false`), and spawns a detached background process (`model-buddy _refresh --harness antigravity`, new session / closed stdio) to revalidate asynchronously.
        - **`age > 30m` or cache missing (expired):** Acquires a blocking cross-process exclusive `flock` on `~/.local/state/model-buddy/refresh-antigravity.lock`, re-checks cache freshness in `QuotaModeSWR` (returning fresh cached snapshots immediately if another caller or `_refresh` just populated them), and otherwise performs a synchronous `agy usage --json` fetch. If the live fetch fails or times out and a cached snapshot exists, falls back to the cached snapshot with `Stale: true` and a warning (or fails open with `Source: "none"` if no cache exists).
-     - **Deduplicated background & synchronous refresh:** Both detached `model-buddy _refresh --harness <id>` (non-blocking `LOCK_EX | LOCK_NB`, exiting `0` immediately if locked) and synchronous cold-cache refreshes in `FetchQuotaWithMode` (blocking `LOCK_EX` + `QuotaModeSWR` cache re-check) coordinate on `~/.local/state/model-buddy/refresh-<harness>.lock`, atomically write `usage/<harness>.json`, and auto-prune superseded in-flight reservations (`created_at <= fetched_at`).
+     - **Deduplicated background & synchronous refresh:** Both detached `model-buddy _refresh --harness <id>` (non-blocking `LOCK_EX | LOCK_NB`, exiting `0` immediately if locked) and synchronous cold-cache refreshes in `FetchQuotaWithMode` (blocking `LOCK_EX` + `QuotaModeSWR` cache re-check) coordinate on `~/.local/state/model-buddy/refresh-<harness>.lock` and atomically write `usage/<harness>.json` without deleting active in-flight reservations.
      - **Explicit bypass:** `model-buddy pick --fresh`, `model-buddy status --refresh`, and `POST /api/harnesses/antigravity/refresh` bypass both `FreshTTL` and `SWRWindow` and perform a synchronous refresh.
 
 3. **CLI Flag Formatting (`Binary` & `FormatCLIArgs`):**
@@ -359,7 +359,7 @@ Grounded in local `~/.codex/sessions/` JSONL session telemetry:
 3. **Quota Fetch (`FetchQuota` & `FetchQuotaWithMode`):**
    - Walks `~/.codex/sessions/` for up to the 25 most recent `.jsonl` files (lines up to `4 MiB`) and selects the newest `rate_limits` entry (supporting both top-level and `payload.rate_limits`).
    - Maps `primary` / `five_hour` (`window_minutes < 1440`) to `Burst5hPct` / `Burst5hResetAt` and `secondary` / `seven_day` (`window_minutes >= 1440`) to `WeeklyUsedPct` / `WeeklyResetAt` (accepting `used_percent` or `used_percentage`, and RFC3339 string, Unix epoch seconds, or `resets_in_seconds`).
-   - Saves raw observation to `~/.local/state/model-buddy/usage/codex.json` (`Source: "codex-jsonl"`), prunes superseded in-flight reservations, rolls over expired windows to `0%`, and marks snapshots older than `6h` as `Stale: true`.
+   - Saves raw observation to `~/.local/state/model-buddy/usage/codex.json` (`Source: "codex-jsonl"`), rolls over expired windows to `0%`, and marks snapshots older than `6h` as `Stale: true` (preserving active in-flight reservations).
    - Fails open with `Source: "none"`, `Stale: true` and a diagnostic warning when `~/.codex/sessions` is absent or contains no `rate_limits` entries.
 
 4. **CLI Flag Formatting (`FormatCLIArgs`):**
@@ -379,7 +379,7 @@ Registered automatically by `harness.RegistryForConfig()` in sorted ID order for
 
 3. **Quota Fetch (`usage_cmd` & `FetchQuotaWithMode`):**
    - Accepts `{"pools": [...]}` envelope, a top-level array `[...]`, or a single pool object supporting `pool_id`/`id`, `pool_label`/`label`, `weekly_used_pct`/`used_pct`, `weekly_reset_at`/`reset_at` (RFC3339), `burst_5h_pct`, and `burst_5h_reset_at` (RFC3339). Expired reset timestamps roll over to `0%`.
-   - Writes `usage/<id>.json` (`Source: "custom-shell"`) and prunes superseded in-flight reservations.
+   - Writes `usage/<id>.json` (`Source: "custom-shell"`) without deleting active in-flight reservations.
    - `FetchQuotaWithMode` serves cached snapshots within `CustomFreshTTL` (`60s`); on timeout, non-zero exit, malformed JSON, or omitted `usage_cmd`, falls back to stale cache if present or fails open with `Source: "none"` and a warning.
 
 4. **CLI Flag Formatting (`FormatCLIArgs`):**
@@ -422,8 +422,8 @@ Registered automatically by `harness.RegistryForConfig()` in sorted ID order for
 
 Given a `PoolSnapshot` `s`, current time `now`, and active in-flight reservation count `n` for `(s.HarnessID, s.PoolID)`:
 
-1. **Effective usage (with in-flight smoothing & telemetry deduplication):**
-   - Count only reservations for `(s.HarnessID, s.PoolID)` where `expires_at > now` **and** `created_at > s.FetchedAt` (reservations with `created_at <= s.FetchedAt` are ignored so newer telemetry snapshots never double-count already-observed dispatches; when `s.Source == "none"` or `s.FetchedAt.IsZero()`, all non-expired reservations count).
+1. **Effective usage (with in-flight smoothing):**
+   - Count **all** reservations for `(s.HarnessID, s.PoolID)` where `expires_at > now`, regardless of `s.FetchedAt`. Reservations intentionally persist until explicitly released (`model-buddy release <id>`) or until TTL expiry—erring on the cautious side while work is in flight so frequent telemetry snapshots (e.g., Claude Code statusLine redraws arriving milliseconds after `pick --reserve`) never prematurely erase active headroom.
    - `effWeekly = clamp(s.WeeklyUsedPct + float64(n)*InFlightWeeklyWeightPct, 0, 100)`
    - `effBurst  = clamp(s.Burst5hPct    + float64(n)*InFlightBurstWeightPct, 0, 100)`
    - Note: if `s.WeeklyResetAt != nil && now.After(*s.WeeklyResetAt)`, reset `s.WeeklyUsedPct = 0` before adding in-flight weight; same for `s.Burst5hResetAt`.
@@ -478,10 +478,9 @@ Before evaluating quota pacing for each fallback in a lane (in rank order), `eng
   }
   ```
 - **TTL precedence:** `pick --reserve` uses explicit `--ttl <dur>` if provided, otherwise the selected lane's `reserve_ttl` (defaults: `hard=15m`, `everyday=8m`, `quick=2m`, custom=`10m`).
-- **Expiration & snapshot auto-pruning:**
-  - Every read/write prunes entries where `expires_at <= now`.
-  - Whenever fresh telemetry is written for a `(harness, pool)` (via `_refresh`, `pick --fresh`, `status --refresh`, or `_shim claude-statusline`), prune any reservations for that `(harness, pool)` with `created_at <= snapshot.fetched_at`.
-  - Additionally, `quota.Evaluate()` ignores any reservation with `created_at <= snapshot.fetched_at` at read time so newer telemetry never double-counts even before the next store write.
+- **Expiration & persistence (no snapshot auto-pruning):**
+  - Expired entries (`expires_at <= now`) are pruned on read/write (`Add`, `Release`, `Active`).
+  - Active reservations are **never** deleted or ignored when newer telemetry snapshots arrive (`_refresh`, `pick --fresh`, `status --refresh`, `_shim claude-statusline`, Codex JSONL reads, or custom `usage_cmd`). Rapid statusLine redraws or background refreshes often fire milliseconds after `pick --reserve`—before a sub-agent even sends its first prompt—so reservations intentionally persist and err on the cautious side while work is in flight until explicitly released via `model-buddy release <reservation_id>` OR until their per-lane TTL (`expires_at`) expires.
 - **Lifecycle commands:**
   - Created automatically on `model-buddy pick --reserve` (returning `reservation_id`) or explicitly via `model-buddy record --harness <h> --pool <p> [--ttl 10m]`.
   - Released early upon sub-agent completion via `model-buddy release <reservation_id>` (flock-protected, atomic rewrite, **idempotent** — exiting `0` if already released, expired, or unknown).
@@ -595,8 +594,8 @@ type ClassifyResult struct {
 | `model-buddy setup <target>` | `claude-code [--uninstall] [--settings <path>] [--json]`, `antigravity [--json]`, `system-one <id> [--remove \| --start] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>] [--json]` | Configures local telemetry shims, verifies CLI adapters, or installs/starts/removes System One models (`kev`, `openjev`, `jev-api`). |
 | `model-buddy record` | `--harness <id>`, `--pool <id>`, `--ttl <dur>` (default `10m`), `--json` | Explicitly records an in-flight dispatch reservation in `inflight.json` and prints its `reservation_id`. |
 | `model-buddy release <reservation_id>` | `--json` | Removes `<reservation_id>` from `inflight.json` under exclusive `flock`. **Idempotent**: exits `0` if already released, expired, or not found. |
-| `model-buddy _refresh` | `--harness <id>` *(internal)* | Detached background SWR revalidator. Acquires non-blocking `flock` on `~/.local/state/model-buddy/refresh-<harness>.lock` (exiting `0` immediately if locked), runs `FetchQuota()`, atomically writes `usage/<harness>.json`, and auto-prunes superseded reservations (`created_at <= fetched_at`). |
-| `model-buddy _shim claude-statusline` | *(internal)* | Reads Claude Code statusline JSON from `stdin`, atomically writes `usage/claude-code.json`, and auto-prunes superseded reservations (`created_at <= fetched_at`). |
+| `model-buddy _refresh` | `--harness <id>` *(internal)* | Detached background SWR revalidator. Acquires non-blocking `flock` on `~/.local/state/model-buddy/refresh-<harness>.lock` (exiting `0` immediately if locked), runs `FetchQuota()`, and atomically writes `usage/<harness>.json` (preserving active in-flight reservations). |
+| `model-buddy _shim claude-statusline` | *(internal)* | Reads Claude Code statusline JSON from `stdin` and atomically writes `usage/claude-code.json` (preserving active in-flight reservations). |
 
 ### 7.2 `model-buddy pick` Input Ergonomics, Formats & JSON Schema
 
@@ -730,7 +729,7 @@ type ClassifyResult struct {
 - **In-flight reservation lifecycle tests:**
   - Per-lane default `reserve_ttl` (`hard=15m`, `everyday=8m`, `quick=2m`, custom=`10m`) applied when `--ttl` is omitted, and config validation rejects non-positive/invalid `reserve_ttl`.
   - `model-buddy release <reservation_id>` removes the reservation atomically under `flock` and is idempotent on already-released or unknown IDs (exit `0`).
-  - Snapshot deduplication & auto-prune: reservations with `created_at <= snapshot.fetched_at` are ignored during effective usage computation and pruned when newer telemetry arrives, preventing double-counting.
+  - Persistence across telemetry updates: saving a newer quota snapshot (e.g., `IngestStatusline` 100ms after `Add`, `_refresh`, Codex JSONL reads, or custom `usage_cmd`) never deletes or ignores active reservations (`created_at <= snapshot.fetched_at`); reservations remain counted until explicitly released via `model-buddy release <id>` or expired past `expires_at`.
 - **Live-catalog model drift validation tests:**
   - With a non-empty cached discovered catalog, candidates missing from both discovered catalog and `extra_models` are skipped (recorded in `skipped[]` + `PickResult.Warnings`) and flagged in `model-buddy status` warnings.
   - Candidates listed in `extra_models` pass validation even if absent from discovered catalog.

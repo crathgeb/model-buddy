@@ -168,8 +168,8 @@ func (a *AntigravityAdapter) DiscoverModels(ctx context.Context) ([]ModelSpec, [
 	return models, pools, nil
 }
 
-// FetchQuota performs a live `agy usage --json` fetch, atomically updates the
-// usage cache, and prunes superseded in-flight reservations.
+// FetchQuota performs a live `agy usage --json` fetch and atomically updates the
+// usage cache.
 func (a *AntigravityAdapter) FetchQuota(ctx context.Context) ([]PoolSnapshot, error) {
 	out, err := a.runCmd(ctx, "usage", "--json")
 	if err != nil {
@@ -189,14 +189,6 @@ func (a *AntigravityAdapter) FetchQuota(ctx context.Context) ([]PoolSnapshot, er
 	}
 	if err := SaveUsageCache(a.Paths, cache); err != nil {
 		return snaps, err
-	}
-
-	if a.Inflight != nil {
-		poolsFetched := make(map[string]time.Time, len(snaps))
-		for _, s := range snaps {
-			poolsFetched[s.PoolID] = fetchedAt
-		}
-		_, _ = a.Inflight.PruneSuperseded(a.ID(), poolsFetched)
 	}
 
 	return snaps, nil

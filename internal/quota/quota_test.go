@@ -190,33 +190,47 @@ func TestOptionCPacingEdgeCases(t *testing.T) {
 		}
 	})
 
-	// In-flight weighting with snapshot deduplication.
-	t.Run("in-flight weighting deduplicates against snapshot fetched_at", func(t *testing.T) {
-		fetchedAt := now.Add(-2 * time.Minute)
+	// In-flight weighting counts ALL active reservations regardless of snapshot fetched_at.
+	t.Run("in-flight weighting counts active reservations before and after snapshot fetched_at", func(t *testing.T) {
+		fetchedAt := now.Add(-100 * time.Millisecond)
 		reservations := []store.Reservation{
-			// Superseded (created_at <= fetched_at): ignored
-			{ID: "res_old", Harness: "claude-code", Pool: "claude-main", CreatedAt: fetchedAt.Add(-1 * time.Minute), ExpiresAt: now.Add(10 * time.Minute)},
-			// Active after fetch: counted (+1.5% weekly, +4% burst each)
-			{ID: "res_1", Harness: "claude-code", Pool: "claude-main", CreatedAt: fetchedAt.Add(30 * time.Second), ExpiresAt: now.Add(10 * time.Minute)},
-			{ID: "res_2", Harness: "claude-code", Pool: "claude-main", CreatedAt: fetchedAt.Add(60 * time.Second), ExpiresAt: now.Add(10 * time.Minute)},
+			// Created before newer telemetry arrived (created_at <= fetched_at): MUST still be counted!
+			{ID: "res_before_snap", Harness: "claude-code", Pool: "claude-main", CreatedAt: fetchedAt.Add(-100 * time.Millisecond), ExpiresAt: now.Add(10 * time.Minute)},
+			// Created at exact snapshot timestamp (created_at == fetched_at): MUST still be counted!
+			{ID: "res_equal_snap", Harness: "claude-code", Pool: "claude-main", CreatedAt: fetchedAt, ExpiresAt: now.Add(10 * time.Minute)},
+			// Created after snapshot timestamp: counted
+			{ID: "res_after_snap", Harness: "claude-code", Pool: "claude-main", CreatedAt: fetchedAt.Add(50 * time.Millisecond), ExpiresAt: now.Add(10 * time.Minute)},
+			// Expired reservation: NOT counted
+			{ID: "res_expired", Harness: "claude-code", Pool: "claude-main", CreatedAt: now.Add(-20 * time.Minute), ExpiresAt: now.Add(-1 * time.Second)},
 		}
-		st := Evaluate(harness.PoolSnapshot{
+		snap := harness.PoolSnapshot{
 			HarnessID:     "claude-code",
 			PoolID:        "claude-main",
-			WeeklyUsedPct: 72,
+			WeeklyUsedPct: 70.5,
 			WeeklyResetAt: resetIn(3.5),
 			Burst5hPct:    10,
 			FetchedAt:     fetchedAt,
 			Source:        "claude-statusline",
-		}, now, reservations)
-		if st.InFlightCount != 2 {
-			t.Fatalf("InFlightCount = %d, want 2", st.InFlightCount)
 		}
-		if st.EffectiveWeekly != 75.0 || st.EffectiveBurst5h != 18.0 {
-			t.Fatalf("effective = (%.1f%%, %.1f%%), want (75.0%%, 18.0%%)", st.EffectiveWeekly, st.EffectiveBurst5h)
+		st := Evaluate(snap, now, reservations)
+		if st.InFlightCount != 3 {
+			t.Fatalf("InFlightCount = %d, want 3 (all non-expired regardless of FetchedAt)", st.InFlightCount)
+		}
+		if st.EffectiveWeekly != 75.0 || st.EffectiveBurst5h != 22.0 {
+			t.Fatalf("effective = (%.1f%%, %.1f%%), want (75.0%%, 22.0%%)", st.EffectiveWeekly, st.EffectiveBurst5h)
 		}
 		if st.Level != LevelReserve {
 			t.Fatalf("level = %q, want %q", st.Level, LevelReserve)
+		}
+
+		// Once clock advances past ExpiresAt, active count drops to 0.
+		afterExpiry := now.Add(11 * time.Minute)
+		stExpired := Evaluate(snap, afterExpiry, reservations)
+		if stExpired.InFlightCount != 0 {
+			t.Fatalf("InFlightCount after expiry = %d, want 0", stExpired.InFlightCount)
+		}
+		if stExpired.EffectiveWeekly != 70.5 || stExpired.EffectiveBurst5h != 10.0 {
+			t.Fatalf("effective after expiry = (%.1f%%, %.1f%%), want (70.5%%, 10.0%%)", stExpired.EffectiveWeekly, stExpired.EffectiveBurst5h)
 		}
 	})
 

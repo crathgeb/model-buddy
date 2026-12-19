@@ -308,8 +308,8 @@ type ClaudeStatuslinePayload struct {
 	} `json:"rate_limits"`
 }
 
-// IngestStatusline parses Claude Code statusLine JSON stdin, atomically updates
-// ~/.local/state/model-buddy/usage/claude-code.json, and prunes superseded reservations.
+// IngestStatusline parses Claude Code statusLine JSON stdin and atomically updates
+// ~/.local/state/model-buddy/usage/claude-code.json.
 func (c *ClaudeCodeAdapter) IngestStatusline(stdin []byte) error {
 	var payload ClaudeStatuslinePayload
 	if err := json.Unmarshal(stdin, &payload); err != nil {
@@ -366,16 +366,7 @@ func (c *ClaudeCodeAdapter) IngestStatusline(stdin []byte) error {
 		ObservedModelID: observedModel,
 		Pools:           []PoolSnapshot{snap},
 	}
-	if err := SaveUsageCache(c.Paths, cache); err != nil {
-		return err
-	}
-
-	if c.Inflight != nil {
-		_, _ = c.Inflight.PruneSuperseded(c.ID(), map[string]time.Time{
-			ClaudePoolID: now,
-		})
-	}
-	return nil
+	return SaveUsageCache(c.Paths, cache)
 }
 
 // ClaudeSetupResult describes the result of `model-buddy setup claude-code`.

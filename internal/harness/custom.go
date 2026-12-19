@@ -201,8 +201,8 @@ func (c *CustomShellAdapter) DiscoverModels(ctx context.Context) ([]ModelSpec, [
 	return models, pools, nil
 }
 
-// FetchQuota executes usage_cmd, parses standard JSON usage snapshots, saves to
-// usage/<id>.json, and prunes superseded in-flight reservations.
+// FetchQuota executes usage_cmd, parses standard JSON usage snapshots, and saves
+// them to usage/<id>.json.
 func (c *CustomShellAdapter) FetchQuota(ctx context.Context) ([]PoolSnapshot, error) {
 	if c.usageCmd == "" {
 		return []PoolSnapshot{c.failOpenSnapshot()}, nil
@@ -224,14 +224,6 @@ func (c *CustomShellAdapter) FetchQuota(ctx context.Context) ([]PoolSnapshot, er
 		FetchedAt: fetchedAt,
 		Pools:     snaps,
 	})
-
-	if c.Inflight != nil {
-		poolsFetched := make(map[string]time.Time, len(snaps))
-		for _, s := range snaps {
-			poolsFetched[s.PoolID] = fetchedAt
-		}
-		_, _ = c.Inflight.PruneSuperseded(c.id, poolsFetched)
-	}
 
 	return snaps, nil
 }

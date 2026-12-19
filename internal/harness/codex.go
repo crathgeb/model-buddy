@@ -193,18 +193,13 @@ func (c *CodexAdapter) FetchQuota(_ context.Context) ([]PoolSnapshot, error) {
 		Stale:          false,
 	}
 
-	// Persist raw parsed observation to usage cache and prune superseded reservations.
+	// Persist raw parsed observation to usage cache.
 	_ = SaveUsageCache(c.Paths, UsageCache{
 		HarnessID:       c.ID(),
 		FetchedAt:       snap.FetchedAt,
 		ObservedModelID: observedModel,
 		Pools:           []PoolSnapshot{snap},
 	})
-	if c.Inflight != nil {
-		_, _ = c.Inflight.PruneSuperseded(c.ID(), map[string]time.Time{
-			CodexPoolID: snap.FetchedAt,
-		})
-	}
 
 	// Roll over expired windows so fresh windows are never falsely blocked.
 	if snap.WeeklyResetAt != nil {

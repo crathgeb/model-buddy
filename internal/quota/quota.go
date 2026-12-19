@@ -55,7 +55,7 @@ type PoolState struct {
 }
 
 // Evaluate computes the Option C PoolState for snapshot s at time now, incorporating
-// active non-superseded in-flight reservations.
+// all active (non-expired) in-flight reservations for the pool.
 func Evaluate(s harness.PoolSnapshot, now time.Time, reservations []store.Reservation) PoolState {
 	now = now.UTC()
 
@@ -90,7 +90,7 @@ func Evaluate(s harness.PoolSnapshot, now time.Time, reservations []store.Reserv
 		burstReset = nil
 	}
 
-	inFlight := store.CountActiveForPool(reservations, s.HarnessID, s.PoolID, now, s.FetchedAt, s.Source)
+	inFlight := store.CountActiveForPool(reservations, s.HarnessID, s.PoolID, now)
 	effWeekly := clamp(weeklyUsed+float64(inFlight)*InFlightWeeklyWeightPct, 0, 100)
 	effBurst := clamp(burstUsed+float64(inFlight)*InFlightBurstWeightPct, 0, 100)
 
