@@ -187,7 +187,7 @@ func TestGetIndexAndEmbeddedAssets(t *testing.T) {
 		t.Fatalf("GET / Content-Type = %q, want text/html", ct)
 	}
 	body := rec.Body.String()
-	for _, needle := range []string{`data-mode="dark"`, "model-buddy", "/assets/app.css", "/assets/app.js", "Routing Lanes", "Quota Policy", "Decision Making", "Try It Out"} {
+	for _, needle := range []string{`data-mode="dark"`, "model-buddy", "/assets/app.css", "/assets/app.js", "Routing Lanes", "Quota Policy", "Decision Making", "Try It Out", "Audit Log", "Step 01 of 06"} {
 		if !strings.Contains(body, needle) {
 			t.Errorf("GET / body missing expected marker %q", needle)
 		}
@@ -216,8 +216,8 @@ func TestGetIndexAndEmbeddedAssets(t *testing.T) {
 	if recJS.Code != http.StatusOK {
 		t.Fatalf("GET /assets/app.js status = %d, want 200", recJS.Code)
 	}
-	if !strings.Contains(recJS.Body.String(), "/api/simulate") {
-		t.Errorf("app.js missing /api/simulate wiring")
+	if !strings.Contains(recJS.Body.String(), "/api/simulate") || !strings.Contains(recJS.Body.String(), "/api/audit") {
+		t.Errorf("app.js missing /api/simulate or /api/audit wiring")
 	}
 
 	// Unknown route -> 404
@@ -619,9 +619,12 @@ func TestSimulateEndpointZeroInflightSideEffects(t *testing.T) {
 		t.Fatalf("POST /api/simulate invalid policy status = %d, want 400", badRec.Code)
 	}
 
-	// Final double-check: inflight.json still does not exist.
+	// Final double-check: inflight.json and audit.jsonl still do not exist.
 	if _, err := os.Stat(env.paths.InflightFile()); !os.IsNotExist(err) {
 		t.Fatalf("inflight.json was unexpectedly created during simulation tests")
+	}
+	if _, err := os.Stat(env.paths.AuditFile()); !os.IsNotExist(err) {
+		t.Fatalf("audit.jsonl was unexpectedly created during simulation tests")
 	}
 }
 
@@ -653,6 +656,7 @@ func TestOriginCSRFGuard(t *testing.T) {
 		{http.MethodPost, "/api/system-one/kev/install", `{}`},
 		{http.MethodPost, "/api/system-one/kev/start", `{}`},
 		{http.MethodDelete, "/api/system-one/kev", ``},
+		{http.MethodDelete, "/api/audit", ``},
 		{http.MethodDelete, "/api/config", ``},
 	}
 
@@ -1135,5 +1139,152 @@ func TestHarnessSetupEndpointsLifecycleAndErrors(t *testing.T) {
 	sl, _ := finalSettings["statusLine"].(map[string]any)
 	if sl["command"] != "/usr/local/bin/my-statusline" {
 		t.Fatalf("upstream command not restored: %+v", sl)
+	}
+}
+
+func TestAuditEndpointsGetFilterAndDelete(t *testing.T) {
+	env := newTestEnv(t)
+
+	// 1. Empty state GET /api/audit.
+	rec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/audit", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/audit empty status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var emptyResp store.AuditListResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &emptyResp); err != nil {
+		t.Fatalf("decode empty GET /api/audit: %v", err)
+	}
+	if emptyResp.Total != 0 || emptyResp.Filtered != 0 || len(emptyResp.Entries) != 0 {
+		t.Fatalf("unexpected empty audit response: %+v", emptyResp)
+	}
+
+	// 2. Seed audit entries and verify GET /api/audit filters & summary.
+	auditStore := store.NewAuditStore(env.paths)
+	auditStore.Now = func() time.Time { return env.now }
+
+	_, err := auditStore.Append(store.AuditEntry{
+		Timestamp:   env.now.Add(-2 * time.Minute),
+		DurationMS:  5,
+		Prompt:      "Debug race condition in OAuth token refresh",
+		QuotaPolicy: "smart",
+		Lane:        "hard",
+		LaneName:    "Hard / Deep Work",
+		Classifier:  "deterministic",
+		MatchedTags: []string{"debug", "race condition"},
+		Harness:     "claude-code",
+		Model:       "opus",
+		Effort:      "high",
+		QuotaPool:   "claude-main",
+		Reason:      "Selected primary choice Claude Code · Claude Opus.",
+	})
+	if err != nil {
+		t.Fatalf("Append 1: %v", err)
+	}
+	_, err = auditStore.Append(store.AuditEntry{
+		Timestamp:   env.now.Add(-1 * time.Minute),
+		DurationMS:  8,
+		Prompt:      "Refactor billing handler and add unit tests",
+		QuotaPolicy: "smart",
+		Lane:        "everyday",
+		LaneName:    "Everyday Coding",
+		Classifier:  "deterministic",
+		MatchedTags: []string{"refactor", "unit test"},
+		Harness:     "antigravity",
+		Model:       "gemini-4-carbon",
+		Effort:      "medium",
+		QuotaPool:   "agy-gemini",
+		Reason:      "Stepped to fallback #2 because Claude Code was running hot.",
+		Skipped: []store.AuditSkippedCandidate{
+			{Rank: 1, Harness: "claude-code", Model: "sonnet", Effort: "medium", QuotaPool: "claude-main", Reason: "running hot"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Append 2: %v", err)
+	}
+	_, err = auditStore.Append(store.AuditEntry{
+		Timestamp:   env.now,
+		DurationMS:  3,
+		Prompt:      "Quick grep lookup",
+		QuotaPolicy: "smart",
+		Lane:        "quick",
+		LaneName:    "Quick & Light",
+		Classifier:  "deterministic",
+		MatchedTags: []string{"grep"},
+		Error:       "no_eligible_fallback: all harnesses excluded",
+	})
+	if err != nil {
+		t.Fatalf("Append 3: %v", err)
+	}
+
+	// Unfiltered GET /api/audit.
+	popRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(popRec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/audit", nil))
+	if popRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/audit populated status = %d, want 200", popRec.Code)
+	}
+	var popResp store.AuditListResult
+	if err := json.Unmarshal(popRec.Body.Bytes(), &popResp); err != nil {
+		t.Fatalf("decode populated GET /api/audit: %v", err)
+	}
+	if popResp.Total != 3 || popResp.Filtered != 3 || len(popResp.Entries) != 3 {
+		t.Fatalf("unexpected populated audit counts: total=%d filtered=%d len=%d", popResp.Total, popResp.Filtered, len(popResp.Entries))
+	}
+	if popResp.Summary.Fallbacks != 1 || popResp.Summary.Errors != 1 || popResp.Summary.ByHarness["claude-code"] != 1 || popResp.Summary.ByHarness["antigravity"] != 1 {
+		t.Fatalf("unexpected audit summary: %+v", popResp.Summary)
+	}
+	if popResp.Entries[0].Lane != "quick" || popResp.Entries[2].Lane != "hard" {
+		t.Fatalf("expected newest-first order, got lanes [%s, %s, %s]", popResp.Entries[0].Lane, popResp.Entries[1].Lane, popResp.Entries[2].Lane)
+	}
+
+	// Filtered GET /api/audit?lane=everyday&harness=antigravity&q=billing&limit=5.
+	fltRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(fltRec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/audit?lane=everyday&harness=antigravity&q=billing&limit=5", nil))
+	if fltRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/audit filtered status = %d, want 200", fltRec.Code)
+	}
+	var fltResp store.AuditListResult
+	if err := json.Unmarshal(fltRec.Body.Bytes(), &fltResp); err != nil {
+		t.Fatalf("decode filtered GET /api/audit: %v", err)
+	}
+	if fltResp.Total != 3 || fltResp.Filtered != 1 || len(fltResp.Entries) != 1 || fltResp.Entries[0].Model != "gemini-4-carbon" {
+		t.Fatalf("unexpected filtered audit response: %+v", fltResp)
+	}
+
+	// Invalid limit -> 400.
+	badLimitRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(badLimitRec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/audit?limit=abc", nil))
+	if badLimitRec.Code != http.StatusBadRequest {
+		t.Fatalf("GET /api/audit invalid limit status = %d, want 400", badLimitRec.Code)
+	}
+
+	// 3. Cross-origin DELETE /api/audit -> 403 Forbidden and data remains intact.
+	crossDel := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:4317/api/audit", nil)
+	crossDel.Header.Set("Origin", "http://evil.example")
+	crossRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(crossRec, crossDel)
+	if crossRec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin DELETE /api/audit status = %d, want 403", crossRec.Code)
+	}
+
+	// 4. Same-origin DELETE /api/audit -> 200 {ok:true} and clears log.
+	okDel := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:4317/api/audit", nil)
+	okDel.Header.Set("Origin", "http://127.0.0.1:4317")
+	okRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(okRec, okDel)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("same-origin DELETE /api/audit status = %d, want 200: %s", okRec.Code, okRec.Body.String())
+	}
+	var delResp map[string]bool
+	if err := json.Unmarshal(okRec.Body.Bytes(), &delResp); err != nil || !delResp["ok"] {
+		t.Fatalf("unexpected DELETE /api/audit body: %s", okRec.Body.String())
+	}
+
+	afterRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(afterRec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/audit", nil))
+	var afterResp store.AuditListResult
+	_ = json.Unmarshal(afterRec.Body.Bytes(), &afterResp)
+	if afterResp.Total != 0 || len(afterResp.Entries) != 0 {
+		t.Fatalf("expected empty audit log after DELETE, got %+v", afterResp)
 	}
 }

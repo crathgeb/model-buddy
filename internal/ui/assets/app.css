@@ -154,7 +154,7 @@ code {
 .hidden { display: none !important; }
 
 /* ==========================================================================
-   COMMITTED DARK TOP SHELL & SEGMENTED 01-05 STEP RAIL
+   COMMITTED DARK TOP SHELL & SEGMENTED 01-06 STEP RAIL
    ========================================================================== */
 .topbar {
   position: sticky;
@@ -278,7 +278,7 @@ code {
   cursor: not-allowed;
 }
 
-/* Segmented 01-05 Step Index Rail */
+/* Segmented 01-06 Step Index Rail */
 .stepper-wrap {
   border-top: 1px solid var(--shell-border);
   background: var(--shell-bg);
@@ -289,7 +289,7 @@ code {
   margin: 0 auto;
   padding: 0 24px;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
 .step-tab {
@@ -1855,6 +1855,281 @@ code {
 }
 
 /* ==========================================================================
+   STEP 6: AUDIT LOG (SUMMARY/FILTER BAND + MASTER/DETAIL ROUTING SLIP)
+   ========================================================================== */
+.audit-toolbar-panel {
+  margin-bottom: 16px;
+}
+
+.audit-summary-band {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-well);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.audit-summary-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.audit-total-label {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.audit-filter-band {
+  padding: 12px 16px;
+  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.audit-search-wrap {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.audit-search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.audit-search-input {
+  width: 100%;
+  background: var(--surface-well);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: 0.8125rem;
+  padding: 6px 10px 6px 30px;
+  transition: border-color 0.12s ease;
+}
+
+.audit-search-input::placeholder {
+  color: var(--muted);
+}
+
+.audit-search-input:hover {
+  border-color: var(--border-strong);
+}
+
+.audit-search-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.audit-filter-select {
+  width: auto;
+  min-width: 144px;
+}
+
+.audit-filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.audit-clear-area {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-danger-outline {
+  background: var(--danger-soft);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+  border-radius: var(--r-md);
+  padding: 6px 11px;
+  font-size: 0.78125rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--primary-fg);
+}
+
+.btn-danger-outline:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+#auditRefreshBtn.is-refreshing .icon {
+  animation: ap-spin 0.8s linear infinite;
+}
+
+.audit-master-list {
+  max-height: 680px;
+  overflow-y: auto;
+}
+
+.audit-row {
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.audit-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.audit-row-time {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.6875rem;
+  color: var(--muted);
+}
+
+.audit-row-flags {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.audit-row-prompt {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.audit-row-prompt.muted {
+  color: var(--muted);
+  font-style: italic;
+  font-weight: 400;
+}
+
+.audit-row-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.audit-row-model {
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.audit-req-band {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-well);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.audit-req-band .sub-label {
+  margin-bottom: 0;
+}
+
+.audit-req-prompt {
+  margin: 0;
+  font-size: 0.90625rem;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.48;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 72ch;
+}
+
+.audit-req-prompt.muted {
+  color: var(--muted);
+  font-style: italic;
+  font-weight: 400;
+}
+
+.audit-req-flags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.audit-empty-panel {
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.audit-empty-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.audit-empty-desc {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+  max-width: 64ch;
+  text-wrap: pretty;
+}
+
+.audit-empty-cmd {
+  margin-top: 4px;
+  padding: 9px 12px;
+  background: var(--surface-well);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* ==========================================================================
    WIZARD FOOTER & TOAST
    ========================================================================== */
 .wizard-footer {
@@ -1980,6 +2255,8 @@ code {
   .fb-row select[data-fb-effort] { grid-column: 1 / 4; }
   .fb-row .fb-actions { grid-column: 4 / 5; grid-row: 1 / 2; }
   .brand-sub { display: none; }
+  .audit-filter-select { flex: 1 1 140px; }
+  .audit-filter-actions { width: 100%; justify-content: flex-end; margin-left: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1989,7 +2266,8 @@ code {
     scroll-behavior: auto !important;
   }
   .listening-dot,
-  .harness-refresh-btn.is-refreshing .icon {
+  .harness-refresh-btn.is-refreshing .icon,
+  #auditRefreshBtn.is-refreshing .icon {
     animation: none;
   }
 }

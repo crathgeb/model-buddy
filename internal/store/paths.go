@@ -60,6 +60,14 @@ func (p Paths) InflightLockFile() string {
 	return filepath.Join(p.StateDir, "inflight.lock")
 }
 
+func (p Paths) AuditFile() string {
+	return filepath.Join(p.StateDir, "audit.jsonl")
+}
+
+func (p Paths) AuditLockFile() string {
+	return filepath.Join(p.StateDir, "audit.lock")
+}
+
 func (p Paths) RefreshLockFile(harnessID string) string {
 	return filepath.Join(p.StateDir, fmt.Sprintf("refresh-%s.lock", harnessID))
 }
