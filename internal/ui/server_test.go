@@ -242,6 +242,12 @@ func TestGetIndexAndEmbeddedAssets(t *testing.T) {
 	if strings.Contains(cssBody, `[data-mode="dark"]`) || strings.Contains(cssBody, "#f25c2a") {
 		t.Errorf("app.css should not contain superseded Atelier Press tokens")
 	}
+	if !strings.Contains(cssBody, ".btn.sidebar-close-btn {\n  display: none;\n  margin-left: auto;\n}") {
+		t.Errorf("app.css must hide .btn.sidebar-close-btn by default on desktop to beat .btn specificity")
+	}
+	if !strings.Contains(cssBody, "  .btn.sidebar-close-btn {\n    display: inline-flex;\n  }") {
+		t.Errorf("app.css must show .btn.sidebar-close-btn inside the mobile media query")
+	}
 
 	// GET /assets/app.js
 	recJS := httptest.NewRecorder()

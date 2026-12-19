@@ -182,7 +182,7 @@ summary:focus-visible,
   display: none;
 }
 
-.sidebar-close-btn {
+.btn.sidebar-close-btn {
   display: none;
   margin-left: auto;
 }
@@ -2851,7 +2851,7 @@ summary:focus-visible,
     transform: translateX(0);
   }
 
-  .sidebar-close-btn {
+  .btn.sidebar-close-btn {
     display: inline-flex;
   }
 
