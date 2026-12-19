@@ -445,6 +445,89 @@ func TestSetupClaudeCodeChainingBackupAndUninstall(t *testing.T) {
 	}
 }
 
+func TestClaudeCodeIsStatuslineInstalledAndQuotaWarnings(t *testing.T) {
+	paths := testPaths(t)
+	tmpDir := t.TempDir()
+	settingsPath := filepath.Join(tmpDir, "settings.json")
+
+	cc := NewClaudeCodeAdapter(paths, nil)
+	cc.ClaudeSettingsPath = settingsPath
+	cc.SelfBinary = "/usr/local/bin/model-buddy"
+
+	// 1. Missing settings.json -> not installed, missing-telemetry warning.
+	if cc.IsStatuslineInstalled() {
+		t.Fatalf("expected IsStatuslineInstalled=false when settings.json does not exist")
+	}
+	res, err := cc.FetchQuotaWithMode(context.Background(), QuotaModeSWR)
+	if err != nil {
+		t.Fatalf("FetchQuotaWithMode before install: %v", err)
+	}
+	wantMissing := "claude-code quota telemetry missing; run 'model-buddy setup claude-code'"
+	if len(res.Warnings) != 1 || res.Warnings[0] != wantMissing {
+		t.Fatalf("warnings before install = %v, want [%q]", res.Warnings, wantMissing)
+	}
+
+	// 2. Unrelated upstream statusLine -> still not installed, missing-telemetry warning.
+	origSettings := map[string]any{
+		"statusLine": map[string]any{
+			"type":    "command",
+			"command": "/usr/local/bin/custom-statusline",
+		},
+	}
+	if err := store.AtomicWriteJSON(settingsPath, origSettings, 0600); err != nil {
+		t.Fatalf("write settings.json: %v", err)
+	}
+	if cc.IsStatuslineInstalled() {
+		t.Fatalf("expected IsStatuslineInstalled=false with unrelated statusLine command")
+	}
+	res, err = cc.FetchQuotaWithMode(context.Background(), QuotaModeSWR)
+	if err != nil {
+		t.Fatalf("FetchQuotaWithMode with unrelated statusLine: %v", err)
+	}
+	if len(res.Warnings) != 1 || res.Warnings[0] != wantMissing {
+		t.Fatalf("warnings with unrelated statusLine = %v, want [%q]", res.Warnings, wantMissing)
+	}
+
+	// 3. After SetupStatusline(false) -> installed=true, waiting-for-prompt warning.
+	setupRes, err := cc.SetupStatusline(false)
+	if err != nil {
+		t.Fatalf("SetupStatusline(false): %v", err)
+	}
+	if setupRes.Action != "installed" {
+		t.Fatalf("setup action = %q, want installed", setupRes.Action)
+	}
+	if !cc.IsStatuslineInstalled() {
+		t.Fatalf("expected IsStatuslineInstalled=true after SetupStatusline(false)")
+	}
+	res, err = cc.FetchQuotaWithMode(context.Background(), QuotaModeSWR)
+	if err != nil {
+		t.Fatalf("FetchQuotaWithMode after install: %v", err)
+	}
+	wantInstalled := "claude-code telemetry shim installed; run any Claude Code prompt to record live quota"
+	if len(res.Warnings) != 1 || res.Warnings[0] != wantInstalled {
+		t.Fatalf("warnings after install = %v, want [%q]", res.Warnings, wantInstalled)
+	}
+
+	// 4. After SetupStatusline(true) -> installed=false, warning reverts to missing-telemetry.
+	unRes, err := cc.SetupStatusline(true)
+	if err != nil {
+		t.Fatalf("SetupStatusline(true): %v", err)
+	}
+	if unRes.Action != "uninstalled" {
+		t.Fatalf("uninstall action = %q, want uninstalled", unRes.Action)
+	}
+	if cc.IsStatuslineInstalled() {
+		t.Fatalf("expected IsStatuslineInstalled=false after SetupStatusline(true)")
+	}
+	res, err = cc.FetchQuotaWithMode(context.Background(), QuotaModeSWR)
+	if err != nil {
+		t.Fatalf("FetchQuotaWithMode after uninstall: %v", err)
+	}
+	if len(res.Warnings) != 1 || res.Warnings[0] != wantMissing {
+		t.Fatalf("warnings after uninstall = %v, want [%q]", res.Warnings, wantMissing)
+	}
+}
+
 func jsonNumber(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)

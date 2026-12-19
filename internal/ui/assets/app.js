@@ -17,7 +17,8 @@
     chevronUp: `<svg width="13" height="13" ${SVG_ATTR}><path d="M4 10l4-4 4 4"/></svg>`,
     chevronDown: `<svg width="13" height="13" ${SVG_ATTR}><path d="M4 6l4 4 4-4"/></svg>`,
     sun: `<svg width="14" height="14" ${SVG_ATTR}><circle cx="8" cy="8" r="2.75"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/></svg>`,
-    moon: `<svg width="14" height="14" ${SVG_ATTR}><path d="M13 9.7A5.4 5.4 0 0 1 6.3 3a5.4 5.4 0 1 0 6.7 6.7Z"/></svg>`
+    moon: `<svg width="14" height="14" ${SVG_ATTR}><path d="M13 9.7A5.4 5.4 0 0 1 6.3 3a5.4 5.4 0 1 0 6.7 6.7Z"/></svg>`,
+    terminal: `<svg width="13" height="13" ${SVG_ATTR}><path d="M3 5l3.5 3L3 11"/><path d="M8.5 11H13"/></svg>`
   };
 
   // System One catalog (ready for M3 /api/system-one runtime install wiring)
@@ -100,6 +101,7 @@
     config: null,
     harnesses: [],
     refreshingHarnesses: new Set(),
+    setupBusyHarnesses: new Set(),
     systemOne: { active: '', models: [] },
     sysOneBusy: new Set(),
     quotaPools: [],
@@ -402,6 +404,79 @@
     }
   }
 
+  async function setupHarnessTelemetry(harnessId) {
+    if (state.setupBusyHarnesses.has(harnessId)) return;
+    state.setupBusyHarnesses.add(harnessId);
+    renderHarnesses();
+
+    try {
+      const data = await apiFetch(`/api/harnesses/${encodeURIComponent(harnessId)}/setup`, {
+        method: 'POST'
+      });
+      if (data && data.harness) {
+        const idx = state.harnesses.findIndex(h => h.id === harnessId);
+        if (idx >= 0) {
+          state.harnesses[idx] = data.harness;
+        } else {
+          state.harnesses.push(data.harness);
+        }
+      }
+
+      const name = (data && data.harness && data.harness.name) || getHarnessDisplayName(harnessId);
+      const setupRes = (data && data.setup) || {};
+      let msg;
+      if (setupRes.action === 'already_installed') {
+        msg = `${name} telemetry shim is already installed`;
+      } else {
+        const notes = [];
+        if (setupRes.backup_path) notes.push('backup saved');
+        if (setupRes.chained_upstream) notes.push('chained existing statusLine');
+        const suffix = notes.length ? ` (${notes.join(', ')})` : '';
+        msg = `${name} telemetry shim installed${suffix}`;
+      }
+      showToast(msg);
+      renderHarnesses();
+    } catch (err) {
+      showToast(`Telemetry setup failed: ${err.message}`, true);
+    } finally {
+      state.setupBusyHarnesses.delete(harnessId);
+      renderHarnesses();
+    }
+  }
+
+  async function uninstallHarnessTelemetry(harnessId) {
+    if (state.setupBusyHarnesses.has(harnessId)) return;
+    state.setupBusyHarnesses.add(harnessId);
+    renderHarnesses();
+
+    try {
+      const data = await apiFetch(`/api/harnesses/${encodeURIComponent(harnessId)}/setup`, {
+        method: 'DELETE'
+      });
+      if (data && data.harness) {
+        const idx = state.harnesses.findIndex(h => h.id === harnessId);
+        if (idx >= 0) {
+          state.harnesses[idx] = data.harness;
+        } else {
+          state.harnesses.push(data.harness);
+        }
+      }
+
+      const name = (data && data.harness && data.harness.name) || getHarnessDisplayName(harnessId);
+      const setupRes = (data && data.setup) || {};
+      const msg = setupRes.restored_upstream
+        ? `${name} telemetry shim uninstalled (restored previous statusLine)`
+        : `${name} telemetry shim uninstalled`;
+      showToast(msg);
+      renderHarnesses();
+    } catch (err) {
+      showToast(`Telemetry uninstall failed: ${err.message}`, true);
+    } finally {
+      state.setupBusyHarnesses.delete(harnessId);
+      renderHarnesses();
+    }
+  }
+
   function sysOneBadgeClass(id) {
     switch (id) {
       case 'laya-onnx': return 'ok';
@@ -546,6 +621,8 @@
     state.harnesses.forEach(h => {
       const enabled = isHarnessEnabled(h.id);
       const isRefreshing = state.refreshingHarnesses.has(h.id);
+      const isSetupBusy = state.setupBusyHarnesses.has(h.id);
+      const setup = h.setup && h.setup.supported ? h.setup : null;
       const card = document.createElement('section');
       card.className = 'harness-panel' + (enabled ? '' : ' off');
       card.setAttribute('aria-label', `${h.name} harness configuration`);
@@ -586,9 +663,45 @@
       }).join('');
 
       const warnings = Array.isArray(h.warnings) ? h.warnings : [];
-      const warningsHtml = warnings.length
-        ? `<div class="harness-warnings">${warnings.map(w => `<div class="harness-warning-line">${escHtml(w)}</div>`).join('')}</div>`
-        : '';
+      let warningsHtml = '';
+      let setupBandHtml = '';
+
+      if (setup && !setup.installed) {
+        const installLabel = isSetupBusy ? 'Setting up...' : (setup.action_label || 'Set up telemetry');
+        const installBtnHtml = `<button type="button" class="btn-accent-outline harness-setup-btn" data-setup-install="${escHtml(h.id)}" ${isSetupBusy ? 'disabled' : ''} title="${escHtml(setup.description || 'Set up telemetry shim')}" aria-label="Set up telemetry for ${escHtml(h.name)}">${ICONS.terminal}<span>${escHtml(installLabel)}</span></button>`;
+        if (warnings.length) {
+          warningsHtml = `
+            <div class="harness-warnings has-action">
+              <div class="harness-warnings-list">
+                ${warnings.map(w => `<div class="harness-warning-line">${escHtml(w)}</div>`).join('')}
+              </div>
+              ${installBtnHtml}
+            </div>
+          `;
+        } else {
+          setupBandHtml = `
+            <div class="harness-setup-band">
+              <span class="harness-setup-note">Telemetry shim not installed</span>
+              ${installBtnHtml}
+            </div>
+          `;
+        }
+      } else {
+        if (warnings.length) {
+          warningsHtml = `<div class="harness-warnings">${warnings.map(w => `<div class="harness-warning-line">${escHtml(w)}</div>`).join('')}</div>`;
+        }
+        if (setup && setup.installed) {
+          const uninstallLabel = isSetupBusy ? 'Uninstalling...' : (setup.action_label || 'Uninstall shim');
+          setupBandHtml = `
+            <div class="harness-setup-band">
+              <div class="harness-setup-status">
+                <span class="pill ok">${ICONS.check}<span>Telemetry shim installed</span></span>
+              </div>
+              <button type="button" class="btn-secondary harness-setup-btn" data-setup-uninstall="${escHtml(h.id)}" ${isSetupBusy ? 'disabled' : ''} title="${escHtml(setup.description || 'Uninstall telemetry shim')}" aria-label="Uninstall telemetry shim for ${escHtml(h.name)}">${ICONS.x}<span>${escHtml(uninstallLabel)}</span></button>
+            </div>
+          `;
+        }
+      }
 
       const models = Array.isArray(h.models) ? h.models : [];
       const modelsHtml = models.length
@@ -616,6 +729,7 @@
         </div>
         ${poolsHtml}
         ${warningsHtml}
+        ${setupBandHtml}
         <div class="discovered-band">
           <div class="discovered-head">
             <span>Pulled from <code>${escHtml(h.discovery_cmd)}</code> (<span class="tabular">${models.length}</span> models · <span class="tabular">${escHtml(formatLastSynced(h.last_synced))}</span>)</span>
@@ -639,6 +753,18 @@
     grid.querySelectorAll('[data-refresh]').forEach(btn => {
       btn.onclick = () => {
         refreshHarness(btn.dataset.refresh);
+      };
+    });
+
+    grid.querySelectorAll('[data-setup-install]').forEach(btn => {
+      btn.onclick = () => {
+        setupHarnessTelemetry(btn.dataset.setupInstall);
+      };
+    });
+
+    grid.querySelectorAll('[data-setup-uninstall]').forEach(btn => {
+      btn.onclick = () => {
+        uninstallHarnessTelemetry(btn.dataset.setupUninstall);
       };
     });
   }

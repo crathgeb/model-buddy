@@ -55,11 +55,12 @@ const testAgyUsageJSON = `{
 }`
 
 type testEnv struct {
-	srv           *Server
-	paths         store.Paths
-	now           time.Time
-	discoverCalls atomic.Int32
-	usageCalls    atomic.Int32
+	srv                *Server
+	paths              store.Paths
+	claudeSettingsPath string
+	now                time.Time
+	discoverCalls      atomic.Int32
+	usageCalls         atomic.Int32
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -70,13 +71,14 @@ func newTestEnv(t *testing.T) *testEnv {
 			ConfigDir: filepath.Join(base, "cfg"),
 			StateDir:  filepath.Join(base, "state"),
 		},
-		now: time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC),
+		claudeSettingsPath: filepath.Join(base, "claude-settings.json"),
+		now:                time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC),
 	}
 
 	regFactory := func(p store.Paths, inflight *store.InflightStore, cfg *config.Config) *harness.Registry {
 		cc := harness.NewClaudeCodeAdapter(p, inflight)
 		cc.Now = func() time.Time { return env.now }
-		cc.ClaudeSettingsPath = filepath.Join(base, "missing-claude-settings.json")
+		cc.ClaudeSettingsPath = env.claudeSettingsPath
 
 		agy := harness.NewAntigravityAdapter(p, inflight)
 		agy.Now = func() time.Time { return env.now }
@@ -601,6 +603,8 @@ func TestOriginCSRFGuard(t *testing.T) {
 		{http.MethodPut, "/api/config", `{}`},
 		{http.MethodPost, "/api/simulate", `{}`},
 		{http.MethodPost, "/api/harnesses/antigravity/refresh", ``},
+		{http.MethodPost, "/api/harnesses/claude-code/setup", ``},
+		{http.MethodDelete, "/api/harnesses/claude-code/setup", ``},
 		{http.MethodPost, "/api/system-one/laya-onnx/install", `{}`},
 		{http.MethodDelete, "/api/system-one/laya-onnx", ``},
 		{http.MethodDelete, "/api/config", ``},
@@ -830,5 +834,173 @@ func TestSimulateWithSystemOneClassifierAndDegradation(t *testing.T) {
 	}
 	if degraded.Classifier != "deterministic" || degraded.ClassifierFallbackReason == "" {
 		t.Fatalf("expected deterministic fallback with reason, got %+v", degraded.PickResult)
+	}
+}
+
+func TestHarnessSetupEndpointsLifecycleAndErrors(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Seed an isolated temp Claude settings.json with an existing upstream statusLine.
+	origSettings := map[string]any{
+		"theme": "dark",
+		"statusLine": map[string]any{
+			"type":    "command",
+			"command": "/usr/local/bin/my-statusline",
+		},
+	}
+	if err := store.AtomicWriteJSON(env.claudeSettingsPath, origSettings, 0600); err != nil {
+		t.Fatalf("seed temp settings.json: %v", err)
+	}
+
+	// 1. GET /api/harnesses reports setup metadata without mutating settings.json.
+	getRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/api/harnesses", nil))
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/harnesses status = %d, want 200: %s", getRec.Code, getRec.Body.String())
+	}
+	var hResp HarnessesResponse
+	if err := json.Unmarshal(getRec.Body.Bytes(), &hResp); err != nil {
+		t.Fatalf("decode GET /api/harnesses: %v", err)
+	}
+	var ccView, agyView *HarnessView
+	for i := range hResp.Harnesses {
+		switch hResp.Harnesses[i].ID {
+		case harness.ClaudeHarnessID:
+			ccView = &hResp.Harnesses[i]
+		case harness.AgyHarnessID:
+			agyView = &hResp.Harnesses[i]
+		}
+	}
+	if ccView == nil || ccView.Setup == nil || !ccView.Setup.Supported || ccView.Setup.Installed {
+		t.Fatalf("expected claude-code setup supported=true installed=false, got %+v", ccView)
+	}
+	if agyView == nil || agyView.Setup != nil {
+		t.Fatalf("expected antigravity setup=nil, got %+v", agyView)
+	}
+
+	// 2. Cross-origin CSRF rejection (403) must block both POST and DELETE without mutating settings.json.
+	csrfPost := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/harnesses/claude-code/setup", nil)
+	csrfPost.Header.Set("Origin", "http://evil.example")
+	csrfPostRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(csrfPostRec, csrfPost)
+	if csrfPostRec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin POST setup status = %d, want 403", csrfPostRec.Code)
+	}
+
+	csrfDel := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:4317/api/harnesses/claude-code/setup", nil)
+	csrfDel.Header.Set("Origin", "https://evil.example:4317")
+	csrfDelRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(csrfDelRec, csrfDel)
+	if csrfDelRec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin DELETE setup status = %d, want 403", csrfDelRec.Code)
+	}
+
+	// 3. Unknown harness -> 404 JSON error.
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		req := httptest.NewRequest(method, "http://127.0.0.1:4317/api/harnesses/unknown-xyz/setup", nil)
+		req.Header.Set("Origin", "http://127.0.0.1:4317")
+		rec := httptest.NewRecorder()
+		env.srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s unknown harness setup status = %d, want 404", method, rec.Code)
+		}
+		var errBody map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil || errBody["error"] == "" {
+			t.Fatalf("%s unknown harness expected JSON error, got %s", method, rec.Body.String())
+		}
+	}
+
+	// 4. Unsupported harness (antigravity) -> 400 JSON error.
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		req := httptest.NewRequest(method, "http://127.0.0.1:4317/api/harnesses/antigravity/setup", nil)
+		req.Header.Set("Origin", "http://127.0.0.1:4317")
+		rec := httptest.NewRecorder()
+		env.srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s antigravity setup status = %d, want 400", method, rec.Code)
+		}
+		var errBody map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil || errBody["error"] == "" {
+			t.Fatalf("%s antigravity expected JSON error, got %s", method, rec.Body.String())
+		}
+	}
+
+	// 5. POST /api/harnesses/claude-code/setup installs shim, creates backup, chains upstream, and updates HarnessView.
+	postReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/harnesses/claude-code/setup", nil)
+	postReq.Header.Set("Origin", "http://127.0.0.1:4317")
+	postRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST claude-code setup status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+
+	var installResp HarnessSetupResponse
+	if err := json.Unmarshal(postRec.Body.Bytes(), &installResp); err != nil {
+		t.Fatalf("decode POST setup response: %v", err)
+	}
+	if !installResp.OK {
+		t.Fatalf("expected ok=true, got false")
+	}
+	if installResp.Setup.Action != "installed" || installResp.Setup.ChainedUpstream != "/usr/local/bin/my-statusline" || installResp.Setup.BackupPath == "" {
+		t.Fatalf("unexpected setup result: %+v", installResp.Setup)
+	}
+	if installResp.Harness.ID != harness.ClaudeHarnessID || installResp.Harness.Setup == nil || !installResp.Harness.Setup.Installed {
+		t.Fatalf("expected updated harness with setup.installed=true, got %+v", installResp.Harness)
+	}
+	wantInstalledWarn := "claude-code telemetry shim installed; run any Claude Code prompt to record live quota"
+	foundInstalledWarn := false
+	for _, w := range installResp.Harness.Warnings {
+		if w == wantInstalledWarn {
+			foundInstalledWarn = true
+		}
+	}
+	if !foundInstalledWarn {
+		t.Fatalf("expected installed warning %q, got %v", wantInstalledWarn, installResp.Harness.Warnings)
+	}
+
+	// 6. DELETE /api/harnesses/claude-code/setup cleanly uninstalls shim and restores upstream.
+	delReq := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:4317/api/harnesses/claude-code/setup", nil)
+	delReq.Header.Set("Origin", "http://localhost:4317")
+	delRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("DELETE claude-code setup status = %d, want 200: %s", delRec.Code, delRec.Body.String())
+	}
+
+	var uninstallResp HarnessSetupResponse
+	if err := json.Unmarshal(delRec.Body.Bytes(), &uninstallResp); err != nil {
+		t.Fatalf("decode DELETE setup response: %v", err)
+	}
+	if !uninstallResp.OK {
+		t.Fatalf("expected ok=true on uninstall, got false")
+	}
+	if uninstallResp.Setup.Action != "uninstalled" || uninstallResp.Setup.RestoredUpstream != "/usr/local/bin/my-statusline" {
+		t.Fatalf("unexpected uninstall result: %+v", uninstallResp.Setup)
+	}
+	if uninstallResp.Harness.Setup == nil || uninstallResp.Harness.Setup.Installed {
+		t.Fatalf("expected setup.installed=false after uninstall, got %+v", uninstallResp.Harness.Setup)
+	}
+	wantMissingWarn := "claude-code quota telemetry missing; run 'model-buddy setup claude-code'"
+	foundMissingWarn := false
+	for _, w := range uninstallResp.Harness.Warnings {
+		if w == wantMissingWarn {
+			foundMissingWarn = true
+		}
+	}
+	if !foundMissingWarn {
+		t.Fatalf("expected missing warning %q after uninstall, got %v", wantMissingWarn, uninstallResp.Harness.Warnings)
+	}
+
+	// Verify temp settings.json preserved unrelated key and restored upstream statusLine.
+	var finalSettings map[string]any
+	if err := store.ReadJSON(env.claudeSettingsPath, &finalSettings); err != nil {
+		t.Fatalf("read final temp settings.json: %v", err)
+	}
+	if finalSettings["theme"] != "dark" {
+		t.Fatalf("unrelated key lost: %+v", finalSettings)
+	}
+	sl, _ := finalSettings["statusLine"].(map[string]any)
+	if sl["command"] != "/usr/local/bin/my-statusline" {
+		t.Fatalf("upstream command not restored: %+v", sl)
 	}
 }

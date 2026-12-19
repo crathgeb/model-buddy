@@ -271,7 +271,11 @@ func (c *ClaudeCodeAdapter) FetchQuotaWithMode(ctx context.Context, _ QuotaFetch
 		FromCache: true,
 	}
 	if len(snaps) > 0 && snaps[0].Source == "none" {
-		res.Warnings = append(res.Warnings, "claude-code quota telemetry missing; run 'model-buddy setup claude-code'")
+		if c.IsStatuslineInstalled() {
+			res.Warnings = append(res.Warnings, "claude-code telemetry shim installed; run any Claude Code prompt to record live quota")
+		} else {
+			res.Warnings = append(res.Warnings, "claude-code quota telemetry missing; run 'model-buddy setup claude-code'")
+		}
 	} else if len(snaps) > 0 && snaps[0].Stale {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("claude-code quota telemetry is stale (last updated %s)", snaps[0].FetchedAt.Format(time.RFC3339)))
 	}
@@ -382,6 +386,20 @@ type ClaudeSetupResult struct {
 	BackupPath       string `json:"backup_path,omitempty"`
 	ChainedUpstream  string `json:"chained_upstream,omitempty"`
 	RestoredUpstream string `json:"restored_upstream,omitempty"`
+}
+
+// IsStatuslineInstalled reports whether ~/.claude/settings.json currently
+// points statusLine.command at model-buddy's telemetry shim.
+func (c *ClaudeCodeAdapter) IsStatuslineInstalled() bool {
+	if c.ClaudeSettingsPath == "" {
+		return false
+	}
+	settings, _, existed, err := readSettingsMap(c.ClaudeSettingsPath)
+	if err != nil || !existed {
+		return false
+	}
+	cmd := extractStatusLineCmd(settings)
+	return isOurStatuslineCmd(cmd, c.Paths.ClaudeStatuslineShim())
 }
 
 // SetupStatusline non-destructively installs or uninstalls the Claude Code statusLine shim.

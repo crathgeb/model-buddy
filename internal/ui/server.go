@@ -79,6 +79,14 @@ type SaveConfigResponse struct {
 	YAML   string         `json:"yaml"`
 }
 
+// HarnessSetupView describes optional interactive telemetry setup for a harness.
+type HarnessSetupView struct {
+	Supported   bool   `json:"supported"`
+	Installed   bool   `json:"installed"`
+	ActionLabel string `json:"action_label,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
 // HarnessView is the per-harness payload returned by GET /api/harnesses and
 // POST /api/harnesses/{id}/refresh.
 type HarnessView struct {
@@ -91,6 +99,14 @@ type HarnessView struct {
 	Pools        []quota.PoolState   `json:"pools"`
 	Models       []harness.ModelSpec `json:"models"`
 	Warnings     []string            `json:"warnings"`
+	Setup        *HarnessSetupView   `json:"setup,omitempty"`
+}
+
+// HarnessSetupResponse is returned by POST and DELETE /api/harnesses/{id}/setup.
+type HarnessSetupResponse struct {
+	OK      bool                      `json:"ok"`
+	Setup   harness.ClaudeSetupResult `json:"setup"`
+	Harness HarnessView               `json:"harness"`
 }
 
 // HarnessesResponse is returned by GET /api/harnesses.
@@ -296,6 +312,8 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
 	mux.HandleFunc("GET /api/harnesses", s.handleGetHarnesses)
 	mux.HandleFunc("POST /api/harnesses/{id}/refresh", s.handleRefreshHarness)
+	mux.HandleFunc("POST /api/harnesses/{id}/setup", s.handleSetupHarness)
+	mux.HandleFunc("DELETE /api/harnesses/{id}/setup", s.handleUninstallHarnessSetup)
 	mux.HandleFunc("GET /api/quota", s.handleGetQuota)
 	mux.HandleFunc("POST /api/simulate", s.handleSimulate)
 	mux.HandleFunc("GET /api/system-one", s.handleGetSystemOne)
@@ -486,6 +504,66 @@ func (s *Server) handleRefreshHarness(w http.ResponseWriter, r *http.Request) {
 
 	view := s.buildHarnessView(r.Context(), adapter, cfg, activeRes, true)
 	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) handleSetupHarness(w http.ResponseWriter, r *http.Request) {
+	s.handleHarnessSetup(w, r, false)
+}
+
+func (s *Server) handleUninstallHarnessSetup(w http.ResponseWriter, r *http.Request) {
+	s.handleHarnessSetup(w, r, true)
+}
+
+func (s *Server) handleHarnessSetup(w http.ResponseWriter, r *http.Request, uninstall bool) {
+	harnessID := strings.TrimSpace(r.PathValue("id"))
+	if harnessID == "" {
+		writeJSONError(w, http.StatusNotFound, "missing harness id")
+		return
+	}
+
+	s.mu.Lock()
+	cfg, err := config.Load(s.configPath)
+	s.mu.Unlock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	inflight := store.NewInflightStore(s.paths)
+	inflight.Now = s.nowFn
+	activeRes, err := inflight.Active()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	reg := s.registryFactory(s.paths, inflight, cfg)
+	adapter, ok := reg.Get(harnessID)
+	if !ok {
+		writeJSONError(w, http.StatusNotFound, fmt.Sprintf("unknown harness %q", harnessID))
+		return
+	}
+
+	cc, ok := adapter.(*harness.ClaudeCodeAdapter)
+	if !ok {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("harness %q does not support interactive telemetry setup", harnessID))
+		return
+	}
+
+	s.mu.Lock()
+	setupRes, err := cc.SetupStatusline(uninstall)
+	s.mu.Unlock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	view := s.buildHarnessView(r.Context(), adapter, cfg, activeRes, false)
+	writeJSON(w, http.StatusOK, HarnessSetupResponse{
+		OK:      true,
+		Setup:   setupRes,
+		Harness: view,
+	})
 }
 
 func (s *Server) handleGetQuota(w http.ResponseWriter, r *http.Request) {
@@ -826,6 +904,25 @@ func (s *Server) buildHarnessView(
 		syncedStr = lastSynced.Format(time.RFC3339)
 	}
 
+	var setupView *HarnessSetupView
+	if cc, ok := adapter.(*harness.ClaudeCodeAdapter); ok {
+		if cc.IsStatuslineInstalled() {
+			setupView = &HarnessSetupView{
+				Supported:   true,
+				Installed:   true,
+				ActionLabel: "Uninstall shim",
+				Description: "StatusLine telemetry shim is installed in ~/.claude/settings.json.",
+			}
+		} else {
+			setupView = &HarnessSetupView{
+				Supported:   true,
+				Installed:   false,
+				ActionLabel: "Set up telemetry",
+				Description: "Non-destructively chains a statusLine shim in ~/.claude/settings.json with automatic backup.",
+			}
+		}
+	}
+
 	return HarnessView{
 		ID:           hID,
 		Name:         adapter.DisplayName(),
@@ -836,6 +933,7 @@ func (s *Server) buildHarnessView(
 		Pools:        pools,
 		Models:       models,
 		Warnings:     dedupeStrings(warnings),
+		Setup:        setupView,
 	}
 }
 
@@ -846,7 +944,13 @@ func (s *Server) fetchHarnessSnapshots(ctx context.Context, adapter harness.Harn
 		if err == nil {
 			var warnings []string
 			if len(snaps) > 0 && snaps[0].Source == "none" {
-				if hID == harness.ClaudeHarnessID {
+				if cc, ok := adapter.(*harness.ClaudeCodeAdapter); ok {
+					if cc.IsStatuslineInstalled() {
+						warnings = append(warnings, "claude-code telemetry shim installed; run any Claude Code prompt to record live quota")
+					} else {
+						warnings = append(warnings, "claude-code quota telemetry missing; run 'model-buddy setup claude-code'")
+					}
+				} else if hID == harness.ClaudeHarnessID {
 					warnings = append(warnings, "claude-code quota telemetry missing; run 'model-buddy setup claude-code'")
 				} else {
 					warnings = append(warnings, fmt.Sprintf("%s quota telemetry unavailable", hID))

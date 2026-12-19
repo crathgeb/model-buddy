@@ -878,11 +878,56 @@ code {
   gap: 4px;
 }
 
+.harness-warnings.has-action {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.harness-warnings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
 .harness-warning-line {
   font-family: var(--mono);
   font-size: 0.71875rem;
   color: var(--warn);
   line-height: 1.4;
+}
+
+.harness-setup-band {
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-well);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.harness-setup-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.harness-setup-note {
+  font-family: var(--mono);
+  font-size: 0.71875rem;
+  color: var(--muted);
+}
+
+.harness-setup-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .discovered-band {
