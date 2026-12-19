@@ -287,8 +287,8 @@ Grounded in live `agy` CLI output (`agy models`, `agy usage --json`, `agy --help
      - Split into `FreshTTL = 60s` and `SWRWindow = 30m`:
        - **`age <= 60s` (fresh):** Serve directly from cache (`Stale: false`); do not shell out to `agy usage --json`.
        - **`60s < age <= 30m` (SWR):** `model-buddy pick` returns immediately (`<5ms`) using the cached snapshot plus active in-flight reservation counts (`Stale: false`), and spawns a detached background process (`model-buddy _refresh --harness antigravity`, new session / closed stdio) to revalidate asynchronously.
-       - **`age > 30m` or cache missing (expired):** Perform a synchronous `agy usage --json` fetch. If the live fetch fails or times out and a cached snapshot exists, fall back to the cached snapshot with `Stale: true` and a warning (or fail open with `Source: "none"` if no cache exists).
-     - **Deduplicated background refresh:** `model-buddy _refresh --harness <id>` acquires a non-blocking exclusive `flock` (`LOCK_EX | LOCK_NB`) on `~/.local/state/model-buddy/refresh-<harness>.lock`. If the lock is already held by another refresh in flight, it exits `0` immediately; otherwise it runs `FetchQuota()`, atomically writes `usage/<harness>.json`, and auto-prunes superseded in-flight reservations (`created_at <= fetched_at`).
+       - **`age > 30m` or cache missing (expired):** Acquires a blocking cross-process exclusive `flock` on `~/.local/state/model-buddy/refresh-antigravity.lock`, re-checks cache freshness in `QuotaModeSWR` (returning fresh cached snapshots immediately if another caller or `_refresh` just populated them), and otherwise performs a synchronous `agy usage --json` fetch. If the live fetch fails or times out and a cached snapshot exists, falls back to the cached snapshot with `Stale: true` and a warning (or fails open with `Source: "none"` if no cache exists).
+     - **Deduplicated background & synchronous refresh:** Both detached `model-buddy _refresh --harness <id>` (non-blocking `LOCK_EX | LOCK_NB`, exiting `0` immediately if locked) and synchronous cold-cache refreshes in `FetchQuotaWithMode` (blocking `LOCK_EX` + `QuotaModeSWR` cache re-check) coordinate on `~/.local/state/model-buddy/refresh-<harness>.lock`, atomically write `usage/<harness>.json`, and auto-prune superseded in-flight reservations (`created_at <= fetched_at`).
      - **Explicit bypass:** `model-buddy pick --fresh`, `model-buddy status --refresh`, and `POST /api/harnesses/antigravity/refresh` bypass both `FreshTTL` and `SWRWindow` and perform a synchronous refresh.
 
 3. **CLI Flag Formatting (`Binary` & `FormatCLIArgs`):**
@@ -510,7 +510,7 @@ type ClassifyResult struct {
 **Precedence:**
 1. If `ExplicitLane != ""`: validate it exists in `config.Lanes` (else return usage error, exit `2`); bypass all classifiers with `ClassifierUsed: "explicit"`.
 2. Otherwise run the configured classifier (`deterministic`, `system_one`, or `llm`).
-3. **Guaranteed Degradation:** If `system_one` or `llm` errors, times out, returns an unknown lane ID, or is unconfigured/uninstalled, immediately fall back to `FastRulesClassifier` and populate `FallbackReason` (never fail `model-buddy pick` due to a classifier outage).
+3. **Guaranteed Degradation:** If `system_one` or `llm` errors, times out, returns an unknown lane ID, or is unconfigured/uninstalled, immediately fall back to `FastRulesClassifier` (always evaluating the full untruncated prompt), populate `FallbackReason`, and append the fallback notice to `PickResult.Warnings`—including an actionable `run 'model-buddy setup system-one <active_model> --start' to start the local server` hint on local loopback `connection refused` (never fail `model-buddy pick` due to a classifier outage).
 
 ### 6.2 `FastRulesClassifier` (`deterministic`, ~1ms, $0)
 
@@ -572,7 +572,7 @@ type ClassifyResult struct {
     3. **`jev-api` (`Hosted Jev API (TypeSafe AI)`, badge: `No download`)** — `TypeSafe AI · Hosted /v1/systemone API`, `0 MB`, `~150ms · API $`, default endpoint `https://api.typesafe.ai/v1/systemone`, default `api_key_env: "TYPESAFE_API_KEY"`.
   - **Lifecycle & Honest Health Checks:**
     - `Start()` / `EnsureStarted()` restarts an installed stopped local daemon from `start.sh` and verifies health; `Remove()` cleanly sends `SIGTERM` (escalating to `SIGKILL` after 2s) via `server.pid` before deleting the model directory.
-    - `Status()` reports `healthy: true` only when live checks pass: for local HTTP daemons, an actual `GET /health` probe (`400ms` timeout) succeeds; for `jev-api`, the configured `api_key_env` environment variable is non-empty (and `/health` responds if loopback); for `local://` runners, an executable runner binary exists on disk.
+    - `Status()` reports `healthy: true` only when live checks pass: for local HTTP daemons, an actual HTTP probe (`400ms` timeout) succeeds (`GET /v1/models` for `kev` to avoid `404` spam in `server.log`; `GET /health` for `openjev`); for `jev-api`, the configured `api_key_env` environment variable is non-empty (and `/health` responds if loopback); for `local://` runners, an executable runner binary exists on disk.
     - Custom prebuilt artifact downloads verify SHA-256 digests (`DownloadAndVerify`) before atomic rename.
 
 ### 6.4 `HarnessLLMClassifier` (`llm`, ~1–2s, M3)
@@ -653,8 +653,8 @@ type ClassifyResult struct {
 ### 7.3 Exit Codes
 
 - `0`: Success.
-- `1`: Runtime / IO / unexpected internal error (message on `stderr`; when `--format json` or `--json` is set, also emits `{"error":"..."}` on `stdout`).
-- `2`: Invalid CLI flags (including conflicting `--json` + `--format`, unknown `--harness`, invalid `--ttl`), unknown `--lane`, or invalid `config.yaml`.
+- `1`: Runtime / IO / unexpected internal error, including filesystem or permission errors reading `config.yaml` (`config.ErrConfigRead` / `config.IsReadError`) across `pick`, `status`, `setup system-one`, and `ui` (message on `stderr`; when `--format json` or `--json` is set, also emits `{"error":"..."}` on `stdout`).
+- `2`: Invalid CLI flags (including conflicting `--json` + `--format`, unknown `--harness`, invalid `--ttl`), unknown `--lane`, or invalid `config.yaml` YAML syntax / schema validation (`config.ErrConfigInvalid`).
 - `3`: `no_harness_enabled` / `no_eligible_fallback` (no enabled, unexcluded, catalog-valid fallback remains in selected lane).
 
 ---
@@ -718,8 +718,10 @@ type ClassifyResult struct {
 - **SWR quota caching tests:**
   - `age <= 60s` (`FreshTTL`) serves cached snapshot without invoking `agy usage --json` or spawning `_refresh`.
   - `60s < age <= 30m` (`SWRWindow`) returns immediately (`<5ms`) from cache + active in-flight count and triggers detached `model-buddy _refresh --harness <id>`.
-  - Non-blocking `flock` on `refresh-<harness>.lock` deduplicates concurrent `_refresh` invocations cleanly (second instance exits `0` without running `FetchQuota`).
+  - Non-blocking `flock` on `refresh-<harness>.lock` deduplicates concurrent `_refresh` invocations cleanly (second instance exits `0` without running `FetchQuota`), and blocking `flock` + `QuotaModeSWR` cache freshness re-check deduplicates concurrent cold-cache `status` / `pick` refreshes into a single `agy usage --json` call.
   - `age > 30m` or `pick --fresh` performs a synchronous refresh (falling back to stale cache with warning on error).
+- **Config error classification tests:**
+  - `config.Load()` classifies OS read/permission I/O errors as `ErrConfigRead` (`IsReadError == true`, CLI exit `1`) separately from YAML syntax or schema validation errors (`ErrConfigInvalid`, CLI exit `2`) across `pick`, `status`, `setup system-one`, and `ui`.
 - **Caller-side constraints & shell ergonomics tests:**
   - Repeatable `--harness <id>` and `--exclude <harness[:model]>` filter candidates and populate `skipped[]` with filter reasons; filtering out all candidates exits `3` (never overridden by forced fallback).
   - `--prompt -` reads prompt from `stdin` and enforces the `64 KiB` cap (truncating cleanly with warning when exceeded).
@@ -743,9 +745,9 @@ type ClassifyResult struct {
 - UI wired end-to-end to real `/api/*` endpoints (no hardcoded fake save or fake simulation).
 
 ### M3 — System One & Harness LLM Classifiers
-- `SystemOneClassifier` tests with `httptest` mock TypeSafe `/v1/systemone` server: valid classification (`answers.lane.choice` and legacy `selected` fallback), timeout degradation (`6000ms` default) → `FastRulesClassifier` with `classifier_fallback_reason`, HTTP 500 degradation, invalid lane ID degradation.
+- `SystemOneClassifier` tests with `httptest` mock TypeSafe `/v1/systemone` server: valid classification (`answers.lane.choice` and legacy `selected` fallback), `4000`-rune UTF-8 `state` truncation with full-prompt deterministic fallback, loopback `Authorization` header suppression, timeout degradation (`6000ms` default) → `FastRulesClassifier` with `classifier_fallback_reason` surfaced in `PickResult.Warnings` (plus local `--start` hint on loopback `connection refused`), HTTP 500 degradation, invalid lane ID degradation.
 - `HarnessLLMClassifier` tests with fake CLI stub: valid JSON parse, malformed output degradation, timeout degradation.
-- `internal/sysone` 3-model catalog (`kev`, `openjev`, `jev-api`), real installer/daemon lifecycle, SHA-256 verification, remove, and honest health check tests + Step 4 UI endpoints (`/api/system-one`, `/install`, `/start`, `DELETE`) wired end-to-end.
+- `internal/sysone` 3-model catalog (`kev`, `openjev`, `jev-api`), real installer/daemon lifecycle, Kev `/v1/models` vs. OpenJev `/health` probes, SHA-256 verification, remove, and honest health check tests + Step 4 UI endpoints (`/api/system-one`, `/install`, `/start`, `DELETE`) wired end-to-end.
 
 ### M4 — Extensibility & Agent Packaging
 - Codex CLI adapter (`~/.codex/sessions/` JSONL `rate_limits` parser) and generic custom shell harness adapter (`command` returning JSON catalog/usage).
