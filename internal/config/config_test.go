@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,11 +22,11 @@ func TestDefaultConfigAndLaneTTLs(t *testing.T) {
 	if cfg.DefaultLane != "everyday" {
 		t.Fatalf("expected default_lane everyday, got %q", cfg.DefaultLane)
 	}
-	if cfg.Classifier.SystemOne.TimeoutMS != DefaultSystemOneTimeoutMS || DefaultSystemOneTimeoutMS != 2500 {
-		t.Fatalf("expected default system_one timeout_ms 2500, got %d (const=%d)", cfg.Classifier.SystemOne.TimeoutMS, DefaultSystemOneTimeoutMS)
+	if cfg.Classifier.SystemOne.TimeoutMS != DefaultSystemOneTimeoutMS || DefaultSystemOneTimeoutMS != 6000 {
+		t.Fatalf("expected default system_one timeout_ms 6000, got %d (const=%d)", cfg.Classifier.SystemOne.TimeoutMS, DefaultSystemOneTimeoutMS)
 	}
 
-	// ValidateAndNormalize restores default 2500ms when timeout_ms <= 0.
+	// ValidateAndNormalize restores default 6000ms when timeout_ms <= 0.
 	cfgZero := Default()
 	cfgZero.Classifier.SystemOne.TimeoutMS = 0
 	if err := cfgZero.ValidateAndNormalize(); err != nil {
@@ -252,5 +253,67 @@ func TestCustomHarnessConfigRoundTripAndValidation(t *testing.T) {
 	badTimeout.Harnesses["bad"] = HarnessConfig{Enabled: true, Type: "custom", TimeoutMS: -100}
 	if err := badTimeout.ValidateAndNormalize(); err == nil {
 		t.Errorf("expected validation error for negative timeout_ms")
+	}
+}
+
+func TestLoadDistinguishesReadErrorFromInvalidConfig(t *testing.T) {
+	dir := t.TempDir()
+
+	// 1. OS read error (reading a directory fails with EISDIR).
+	if _, err := Load(dir); err == nil {
+		t.Fatal("expected error reading directory as config file")
+	} else {
+		if !IsReadError(err) || !errors.Is(err, ErrConfigRead) {
+			t.Errorf("expected IsReadError / ErrConfigRead for directory read, got %v", err)
+		}
+		if errors.Is(err, ErrConfigInvalid) {
+			t.Errorf("directory read error must not match ErrConfigInvalid: %v", err)
+		}
+	}
+
+	// 2. Permission denied read error (when not running as root).
+	if os.Geteuid() != 0 {
+		noPermPath := filepath.Join(dir, "unreadable.yaml")
+		if err := os.WriteFile(noPermPath, []byte("schema_version: 1\n"), 0000); err != nil {
+			t.Fatalf("write unreadable file: %v", err)
+		}
+		defer os.Chmod(noPermPath, 0600)
+		if _, err := Load(noPermPath); err == nil {
+			t.Fatal("expected permission error reading 0000 config file")
+		} else if !IsReadError(err) || !errors.Is(err, ErrConfigRead) {
+			t.Errorf("expected ErrConfigRead for permission error, got %v", err)
+		}
+	}
+
+	// 3. Invalid YAML syntax -> ErrConfigInvalid (not IsReadError).
+	badYAMLPath := filepath.Join(dir, "bad.yaml")
+	if err := os.WriteFile(badYAMLPath, []byte(":::not: [valid: yaml"), 0600); err != nil {
+		t.Fatalf("write bad yaml: %v", err)
+	}
+	if _, err := Load(badYAMLPath); err == nil {
+		t.Fatal("expected parse error for invalid YAML")
+	} else {
+		if IsReadError(err) || errors.Is(err, ErrConfigRead) {
+			t.Errorf("invalid YAML must not be classified as read error: %v", err)
+		}
+		if !errors.Is(err, ErrConfigInvalid) {
+			t.Errorf("expected ErrConfigInvalid for invalid YAML, got %v", err)
+		}
+	}
+
+	// 4. Schema validation failure -> ErrConfigInvalid (not IsReadError).
+	badSchemaPath := filepath.Join(dir, "bad-schema.yaml")
+	if err := os.WriteFile(badSchemaPath, []byte("schema_version: 1\nquota_policy: bogus\n"), 0600); err != nil {
+		t.Fatalf("write bad schema yaml: %v", err)
+	}
+	if _, err := Load(badSchemaPath); err == nil {
+		t.Fatal("expected validation error for bad schema")
+	} else {
+		if IsReadError(err) || errors.Is(err, ErrConfigRead) {
+			t.Errorf("schema error must not be classified as read error: %v", err)
+		}
+		if !errors.Is(err, ErrConfigInvalid) {
+			t.Errorf("expected ErrConfigInvalid for schema error, got %v", err)
+		}
 	}
 }

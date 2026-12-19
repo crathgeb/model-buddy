@@ -149,11 +149,15 @@ func TestInstallKevLifecycleStartHealthAndRemove(t *testing.T) {
 
 	// Spin up a real local httptest server pretending to be the Kev HTTP daemon.
 	var healthy atomic.Bool
+	var sawHealthPath atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/health" && healthy.Load() {
+		if r.URL.Path == "/health" {
+			sawHealthPath.Store(true)
+		}
+		if r.URL.Path == "/v1/models" && healthy.Load() {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"ok":true,"model":"kev"}`))
+			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"jaredpalmer/kev-0.8b"}]}`))
 			return
 		}
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -223,13 +227,16 @@ func TestInstallKevLifecycleStartHealthAndRemove(t *testing.T) {
 
 	cfg := config.SystemOneConfig{ActiveModel: ModelKev, Endpoint: endpoint}
 	if !mgr.CheckHealth(context.Background(), ModelKev, cfg) {
-		t.Fatal("expected kev to report healthy while /health returns 200")
+		t.Fatal("expected kev to report healthy while /v1/models returns 200")
+	}
+	if sawHealthPath.Load() {
+		t.Fatal("kev health probe must use /v1/models and must not request /health")
 	}
 
 	// Stop server -> honest health check MUST report false (never lie!).
 	healthy.Store(false)
 	if mgr.CheckHealth(context.Background(), ModelKev, cfg) {
-		t.Fatal("expected kev to report unhealthy when /health is down")
+		t.Fatal("expected kev to report unhealthy when /v1/models is down")
 	}
 
 	// EnsureStarted restarts stopped daemon and restores healthy=true.
@@ -540,5 +547,38 @@ func TestInstallAndRemoveValidationErrors(t *testing.T) {
 	}
 	if _, err := mgr.Install(context.Background(), ModelKev, InstallOptions{Endpoint: "ftp://invalid"}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for invalid endpoint, got %v", err)
+	}
+}
+
+func TestKevProbesV1ModelsAndOpenJevProbesHealth(t *testing.T) {
+	mgr := newFastTestManager(t)
+
+	var mu sync.Mutex
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		if r.URL.Path == "/v1/models" || r.URL.Path == "/health" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	mgr.HTTPClient = srv.Client()
+
+	if !mgr.probeEndpointWithMode(context.Background(), ModelKev, srv.URL+"/v1/systemone", true) {
+		t.Fatal("expected kev probe against /v1/models to succeed")
+	}
+	if !mgr.probeEndpointWithMode(context.Background(), ModelOpenJev, srv.URL+"/v1/systemone", true) {
+		t.Fatal("expected openjev probe against /health to succeed")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(paths) != 2 || paths[0] != "/v1/models" || paths[1] != "/health" {
+		t.Fatalf("unexpected probe paths: %v, want [/v1/models /health]", paths)
 	}
 }

@@ -587,7 +587,7 @@ func (m *Manager) installOpenJev(ctx context.Context, entry CatalogEntry, endpoi
 
 	// Remote OpenJev server registration (non-loopback HTTP/HTTPS URL).
 	if !isLoopbackHost(u.Hostname()) {
-		if !m.probeEndpointWithMode(ctx, endpoint, false) {
+		if !m.probeEndpointWithMode(ctx, entry.ID, endpoint, false) {
 			return nil, fmt.Errorf("remote OpenJev endpoint %s is unreachable", endpoint)
 		}
 		dir := m.Paths.SystemOneDir(entry.ID)
@@ -857,7 +857,7 @@ func (m *Manager) launchAndWaitHealth(
 	defer ticker.Stop()
 
 	checkNow := func() bool {
-		return m.probeEndpointWithMode(waitCtx, endpoint, strictHealth)
+		return m.probeEndpointWithMode(waitCtx, modelID, endpoint, strictHealth)
 	}
 
 	if checkNow() {
@@ -1032,7 +1032,7 @@ func (m *Manager) checkInstalledHealth(
 			return false
 		}
 		if isLoopbackHost(u.Hostname()) {
-			return m.probeHTTPHealth(ctx, u, false)
+			return m.probeHTTPHealth(ctx, u, healthProbePath(entry.ID), false)
 		}
 		return true
 	}
@@ -1045,10 +1045,17 @@ func (m *Manager) checkInstalledHealth(
 		return found
 	}
 
-	return m.probeEndpointWithMode(ctx, endpoint, false)
+	return m.probeEndpointWithMode(ctx, entry.ID, endpoint, false)
 }
 
-func (m *Manager) probeEndpointWithMode(ctx context.Context, endpoint string, strict200 bool) bool {
+func healthProbePath(modelID string) string {
+	if strings.TrimSpace(modelID) == ModelKev {
+		return "/v1/models"
+	}
+	return "/health"
+}
+
+func (m *Manager) probeEndpointWithMode(ctx context.Context, modelID, endpoint string, strict200 bool) bool {
 	if m.ProbeEndpoint != nil {
 		return m.ProbeEndpoint(ctx, endpoint)
 	}
@@ -1056,11 +1063,14 @@ func (m *Manager) probeEndpointWithMode(ctx context.Context, endpoint string, st
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return false
 	}
-	return m.probeHTTPHealth(ctx, u, strict200)
+	return m.probeHTTPHealth(ctx, u, healthProbePath(modelID), strict200)
 }
 
-func (m *Manager) probeHTTPHealth(ctx context.Context, u *url.URL, strict200 bool) bool {
-	healthURL := fmt.Sprintf("%s://%s/health", u.Scheme, u.Host)
+func (m *Manager) probeHTTPHealth(ctx context.Context, u *url.URL, path string, strict200 bool) bool {
+	if path == "" {
+		path = "/health"
+	}
+	healthURL := fmt.Sprintf("%s://%s%s", u.Scheme, u.Host, path)
 	pCtx, cancel := context.WithTimeout(ctx, m.healthTimeout())
 	defer cancel()
 
@@ -1079,7 +1089,7 @@ func (m *Manager) probeHTTPHealth(ctx context.Context, u *url.URL, strict200 boo
 	if strict200 {
 		return resp.StatusCode >= 200 && resp.StatusCode < 300
 	}
-	// Servers like kev.serve may return 200 on /health or 404/405 when listening without /health.
+	// Non-strict mode accepts any 2xx–4xx HTTP response as proof the server is listening.
 	return resp.StatusCode >= 200 && resp.StatusCode < 500
 }
 

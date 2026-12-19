@@ -5,17 +5,25 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/crathgeb/model-buddy/internal/config"
 	"github.com/crathgeb/model-buddy/internal/store"
 	"github.com/crathgeb/model-buddy/internal/sysone"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
 
 func TestSystemOneClassifierCanonicalWireProtocolAndBearerAuth(t *testing.T) {
 	cfg := config.Default()
@@ -54,13 +62,27 @@ func TestSystemOneClassifierCanonicalWireProtocolAndBearerAuth(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	// Route the hosted non-loopback endpoint to the local httptest server so
+	// invokeHTTP sees a real non-loopback hostname and attaches Bearer auth.
+	targetURL, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("parse srv.URL: %v", err)
+	}
+	baseTransport := srv.Client().Transport
 	cls := NewSystemOneClassifier(config.SystemOneConfig{
 		ActiveModel: sysone.ModelJevAPI,
-		Endpoint:    srv.URL + "/v1/systemone",
+		Endpoint:    "https://api.typesafe.ai/v1/systemone",
 		APIKeyEnv:   "TYPESAFE_API_KEY",
 		TimeoutMS:   500,
 	}, store.Paths{})
-	cls.HTTPClient = srv.Client()
+	cls.HTTPClient = &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			clone := req.Clone(req.Context())
+			clone.URL.Scheme = targetURL.Scheme
+			clone.URL.Host = targetURL.Host
+			return baseTransport.RoundTrip(clone)
+		}),
+	}
 	cls.Getenv = func(k string) string {
 		if k == "TYPESAFE_API_KEY" {
 			return "sk-secret-123"
@@ -195,13 +217,145 @@ func TestSystemOneClassifierLegacyResponseFallback(t *testing.T) {
 }
 
 func TestSystemOneClassifierDefaultTimeout(t *testing.T) {
-	if DefaultSystemOneTimeoutMS != 2500 {
-		t.Fatalf("DefaultSystemOneTimeoutMS = %d, want 2500", DefaultSystemOneTimeoutMS)
+	if DefaultSystemOneTimeoutMS != 6000 {
+		t.Fatalf("DefaultSystemOneTimeoutMS = %d, want 6000", DefaultSystemOneTimeoutMS)
 	}
 	cls := NewSystemOneClassifier(config.SystemOneConfig{TimeoutMS: 0}, store.Paths{})
 	d, ms := cls.timeout()
-	if ms != DefaultSystemOneTimeoutMS || d != 2500*time.Millisecond {
-		t.Fatalf("default timeout() = (%v, %d), want (2.5s, 2500)", d, ms)
+	if ms != DefaultSystemOneTimeoutMS || d != 6000*time.Millisecond {
+		t.Fatalf("default timeout() = (%v, %d), want (6s, 6000)", d, ms)
+	}
+}
+
+func TestSystemOneClassifierSuppressesAuthOnLoopback(t *testing.T) {
+	cfg := config.Default()
+
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"kev","answers":{"lane":{"type":"choice","choice":"hard","confidence":0.95}}}`))
+	}))
+	defer srv.Close()
+
+	targetURL, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("parse srv.URL: %v", err)
+	}
+	baseTransport := srv.Client().Transport
+
+	loopbackEndpoints := []string{
+		srv.URL + "/v1/systemone",
+		"http://localhost:" + targetURL.Port() + "/v1/systemone",
+		"http://[::1]:" + targetURL.Port() + "/v1/systemone",
+	}
+
+	for _, ep := range loopbackEndpoints {
+		t.Run(ep, func(t *testing.T) {
+			gotAuth = "sentinel"
+			cls := NewSystemOneClassifier(config.SystemOneConfig{
+				ActiveModel: sysone.ModelKev,
+				Endpoint:    ep,
+				APIKeyEnv:   "OPENROUTER_API_KEY",
+				TimeoutMS:   500,
+			}, store.Paths{})
+			cls.HTTPClient = &http.Client{
+				Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					clone := req.Clone(req.Context())
+					clone.URL.Scheme = targetURL.Scheme
+					clone.URL.Host = targetURL.Host
+					return baseTransport.RoundTrip(clone)
+				}),
+			}
+			cls.Getenv = func(k string) string {
+				if k == "OPENROUTER_API_KEY" {
+					return "sk-or-secret-leak-check"
+				}
+				return ""
+			}
+
+			res, err := cls.Classify(context.Background(), ClassifyRequest{Prompt: "Debug deadlock"}, cfg.Lanes, cfg.DefaultLane)
+			if err != nil {
+				t.Fatalf("Classify: %v", err)
+			}
+			if res.ClassifierUsed != "system_one" {
+				t.Fatalf("ClassifierUsed = %q, want system_one", res.ClassifierUsed)
+			}
+			if gotAuth != "" {
+				t.Fatalf("Authorization header leaked to loopback endpoint %s: %q", ep, gotAuth)
+			}
+		})
+	}
+}
+
+func TestSystemOneClassifierCapsStateAndFallbackUsesFullPrompt(t *testing.T) {
+	cfg := config.Default()
+
+	// 1. Multi-byte UTF-8 prompt (>4000 runes) with explicit tags is truncated cleanly
+	// to <= MaxSystemOneStateRunes without splitting UTF-8 code points and keeps tags.
+	longMultiByte := strings.Repeat("αβγδε", 1000) // 5000 runes (10000 bytes)
+	var capturedReq systemOneRequest
+	srvOK := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&capturedReq); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"kev","answers":{"lane":{"type":"choice","choice":"everyday","confidence":0.9}}}`))
+	}))
+	defer srvOK.Close()
+
+	clsOK := NewSystemOneClassifier(config.SystemOneConfig{
+		ActiveModel: sysone.ModelKev,
+		Endpoint:    srvOK.URL + "/v1/systemone",
+		TimeoutMS:   500,
+	}, store.Paths{})
+	clsOK.HTTPClient = srvOK.Client()
+
+	res, err := clsOK.Classify(context.Background(), ClassifyRequest{
+		Prompt:       longMultiByte,
+		ExplicitTags: []string{"api", "refactor"},
+	}, cfg.Lanes, cfg.DefaultLane)
+	if err != nil {
+		t.Fatalf("Classify long prompt: %v", err)
+	}
+	if res.ClassifierUsed != "system_one" {
+		t.Fatalf("ClassifierUsed = %q, want system_one", res.ClassifierUsed)
+	}
+	if !utf8.ValidString(capturedReq.State) {
+		t.Fatal("truncated state is not valid UTF-8")
+	}
+	if rc := utf8.RuneCountInString(capturedReq.State); rc > MaxSystemOneStateRunes {
+		t.Fatalf("state rune count = %d, want <= %d", rc, MaxSystemOneStateRunes)
+	}
+	if !strings.HasSuffix(capturedReq.State, " (tags: api, refactor)") {
+		t.Fatalf("expected explicit tags suffix preserved, got tail %q", capturedReq.State[len(capturedReq.State)-30:])
+	}
+
+	// 2. When System One fails, deterministic fallback STILL inspects the full untruncated prompt.
+	srvFail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srvFail.Close()
+
+	clsFail := NewSystemOneClassifier(config.SystemOneConfig{
+		ActiveModel: sysone.ModelKev,
+		Endpoint:    srvFail.URL + "/v1/systemone",
+		TimeoutMS:   500,
+	}, store.Paths{})
+	clsFail.HTTPClient = srvFail.Client()
+
+	promptWithTailKeyword := strings.Repeat("x", MaxSystemOneStateRunes+500) + " investigate deadlock and race condition"
+	resFallback, err := clsFail.Classify(context.Background(), ClassifyRequest{
+		Prompt: promptWithTailKeyword,
+	}, cfg.Lanes, cfg.DefaultLane)
+	if err != nil {
+		t.Fatalf("Classify fallback: %v", err)
+	}
+	if resFallback.ClassifierUsed != "deterministic" {
+		t.Fatalf("ClassifierUsed = %q, want deterministic", resFallback.ClassifierUsed)
+	}
+	if resFallback.LaneID != "hard" {
+		t.Fatalf("fallback LaneID = %q, want hard (tail keywords past rune %d must still match)", resFallback.LaneID, MaxSystemOneStateRunes)
 	}
 }
 

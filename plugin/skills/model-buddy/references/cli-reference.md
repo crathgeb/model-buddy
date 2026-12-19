@@ -150,8 +150,8 @@ Starts the local configuration and simulator web UI (`http://127.0.0.1:4317` by 
 | Code | Meaning |
 | :--- | :--- |
 | `0` | Success |
-| `1` | Runtime or I/O error |
-| `2` | Bad flags, unknown lane/harness, or invalid configuration |
+| `1` | Runtime or filesystem/I/O error (including config read/permission errors) |
+| `2` | Bad flags, unknown lane/harness, or invalid config YAML/schema |
 | `3` | No eligible fallback candidate remained |
 
 ## Paths

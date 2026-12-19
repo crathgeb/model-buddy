@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/crathgeb/model-buddy/internal/config"
 	"github.com/crathgeb/model-buddy/internal/store"
@@ -19,7 +21,8 @@ import (
 )
 
 const (
-	DefaultSystemOneTimeoutMS   = 2500
+	DefaultSystemOneTimeoutMS   = config.DefaultSystemOneTimeoutMS
+	MaxSystemOneStateRunes      = 4000
 	maxSystemOneRespBytes       = 1 << 20 // 1 MiB
 	systemOneLaneInstructions   = "Select the routing lane that best matches the task."
 	systemOneLaneQuestionKey    = "lane"
@@ -211,9 +214,11 @@ func (s *SystemOneClassifier) invokeHTTP(ctx context.Context, endpoint string, p
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
 
-	if apiKeyEnv := strings.TrimSpace(s.Config.APIKeyEnv); apiKeyEnv != "" {
-		if token := strings.TrimSpace(s.getenv(apiKeyEnv)); token != "" {
-			httpReq.Header.Set("Authorization", "Bearer "+token)
+	if !isLoopbackHost(httpReq.URL.Hostname()) {
+		if apiKeyEnv := strings.TrimSpace(s.Config.APIKeyEnv); apiKeyEnv != "" {
+			if token := strings.TrimSpace(s.getenv(apiKeyEnv)); token != "" {
+				httpReq.Header.Set("Authorization", "Bearer "+token)
+			}
 		}
 	}
 
@@ -304,10 +309,18 @@ func buildSystemOneRequest(req ClassifyRequest, lanes []config.Lane, activeModel
 	if len(req.ExplicitTags) > 0 {
 		tagsJoined := strings.Join(req.ExplicitTags, ", ")
 		if strings.TrimSpace(stateText) == "" {
-			stateText = tagsJoined
+			stateText = truncateRunes(tagsJoined, MaxSystemOneStateRunes)
 		} else {
-			stateText = fmt.Sprintf("%s (tags: %s)", stateText, tagsJoined)
+			suffix := fmt.Sprintf(" (tags: %s)", tagsJoined)
+			suffixRunes := utf8.RuneCountInString(suffix)
+			if suffixRunes < MaxSystemOneStateRunes {
+				stateText = truncateRunes(stateText, MaxSystemOneStateRunes-suffixRunes) + suffix
+			} else {
+				stateText = truncateRunes(stateText+suffix, MaxSystemOneStateRunes)
+			}
 		}
+	} else {
+		stateText = truncateRunes(stateText, MaxSystemOneStateRunes)
 	}
 
 	criteria := make(map[string]string, len(lanes))
@@ -416,4 +429,30 @@ func normalizeMatchedTags(tags []string) []string {
 		out = append(out, t)
 	}
 	return out
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	if len(s) <= maxRunes {
+		return s
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes {
+			return s[:i]
+		}
+		count++
+	}
+	return s
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]")
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

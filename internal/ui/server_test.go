@@ -765,9 +765,9 @@ func TestSystemOneEndpointsLifecycleAndErrors(t *testing.T) {
 		t.Fatalf("POST invalid api_key_env status = %d, want 400", badEnvRec.Code)
 	}
 
-	// 4. POST /api/system-one/kev/install (empty body allowed) installs, starts daemon, bumps legacy timeout_ms <= 500 to 2500, and atomically updates config.yaml.
+	// 4. POST /api/system-one/kev/install (empty body allowed) installs, starts daemon, bumps legacy timeout_ms < 6000 to 6000, and atomically updates config.yaml.
 	legacyCfg := config.Default()
-	legacyCfg.Classifier.SystemOne.TimeoutMS = 500
+	legacyCfg.Classifier.SystemOne.TimeoutMS = 2500
 	if err := config.Save(env.paths.ConfigFile(), legacyCfg); err != nil {
 		t.Fatalf("seed legacy config: %v", err)
 	}

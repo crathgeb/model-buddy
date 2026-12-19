@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/crathgeb/model-buddy/internal/harness"
 	"github.com/crathgeb/model-buddy/internal/quota"
 	"github.com/crathgeb/model-buddy/internal/store"
+	"github.com/crathgeb/model-buddy/internal/sysone"
 )
 
 var (
@@ -383,8 +386,11 @@ func (e *Engine) selectCandidate(
 ) (*PickResult, error) {
 	now := e.now()
 	skipped := make([]SkippedCandidate, 0)
-	warnings := make([]string, 0, len(baseWarnings))
+	warnings := make([]string, 0, len(baseWarnings)+1)
 	warnings = append(warnings, baseWarnings...)
+	if strings.TrimSpace(clsRes.FallbackReason) != "" {
+		warnings = append(warnings, formatClassifierFallbackWarning(cfg.Classifier, clsRes.FallbackReason))
+	}
 
 	var firstEligible *candidateChoice
 	var chosen *candidateChoice
@@ -744,4 +750,42 @@ func dedupeStrings(in []string) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+func formatClassifierFallbackWarning(clsCfg config.ClassifierConfig, reason string) string {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return ""
+	}
+	lower := strings.ToLower(reason)
+	if strings.Contains(lower, "connection refused") {
+		activeModel := strings.TrimSpace(clsCfg.SystemOne.ActiveModel)
+		endpoint := strings.TrimSpace(clsCfg.SystemOne.Endpoint)
+		entry, hasEntry := sysone.CatalogByID(activeModel)
+		if endpoint == "" && hasEntry {
+			endpoint = entry.DefaultEndpoint
+		}
+		isLocal := isLoopbackEndpoint(endpoint) ||
+			(hasEntry && !entry.Hosted) ||
+			strings.Contains(reason, "127.0.0.1") ||
+			strings.Contains(lower, "localhost") ||
+			strings.Contains(reason, "[::1]")
+		if isLocal && activeModel != "" && (!hasEntry || !entry.Hosted) {
+			return fmt.Sprintf("%s; run 'model-buddy setup system-one %s --start' to start the local server", reason, activeModel)
+		}
+	}
+	return reason
+}
+
+func isLoopbackEndpoint(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	h := strings.Trim(strings.ToLower(strings.TrimSpace(u.Hostname())), "[]")
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

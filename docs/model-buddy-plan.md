@@ -72,7 +72,7 @@ Handled automatically under the hood:
 ### Step 4 — Decision Making (Task Classification)
 Three selectable classifier cards with consistent `~latency · cost` badges:
 1. **Fast Rules** (`~1ms · $0`) — Pure Go matching against caller flags + Lane Tags. Shows the live tag index built from Step 2.
-2. **System One** (`~80ms · $0` badge; `~110–180ms` across models) — Non-autoregressive probabilistic decision model speaking the canonical **TypeSafe `/v1/systemone`** wire protocol (`timeout_ms: 2500` default).
+2. **System One** (`~80ms · $0` badge; `~110–180ms` across models) — Non-autoregressive probabilistic decision model speaking the canonical **TypeSafe `/v1/systemone`** wire protocol (`timeout_ms: 6000` default).
    - Displays the 3-model catalog with live health status (`Running` / `Installed · Stopped` / `Needs API Key`) and one-click **Install / Configure API / Start / Start & Use / Use This / Remove** controls (`laya-onnx` was removed):
      - **Kev (Qwen3.5 System One)** — `jaredpalmer/kev · Local Qwen3.5 (uv / MLX)` (`~1.6 GB`, `~180ms · $0`, PID-managed local daemon on `127.0.0.1:8009`) *[Recommended]*
      - **OpenJev** — `ejhshen/OpenJev · CUDA Python (Qwen3.5-4B)` (`~8 GB`, `~110ms · $0`, Linux + NVIDIA CUDA local daemon or remote `--endpoint`)
@@ -166,7 +166,7 @@ See [docs/spec.md](spec.md) for full CLI JSON output, HTTP API, and `config.yaml
 - **M2 — Embedded Web UI (`model-buddy ui`) *(Complete)***
   - Implemented localhost HTTP API (`/api/config`, `/api/harnesses`, `/api/harnesses/{id}/refresh`, `/api/harnesses/{id}/setup`, `/api/quota`, `/api/simulate`, plus `/api/system-one/*`) with CSRF Origin guard and embedded the Atelier Press dark-mode 5-step UI (`internal/ui/assets/`) via `embed.FS`—including Step 1 icon-only header refresh, one-click Claude Code telemetry setup/uninstall, and automatic live telemetry polling.
 - **M3 — System One & Harness LLM Classifiers *(Complete)***
-  - Implemented the canonical TypeSafe `/v1/systemone` client (`timeout_ms: 2500` default, with legacy fallback), `internal/sysone` 3-model catalog (`kev` Recommended, `openjev`, `jev-api`; `laya-onnx` removed) with real installers, PID-managed daemons, and honest health checks, `model-buddy setup system-one` + Step 4 UI controls, `HarnessLLMClassifier`, and automatic fallback to Fast Rules.
+  - Implemented the canonical TypeSafe `/v1/systemone` client (`timeout_ms: 6000` default, with legacy fallback), `internal/sysone` 3-model catalog (`kev` Recommended, `openjev`, `jev-api`; `laya-onnx` removed) with real installers, PID-managed daemons, and honest health checks, `model-buddy setup system-one` + Step 4 UI controls, `HarnessLLMClassifier`, and automatic fallback to Fast Rules.
 - **M4 — Extensibility & CLI-First Agent Packaging *(Complete)***
   - Added the built-in `codex` harness adapter (`~/.codex/sessions/` JSONL `rate_limits` parser) and generic `type: "custom"` shell harness adapter.
   - Packaged the CLI-first agent plugin and skill (`plugin/`, `.claude-plugin/marketplace.json`) for Antigravity, Claude Code, and Codex. *(The earlier `model-buddy mcp` stdio server was removed/deferred in favor of CLI-first integration and a minimal dependency footprint.)*

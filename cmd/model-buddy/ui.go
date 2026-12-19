@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"syscall"
 
+	"github.com/crathgeb/model-buddy/internal/config"
 	"github.com/crathgeb/model-buddy/internal/sysone"
 	"github.com/crathgeb/model-buddy/internal/ui"
 )
@@ -43,6 +44,10 @@ func runUI(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 
 	if configPath == "" {
 		configPath = deps.paths.ConfigFile()
+	}
+	if _, err := config.Load(configPath); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return configLoadExitCode(err)
 	}
 
 	var sysOneMgr *sysone.Manager

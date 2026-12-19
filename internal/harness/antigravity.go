@@ -244,47 +244,85 @@ func (a *AntigravityAdapter) FetchQuotaWithMode(ctx context.Context, mode QuotaF
 	}
 
 	// Synchronous live fetch (QuotaModeFresh, expired cache, or missing cache).
-	snaps, err := a.FetchQuota(ctx)
-	if err == nil {
-		return QuotaFetchResult{
-			Snapshots: snaps,
-			FromCache: false,
-		}, nil
-	}
+	// Serialize via cross-process flock in StateDir so concurrent `status` + `pick`
+	// or parallel sub-agents do not spawn duplicate `agy usage --json` subprocesses.
+	syncFetch := func() QuotaFetchResult {
+		// Re-check cache freshness after acquiring the lock (in QuotaModeSWR) in case
+		// another caller or `_refresh` just wrote a fresh snapshot.
+		curCache := cache
+		curHasCache := hasCache
+		if latest, lErr := LoadUsageCache(a.Paths, a.ID()); lErr == nil && latest != nil && !latest.FetchedAt.IsZero() && len(latest.Pools) > 0 {
+			curCache = latest
+			curHasCache = true
+			if mode == QuotaModeSWR {
+				age := a.now().Sub(latest.FetchedAt)
+				if age < 0 {
+					age = 0
+				}
+				if age <= AgyFreshTTL {
+					return QuotaFetchResult{
+						Snapshots: cloneSnapshots(latest.Pools, false),
+						FromCache: true,
+					}
+				}
+			}
+		}
 
-	if hasCache {
-		staleSnaps := cloneSnapshots(cache.Pools, true)
+		snaps, err := a.FetchQuota(ctx)
+		if err == nil {
+			return QuotaFetchResult{
+				Snapshots: snaps,
+				FromCache: false,
+			}
+		}
+
+		if curHasCache {
+			staleSnaps := cloneSnapshots(curCache.Pools, true)
+			return QuotaFetchResult{
+				Snapshots: staleSnaps,
+				FromCache: true,
+				Warnings: []string{
+					fmt.Sprintf("antigravity usage refresh failed (%v); using stale cached snapshot from %s", err, curCache.FetchedAt.Format(time.RFC3339)),
+				},
+			}
+		}
+
+		// Fail open when no cache exists.
 		return QuotaFetchResult{
-			Snapshots: staleSnaps,
-			FromCache: true,
+			Snapshots: []PoolSnapshot{
+				{
+					HarnessID: a.ID(),
+					PoolID:    AgyGeminiPoolID,
+					PoolLabel: "Gemini Models Pool",
+					Source:    "none",
+					Stale:     true,
+				},
+				{
+					HarnessID: a.ID(),
+					PoolID:    AgyClaudePoolID,
+					PoolLabel: "3rd-Party (Claude) Pool",
+					Source:    "none",
+					Stale:     true,
+				},
+			},
 			Warnings: []string{
-				fmt.Sprintf("antigravity usage refresh failed (%v); using stale cached snapshot from %s", err, cache.FetchedAt.Format(time.RFC3339)),
+				fmt.Sprintf("antigravity quota telemetry unavailable (%v); failing open", err),
 			},
-		}, nil
+		}
 	}
 
-	// Fail open when no cache exists.
-	return QuotaFetchResult{
-		Snapshots: []PoolSnapshot{
-			{
-				HarnessID: a.ID(),
-				PoolID:    AgyGeminiPoolID,
-				PoolLabel: "Gemini Models Pool",
-				Source:    "none",
-				Stale:     true,
-			},
-			{
-				HarnessID: a.ID(),
-				PoolID:    AgyClaudePoolID,
-				PoolLabel: "3rd-Party (Claude) Pool",
-				Source:    "none",
-				Stale:     true,
-			},
-		},
-		Warnings: []string{
-			fmt.Sprintf("antigravity quota telemetry unavailable (%v); failing open", err),
-		},
-	}, nil
+	if a.Paths.StateDir != "" {
+		var lockedRes QuotaFetchResult
+		lockErr := store.WithFileLock(a.Paths.RefreshLockFile(a.ID()), func() error {
+			lockedRes = syncFetch()
+			return nil
+		})
+		if lockErr == nil {
+			return lockedRes, nil
+		}
+	}
+
+	return syncFetch(), nil
 }
 
 // FormatCLIArgs returns CLI flags for invoking `agy`, preferring RawModelIDs when available.

@@ -119,6 +119,13 @@ func emitError(stdout, stderr io.Writer, jsonOut bool, err error) {
 	}
 }
 
+func configLoadExitCode(err error) int {
+	if config.IsReadError(err) {
+		return exitRuntime
+	}
+	return exitUsage
+}
+
 func runPick(args []string, stdin io.Reader, stdout, stderr io.Writer, deps cliDeps) int {
 	fs := flag.NewFlagSet("pick", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -191,7 +198,7 @@ func runPick(args []string, stdin io.Reader, stdout, stderr io.Writer, deps cliD
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		emitError(stdout, stderr, isJSON, err)
-		return exitUsage
+		return configLoadExitCode(err)
 	}
 
 	// Handle stdin prompt when --prompt -.
@@ -352,7 +359,7 @@ func runStatus(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		emitError(stdout, stderr, jsonOut, err)
-		return exitUsage
+		return configLoadExitCode(err)
 	}
 
 	now := deps.now().UTC()
@@ -649,7 +656,7 @@ func runSetupSystemOne(args []string, stdout, stderr io.Writer, deps cliDeps) in
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		emitError(stdout, stderr, jsonOut, err)
-		return exitUsage
+		return configLoadExitCode(err)
 	}
 
 	var mgr *sysone.Manager
@@ -737,7 +744,7 @@ func runSetupSystemOne(args []string, stdout, stderr io.Writer, deps cliDeps) in
 	if manifest.APIKeyEnv != "" {
 		cfg.Classifier.SystemOne.APIKeyEnv = manifest.APIKeyEnv
 	}
-	if !manifest.Hosted && cfg.Classifier.SystemOne.TimeoutMS <= 500 {
+	if !manifest.Hosted && cfg.Classifier.SystemOne.TimeoutMS < config.DefaultSystemOneTimeoutMS {
 		cfg.Classifier.SystemOne.TimeoutMS = config.DefaultSystemOneTimeoutMS
 	}
 	if err := config.Save(configPath, cfg); err != nil {

@@ -14,10 +14,22 @@ import (
 
 const (
 	CurrentSchemaVersion      = 1
-	DefaultSystemOneTimeoutMS = 2500
+	DefaultSystemOneTimeoutMS = 6000
 )
 
-var laneIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+var (
+	// ErrConfigRead indicates an OS/filesystem I/O error while reading config.yaml.
+	ErrConfigRead = errors.New("read config")
+	// ErrConfigInvalid indicates YAML parse or schema validation failure in config.yaml.
+	ErrConfigInvalid = errors.New("invalid config")
+
+	laneIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+)
+
+// IsReadError reports whether err represents a filesystem/I/O error from Load.
+func IsReadError(err error) bool {
+	return errors.Is(err, ErrConfigRead)
+}
 
 // Config is the root schema of ~/.config/model-buddy/config.yaml.
 type Config struct {
@@ -363,14 +375,14 @@ func Load(path string) (*Config, error) {
 		return Default(), nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read config %s: %w", path, err)
+		return nil, fmt.Errorf("%w %s: %w", ErrConfigRead, path, err)
 	}
 	var cfg Config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("parse config %s: %w", path, err)
+		return nil, fmt.Errorf("%w %s: parse yaml: %w", ErrConfigInvalid, path, err)
 	}
 	if err := cfg.ValidateAndNormalize(); err != nil {
-		return nil, fmt.Errorf("invalid config %s: %w", path, err)
+		return nil, fmt.Errorf("%w %s: %w", ErrConfigInvalid, path, err)
 	}
 	return &cfg, nil
 }

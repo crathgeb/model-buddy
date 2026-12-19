@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -224,6 +226,72 @@ func TestAntigravitySWRCacheAndFreshBehavior(t *testing.T) {
 	}
 	if !res.FromCache || len(res.Snapshots) == 0 || !res.Snapshots[0].Stale || len(res.Warnings) == 0 {
 		t.Fatalf("expected stale cache fallback with warning, got %+v", res)
+	}
+}
+
+func TestAntigravityConcurrentColdCacheRefreshDeduplicates(t *testing.T) {
+	paths := testPaths(t)
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	inflight := store.NewInflightStore(paths)
+	inflight.Now = func() time.Time { return now }
+
+	var execCalls atomic.Int32
+	adapter := NewAntigravityAdapter(paths, inflight)
+	adapter.Now = func() time.Time { return now }
+	adapter.SpawnRefresh = func(string) error { return nil }
+	adapter.ExecCmd = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		execCalls.Add(1)
+		time.Sleep(60 * time.Millisecond)
+		return []byte(goldenAgyUsageJSON), nil
+	}
+
+	const workers = 8
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	results := make([]QuotaFetchResult, workers)
+	errs := make([]error, workers)
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			results[idx], errs[idx] = adapter.FetchQuotaWithMode(context.Background(), QuotaModeSWR)
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	if got := execCalls.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 agy usage --json execution across %d concurrent cold-cache callers, got %d", workers, got)
+	}
+
+	fromCacheCount := 0
+	liveCount := 0
+	for i := 0; i < workers; i++ {
+		if errs[i] != nil {
+			t.Fatalf("worker %d failed: %v", i, errs[i])
+		}
+		if len(results[i].Snapshots) != 2 || results[i].Snapshots[0].Stale {
+			t.Fatalf("worker %d returned unexpected snapshots: %+v", i, results[i])
+		}
+		if results[i].FromCache {
+			fromCacheCount++
+		} else {
+			liveCount++
+		}
+	}
+	if liveCount != 1 || fromCacheCount != workers-1 {
+		t.Fatalf("expected 1 live fetch and %d cache hits after lock re-check, got live=%d fromCache=%d", workers-1, liveCount, fromCacheCount)
+	}
+
+	// Explicit QuotaModeFresh must still invoke ExecCmd even with a warm cache.
+	freshRes, err := adapter.FetchQuotaWithMode(context.Background(), QuotaModeFresh)
+	if err != nil {
+		t.Fatalf("QuotaModeFresh: %v", err)
+	}
+	if freshRes.FromCache || execCalls.Load() != 2 {
+		t.Fatalf("expected QuotaModeFresh to bypass cache re-check: fromCache=%v execCalls=%d", freshRes.FromCache, execCalls.Load())
 	}
 }
 

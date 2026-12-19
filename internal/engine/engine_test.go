@@ -5,10 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/crathgeb/model-buddy/internal/classifier"
 	"github.com/crathgeb/model-buddy/internal/config"
 	"github.com/crathgeb/model-buddy/internal/harness"
 	"github.com/crathgeb/model-buddy/internal/store"
@@ -465,4 +467,102 @@ func TestEngineSimulateHasZeroDiskSideEffects(t *testing.T) {
 	if _, err := os.Stat(paths.InflightFile()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Simulate must not write inflight.json, stat err=%v", err)
 	}
+}
+
+type stubFallbackClassifier struct {
+	res classifier.ClassifyResult
+}
+
+func (s *stubFallbackClassifier) Classify(_ context.Context, _ classifier.ClassifyRequest, _ []config.Lane, _ string) (classifier.ClassifyResult, error) {
+	return s.res, nil
+}
+
+func TestEnginePickSurfacesClassifierFallbackWarnings(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	coolCC := makeSnap("claude-code", "claude-main", 20, 5, 3.5, now)
+	coolGem := makeSnap("antigravity", "agy-gemini", 20, 5, 3.5, now)
+	cool3p := makeSnap("antigravity", "agy-claude", 20, 5, 3.5, now)
+
+	t.Run("timeout fallback reason appended to warnings", func(t *testing.T) {
+		eng, _ := newTestEnv(t, now, coolCC, coolGem, cool3p)
+		eng.Config.Classifier.Mode = "system_one"
+		eng.Config.Classifier.SystemOne.ActiveModel = "kev"
+		eng.Classifier = &stubFallbackClassifier{
+			res: classifier.ClassifyResult{
+				LaneID:         "hard",
+				MatchedTags:    []string{"deadlock"},
+				ClassifierUsed: "deterministic",
+				FallbackReason: "system_one HTTP request timed out after 6000ms",
+			},
+		}
+
+		res, err := eng.Pick(context.Background(), PickRequest{Prompt: "Debug deadlock"})
+		if err != nil {
+			t.Fatalf("Pick: %v", err)
+		}
+		if res.ClassifierFallbackReason != "system_one HTTP request timed out after 6000ms" {
+			t.Fatalf("unexpected ClassifierFallbackReason: %q", res.ClassifierFallbackReason)
+		}
+		joined := strings.Join(res.Warnings, "\n")
+		if !strings.Contains(joined, "timed out after 6000ms") {
+			t.Fatalf("expected timeout fallback reason in Warnings, got %v", res.Warnings)
+		}
+		if strings.Contains(joined, "--start") {
+			t.Fatalf("timeout fallback should not suggest --start, got %v", res.Warnings)
+		}
+	})
+
+	t.Run("local connection refused includes start hint", func(t *testing.T) {
+		eng, _ := newTestEnv(t, now, coolCC, coolGem, cool3p)
+		eng.Config.Classifier.Mode = "system_one"
+		eng.Config.Classifier.SystemOne.ActiveModel = "kev"
+		eng.Config.Classifier.SystemOne.Endpoint = "http://127.0.0.1:8009/v1/systemone"
+		eng.Classifier = &stubFallbackClassifier{
+			res: classifier.ClassifyResult{
+				LaneID:         "hard",
+				MatchedTags:    []string{"deadlock"},
+				ClassifierUsed: "deterministic",
+				FallbackReason: `system_one HTTP request failed: Post "http://127.0.0.1:8009/v1/systemone": dial tcp 127.0.0.1:8009: connect: connection refused`,
+			},
+		}
+
+		res, err := eng.Pick(context.Background(), PickRequest{Prompt: "Debug deadlock"})
+		if err != nil {
+			t.Fatalf("Pick: %v", err)
+		}
+		joined := strings.Join(res.Warnings, "\n")
+		if !strings.Contains(joined, "connection refused") {
+			t.Fatalf("expected connection refused in Warnings, got %v", res.Warnings)
+		}
+		if !strings.Contains(joined, "model-buddy setup system-one kev --start") {
+			t.Fatalf("expected actionable kev --start hint in Warnings, got %v", res.Warnings)
+		}
+	})
+
+	t.Run("hosted connection refused omits local start hint", func(t *testing.T) {
+		eng, _ := newTestEnv(t, now, coolCC, coolGem, cool3p)
+		eng.Config.Classifier.Mode = "system_one"
+		eng.Config.Classifier.SystemOne.ActiveModel = "jev-api"
+		eng.Config.Classifier.SystemOne.Endpoint = "https://api.typesafe.ai/v1/systemone"
+		eng.Classifier = &stubFallbackClassifier{
+			res: classifier.ClassifyResult{
+				LaneID:         "hard",
+				MatchedTags:    []string{"deadlock"},
+				ClassifierUsed: "deterministic",
+				FallbackReason: `system_one HTTP request failed: dial tcp 203.0.113.10:443: connect: connection refused`,
+			},
+		}
+
+		res, err := eng.Pick(context.Background(), PickRequest{Prompt: "Debug deadlock"})
+		if err != nil {
+			t.Fatalf("Pick: %v", err)
+		}
+		joined := strings.Join(res.Warnings, "\n")
+		if !strings.Contains(joined, "connection refused") {
+			t.Fatalf("expected connection refused in Warnings, got %v", res.Warnings)
+		}
+		if strings.Contains(joined, "--start") {
+			t.Fatalf("hosted jev-api should not include local --start hint, got %v", res.Warnings)
+		}
+	})
 }

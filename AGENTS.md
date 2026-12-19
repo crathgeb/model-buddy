@@ -49,7 +49,7 @@ Read these before making design or implementation changes:
   - When a harness has its telemetry shim installed and is awaiting its first live reading (`source == "none"`), the UI runs **automatic live telemetry polling** (`3s` interval while visible + foreground/focus recheck) with an inline `"Listening for live telemetry..."` indicator.
 - **System One 3-model catalog (`internal/sysone`):**
   - Exactly 3 models: **`kev`** *(Recommended, local `jaredpalmer/kev` via `git` + `uv` / MLX)*, **`openjev`** *(Linux + NVIDIA CUDA local or remote `--endpoint`)*, and **`jev-api`** *(Hosted TypeSafe AI API, default `TYPESAFE_API_KEY`)*. `laya-onnx` has been removed.
-  - Uses real installers, PID-managed detached daemons (`start.sh`, `stop.sh`, `server.pid`, `server.log`), honest health checks, and the canonical **TypeSafe `/v1/systemone` wire protocol** (`state`, `model`, `questions.lane.choice` → `answers.lane.choice`, with legacy fallback) at `timeout_ms: 2500` default.
+  - Uses real installers, PID-managed detached daemons (`start.sh`, `stop.sh`, `server.pid`, `server.log`), honest health checks, and the canonical **TypeSafe `/v1/systemone` wire protocol** (`state`, `model`, `questions.lane.choice` → `answers.lane.choice`, with legacy fallback) at `timeout_ms: 6000` default.
 - **Core engineering invariants:**
   - Keep everything in a single Go binary with zero external runtime requirements for core CLI, Fast Rules, and embedded UI (CLI-first; MCP server deferred).
   - Pull models, effort levels, and per-pool quota snapshots dynamically from each harness adapter rather than hardcoding static model lists.

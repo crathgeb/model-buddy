@@ -106,7 +106,7 @@ classifier:
     active_model: ""          # enum: "" | "kev" | "openjev" | "jev-api"
     endpoint: ""              # e.g. "http://127.0.0.1:8009/v1/systemone" or "https://api.typesafe.ai/v1/systemone"
     api_key_env: "TYPESAFE_API_KEY"
-    timeout_ms: 2500
+    timeout_ms: 6000
   llm:
     harness: "antigravity"    # harness ID for fast LLM classification
     model: "gemini-4-hydrogen"
@@ -171,7 +171,7 @@ lanes:
   - User-defined shell adapters set `type: "custom"` and may configure `display_name`, `binary`, `discover_cmd`, `usage_cmd`, `timeout_ms` (`>= 0`; `0` uses `10000ms`), `model_flag` (default `"--model"`), `effort_flag` (default `"--effort"`), `default_pool` (default `"<id>-main"`), `source_label`, and `extra_models`. Any `type` other than `""` or `"custom"` fails validation.
 - `quota_policy`: must be one of `spread`, `smart`, `quality`.
 - `classifier.mode`: must be one of `deterministic`, `system_one`, `llm`.
-  - `classifier.system_one.timeout_ms`: defaults to `2500` when `<= 0`.
+  - `classifier.system_one.timeout_ms`: defaults to `6000` when `<= 0`.
   - `classifier.system_one.api_key_env`: defaults to `"TYPESAFE_API_KEY"` when empty.
   - `classifier.llm.timeout_ms`: defaults to `4000` when `<= 0`.
 - `lanes`:
@@ -527,7 +527,7 @@ type ClassifyResult struct {
 ### 6.3 `SystemOneClassifier` (`system_one`, `~110–180ms`)
 
 - **Canonical TypeSafe `/v1/systemone` HTTP wire protocol** (used by Kev, OpenJev, and Hosted Jev API):
-  - `POST <endpoint>` (`Content-Type: application/json`, `Accept: application/json`, optional `Authorization: Bearer <env(api_key_env)>`, timeout `config.Classifier.SystemOne.TimeoutMS`, default `2500ms`):
+  - `POST <endpoint>` (`Content-Type: application/json`, `Accept: application/json`, optional `Authorization: Bearer <env(api_key_env)>` on non-loopback endpoints only, `state` capped at `4000` UTF-8 runes, timeout `config.Classifier.SystemOne.TimeoutMS`, default `6000ms`):
     ```json
     {
       "state": "Debug race condition in OAuth token refresh and redesign architecture",
@@ -743,7 +743,7 @@ type ClassifyResult struct {
 - UI wired end-to-end to real `/api/*` endpoints (no hardcoded fake save or fake simulation).
 
 ### M3 — System One & Harness LLM Classifiers
-- `SystemOneClassifier` tests with `httptest` mock TypeSafe `/v1/systemone` server: valid classification (`answers.lane.choice` and legacy `selected` fallback), timeout degradation (`2500ms` default) → `FastRulesClassifier` with `classifier_fallback_reason`, HTTP 500 degradation, invalid lane ID degradation.
+- `SystemOneClassifier` tests with `httptest` mock TypeSafe `/v1/systemone` server: valid classification (`answers.lane.choice` and legacy `selected` fallback), timeout degradation (`6000ms` default) → `FastRulesClassifier` with `classifier_fallback_reason`, HTTP 500 degradation, invalid lane ID degradation.
 - `HarnessLLMClassifier` tests with fake CLI stub: valid JSON parse, malformed output degradation, timeout degradation.
 - `internal/sysone` 3-model catalog (`kev`, `openjev`, `jev-api`), real installer/daemon lifecycle, SHA-256 verification, remove, and honest health check tests + Step 4 UI endpoints (`/api/system-one`, `/install`, `/start`, `DELETE`) wired end-to-end.
 

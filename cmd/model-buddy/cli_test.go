@@ -410,9 +410,9 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "custom-config.yaml")
 
-	// Seed a legacy config with timeout_ms: 500 to verify local model install bumps it to 2500.
+	// Seed a legacy config with timeout_ms: 2500 to verify local model install bumps it to 6000.
 	legacyCfg := config.Default()
-	legacyCfg.Classifier.SystemOne.TimeoutMS = 500
+	legacyCfg.Classifier.SystemOne.TimeoutMS = 2500
 	if err := config.Save(cfgPath, legacyCfg); err != nil {
 		t.Fatalf("seed legacy config: %v", err)
 	}
@@ -455,11 +455,11 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 		t.Fatalf("load config after kev install: %v", err)
 	}
 	if afterLocalCfg.Classifier.SystemOne.TimeoutMS != config.DefaultSystemOneTimeoutMS {
-		t.Fatalf("expected legacy timeout_ms 500 to be bumped to %d on local install, got %d", config.DefaultSystemOneTimeoutMS, afterLocalCfg.Classifier.SystemOne.TimeoutMS)
+		t.Fatalf("expected legacy timeout_ms 2500 to be bumped to %d on local install, got %d", config.DefaultSystemOneTimeoutMS, afterLocalCfg.Classifier.SystemOne.TimeoutMS)
 	}
 
-	// Re-installing with a custom timeout > 500 must preserve it.
-	afterLocalCfg.Classifier.SystemOne.TimeoutMS = 4000
+	// Re-installing with a custom timeout >= DefaultSystemOneTimeoutMS must preserve it.
+	afterLocalCfg.Classifier.SystemOne.TimeoutMS = 8500
 	if err := config.Save(cfgPath, afterLocalCfg); err != nil {
 		t.Fatalf("save custom timeout config: %v", err)
 	}
@@ -473,8 +473,8 @@ func TestCLISetupSystemOneLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load config after reinstall: %v", err)
 	}
-	if preservedCfg.Classifier.SystemOne.TimeoutMS != 4000 {
-		t.Fatalf("expected custom timeout_ms 4000 preserved, got %d", preservedCfg.Classifier.SystemOne.TimeoutMS)
+	if preservedCfg.Classifier.SystemOne.TimeoutMS != 8500 {
+		t.Fatalf("expected custom timeout_ms 8500 preserved, got %d", preservedCfg.Classifier.SystemOne.TimeoutMS)
 	}
 
 	// 2b. Simulate daemon stopped -> `setup system-one kev --start` restarts it cleanly.
@@ -598,6 +598,10 @@ func TestCLIPickClassifierEndToEndAndGuaranteedDegradation(t *testing.T) {
 	if degSysOne.Classifier != "deterministic" || degSysOne.Lane != "hard" || degSysOne.ClassifierFallbackReason == "" {
 		t.Fatalf("expected deterministic fallback with reason, got %+v", degSysOne)
 	}
+	degSysOneWarns := strings.Join(degSysOne.Warnings, "\n")
+	if !strings.Contains(degSysOneWarns, "model-buddy setup system-one kev --start") {
+		t.Fatalf("expected actionable local start hint in warnings on connection refused, got %v", degSysOne.Warnings)
+	}
 
 	// 3. Misconfigured Harness LLM classifier degrades cleanly to Fast Rules without failing pick.
 	cfgBadLLM := config.Default()
@@ -624,5 +628,70 @@ func TestCLIPickClassifierEndToEndAndGuaranteedDegradation(t *testing.T) {
 	}
 	if degLLM.Classifier != "deterministic" || degLLM.Lane != "quick" || degLLM.ClassifierFallbackReason == "" {
 		t.Fatalf("expected deterministic fallback for bad llm, got %+v", degLLM)
+	}
+}
+
+func TestCLIConfigReadErrorVsInvalidConfigExitCodes(t *testing.T) {
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	deps := newTestCLIDeps(t, now, sampleAgyUsage, nil)
+
+	dir := t.TempDir()
+	// Passing a directory as --config triggers an OS read I/O error (EISDIR) reliably on all platforms.
+	unreadablePath := dir
+
+	badYAMLPath := filepath.Join(dir, "bad.yaml")
+	if err := os.WriteFile(badYAMLPath, []byte(":::not: [valid: yaml"), 0600); err != nil {
+		t.Fatalf("write bad yaml: %v", err)
+	}
+
+	badSchemaPath := filepath.Join(dir, "bad-schema.yaml")
+	if err := os.WriteFile(badSchemaPath, []byte("schema_version: 1\nquota_policy: bogus\n"), 0600); err != nil {
+		t.Fatalf("write bad schema: %v", err)
+	}
+
+	commands := []struct {
+		name string
+		args func(cfgPath string) []string
+	}{
+		{
+			name: "pick",
+			args: func(p string) []string { return []string{"pick", "--lane", "hard", "--config", p, "--json"} },
+		},
+		{
+			name: "status",
+			args: func(p string) []string { return []string{"status", "--config", p, "--json"} },
+		},
+		{
+			name: "setup_system_one",
+			args: func(p string) []string { return []string{"setup", "system-one", "kev", "--config", p, "--json"} },
+		},
+		{
+			name: "ui",
+			args: func(p string) []string { return []string{"ui", "--no-open", "--config", p} },
+		},
+	}
+
+	for _, cmd := range commands {
+		t.Run(cmd.name+"_read_error_exits_1", func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := runCLI(cmd.args(unreadablePath), strings.NewReader(""), &stdout, &stderr, deps)
+			if code != exitRuntime {
+				t.Fatalf("%s with config read I/O error exit=%d, want %d (stderr=%s)", cmd.name, code, exitRuntime, stderr.String())
+			}
+		})
+		t.Run(cmd.name+"_bad_yaml_exits_2", func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := runCLI(cmd.args(badYAMLPath), strings.NewReader(""), &stdout, &stderr, deps)
+			if code != exitUsage {
+				t.Fatalf("%s with invalid YAML exit=%d, want %d (stderr=%s)", cmd.name, code, exitUsage, stderr.String())
+			}
+		})
+		t.Run(cmd.name+"_bad_schema_exits_2", func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := runCLI(cmd.args(badSchemaPath), strings.NewReader(""), &stdout, &stderr, deps)
+			if code != exitUsage {
+				t.Fatalf("%s with invalid config schema exit=%d, want %d (stderr=%s)", cmd.name, code, exitUsage, stderr.String())
+			}
+		})
 	}
 }
