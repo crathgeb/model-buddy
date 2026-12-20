@@ -2,12 +2,15 @@ package harness
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -21,23 +24,40 @@ const (
 	CodexHarnessID       = "codex"
 	CodexPoolID          = "codex-main"
 	CodexPoolLabel       = "Codex CLI Pool"
+	CodexFreshTTL        = 60 * time.Second
+	CodexSWRWindow       = 30 * time.Minute
+	CodexCmdTimeout      = 10 * time.Second
 	CodexStaleAfter      = 6 * time.Hour
+	CodexSourceAppServer = "codex-app-server"
 	CodexSourceJSONL     = "codex-jsonl"
+
 	maxCodexSessionFiles = 25
-	maxCodexLineBytes    = 4 * 1024 * 1024 // 4 MiB per JSONL line
+	maxCodexLineBytes    = 4 * 1024 * 1024  // 4 MiB per JSONL line
+	maxCodexRPCBytes     = 16 * 1024 * 1024 // 16 MiB per JSON-RPC response line
+	maxCodexModelPages   = 25
+	codexGracefulWait    = 2 * time.Second
 )
 
-// CodexAdapter integrates OpenAI Codex CLI via a baseline model catalog,
-// observed session models, extra_models, and ~/.codex/sessions/ JSONL rate_limits parsing.
+// CodexRPCFunc executes a single JSON-RPC method against `codex app-server`.
+type CodexRPCFunc func(ctx context.Context, method string, params any) (json.RawMessage, error)
+
+// CodexAdapter integrates OpenAI Codex CLI via live `codex app-server --stdio`
+// JSON-RPC 2.0 queries (with SWR caching and cross-process flock deduplication),
+// degrading gracefully to ~/.codex/sessions/ JSONL rate_limits parsing, stale
+// cache, or fail-open when the app-server is unavailable.
 type CodexAdapter struct {
-	Paths       store.Paths
-	Inflight    *store.InflightStore
-	SessionsDir string
-	ExtraModels []string
-	Now         func() time.Time
+	Paths        store.Paths
+	Inflight     *store.InflightStore
+	SessionsDir  string
+	ExtraModels  []string
+	BinaryPath   string
+	Now          func() time.Time
+	RPCCall      CodexRPCFunc
+	SpawnRefresh func(harnessID string) error
 }
 
-// NewCodexAdapter constructs a CodexAdapter using ~/.codex/sessions by default.
+// NewCodexAdapter constructs a CodexAdapter with default `codex` binary path,
+// detached SWR refresh spawner, and ~/.codex/sessions fallback directory.
 func NewCodexAdapter(paths store.Paths, inflight *store.InflightStore) *CodexAdapter {
 	home, _ := os.UserHomeDir()
 	sessionsDir := ""
@@ -45,18 +65,22 @@ func NewCodexAdapter(paths store.Paths, inflight *store.InflightStore) *CodexAda
 		sessionsDir = filepath.Join(home, ".codex", "sessions")
 	}
 	return &CodexAdapter{
-		Paths:       paths,
-		Inflight:    inflight,
-		SessionsDir: sessionsDir,
-		Now:         time.Now,
+		Paths:        paths,
+		Inflight:     inflight,
+		SessionsDir:  sessionsDir,
+		BinaryPath:   "codex",
+		Now:          time.Now,
+		SpawnRefresh: SpawnDetachedRefresh,
 	}
 }
 
-func (c *CodexAdapter) ID() string           { return CodexHarnessID }
-func (c *CodexAdapter) DisplayName() string  { return "Codex CLI" }
-func (c *CodexAdapter) Binary() string       { return "codex" }
-func (c *CodexAdapter) SourceLabel() string  { return "~/.codex/sessions JSONL" }
-func (c *CodexAdapter) DiscoveryCmd() string { return "~/.codex/sessions" }
+func (c *CodexAdapter) ID() string          { return CodexHarnessID }
+func (c *CodexAdapter) DisplayName() string { return "Codex CLI" }
+func (c *CodexAdapter) Binary() string      { return "codex" }
+func (c *CodexAdapter) SourceLabel() string { return "codex app-server (JSONL fallback)" }
+func (c *CodexAdapter) DiscoveryCmd() string {
+	return "codex app-server --stdio"
+}
 
 func (c *CodexAdapter) now() time.Time {
 	if c.Now != nil {
@@ -65,10 +89,165 @@ func (c *CodexAdapter) now() time.Time {
 	return time.Now().UTC()
 }
 
-// DiscoverModels builds the Codex CLI model catalog from baseline models,
-// observed session models in ~/.codex/sessions/, cached usage observed_model_id,
-// and configured extra_models.
-func (c *CodexAdapter) DiscoverModels(_ context.Context) ([]ModelSpec, []PoolMeta, error) {
+func (c *CodexAdapter) binaryPath() string {
+	if strings.TrimSpace(c.BinaryPath) != "" {
+		return c.BinaryPath
+	}
+	return "codex"
+}
+
+func (c *CodexAdapter) withAppServer(ctx context.Context, fn func(ctx context.Context, call CodexRPCFunc) error) error {
+	runCtx := ctx
+	var cancel context.CancelFunc
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		runCtx, cancel = context.WithTimeout(ctx, CodexCmdTimeout)
+	} else {
+		runCtx, cancel = context.WithCancel(ctx)
+	}
+	defer cancel()
+
+	if c.RPCCall != nil {
+		return fn(runCtx, c.RPCCall)
+	}
+	return runCodexAppServerSession(runCtx, cancel, c.binaryPath(), fn)
+}
+
+// DiscoverModels queries `model/list` (including cursor pagination) over
+// `codex app-server --stdio`, skips hidden models, preserves advertised
+// reasoning effort ordering, merges extra_models, and persists models/codex.json.
+// If live discovery fails, degrades gracefully to cached models/codex.json or
+// baseline + observed ~/.codex/sessions models + extra_models.
+func (c *CodexAdapter) DiscoverModels(ctx context.Context) ([]ModelSpec, []PoolMeta, error) {
+	pools := []PoolMeta{
+		{ID: CodexPoolID, Label: CodexPoolLabel},
+	}
+
+	models, err := c.discoverModelsLive(ctx)
+	if err == nil && len(models) > 0 {
+		models = c.appendExtraModels(models)
+		_ = SaveModelCatalog(c.Paths, c.ID(), c.now(), models, pools)
+		return models, pools, nil
+	}
+
+	// Degrade gracefully when live codex app-server is unavailable:
+	// 1. Prefer previously cached models/codex.json if non-empty.
+	if cached, cErr := LoadModelCatalog(c.Paths, c.ID()); cErr == nil && cached != nil && len(cached.Models) > 0 {
+		out := make([]ModelSpec, len(cached.Models))
+		copy(out, cached.Models)
+		out = c.appendExtraModels(out)
+		cachedPools := cached.Pools
+		if len(cachedPools) == 0 {
+			cachedPools = pools
+		}
+		return out, cachedPools, nil
+	}
+
+	// 2. Fall back to baseline + observed ~/.codex/sessions models + extra_models.
+	fallback := c.fallbackBaselineModels()
+	return fallback, pools, nil
+}
+
+func (c *CodexAdapter) discoverModelsLive(ctx context.Context) ([]ModelSpec, error) {
+	var models []ModelSpec
+	seen := make(map[string]bool)
+
+	err := c.withAppServer(ctx, func(sCtx context.Context, call CodexRPCFunc) error {
+		var cursor string
+		seenCursors := make(map[string]bool)
+
+		for page := 0; page < maxCodexModelPages; page++ {
+			params := map[string]any{}
+			if cursor != "" {
+				params["cursor"] = cursor
+			}
+
+			raw, err := call(sCtx, "model/list", params)
+			if err != nil {
+				return err
+			}
+
+			var resp codexModelListResult
+			if err := json.Unmarshal(raw, &resp); err != nil {
+				return fmt.Errorf("parse codex model/list response: %w", err)
+			}
+
+			for _, item := range resp.Data {
+				if item.Hidden {
+					continue
+				}
+				id := strings.TrimSpace(item.Model)
+				if id == "" {
+					id = strings.TrimSpace(item.ID)
+				}
+				if id == "" || seen[id] {
+					continue
+				}
+				seen[id] = true
+
+				label := strings.TrimSpace(item.DisplayName)
+				if label == "" {
+					label = codexModelLabel(id)
+				}
+
+				efforts := make([]string, 0, len(item.SupportedReasoningEfforts))
+				seenEff := make(map[string]bool, len(item.SupportedReasoningEfforts))
+				for _, e := range item.SupportedReasoningEfforts {
+					eff := strings.TrimSpace(e.ReasoningEffort)
+					if eff == "" || seenEff[eff] {
+						continue
+					}
+					seenEff[eff] = true
+					efforts = append(efforts, eff)
+				}
+
+				models = append(models, ModelSpec{
+					ID:      id,
+					Label:   label,
+					PoolID:  CodexPoolID,
+					Efforts: efforts,
+				})
+			}
+
+			nextCursor := strings.TrimSpace(resp.NextCursor)
+			if nextCursor == "" || seenCursors[nextCursor] {
+				break
+			}
+			seenCursors[nextCursor] = true
+			cursor = nextCursor
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(models) == 0 {
+		return nil, errors.New("codex model/list returned zero visible models")
+	}
+	return models, nil
+}
+
+func (c *CodexAdapter) appendExtraModels(models []ModelSpec) []ModelSpec {
+	seen := make(map[string]bool, len(models))
+	for _, m := range models {
+		seen[m.ID] = true
+	}
+	for _, extra := range c.ExtraModels {
+		extra = strings.TrimSpace(extra)
+		if extra == "" || seen[extra] {
+			continue
+		}
+		seen[extra] = true
+		models = append(models, ModelSpec{
+			ID:      extra,
+			Label:   codexModelLabel(extra),
+			PoolID:  CodexPoolID,
+			Efforts: codexEffortsForModel(extra),
+		})
+	}
+	return models
+}
+
+func (c *CodexAdapter) fallbackBaselineModels() []ModelSpec {
 	models := []ModelSpec{
 		{
 			ID:      "gpt-5.3-codex",
@@ -135,73 +314,603 @@ func (c *CodexAdapter) DiscoverModels(_ context.Context) ([]ModelSpec, []PoolMet
 		})
 	}
 
-	for _, extra := range c.ExtraModels {
-		extra = strings.TrimSpace(extra)
-		if extra == "" || seen[extra] {
-			continue
-		}
-		seen[extra] = true
-		models = append(models, ModelSpec{
-			ID:      extra,
-			Label:   codexModelLabel(extra),
-			PoolID:  CodexPoolID,
-			Efforts: codexEffortsForModel(extra),
-		})
-	}
-
-	pools := []PoolMeta{
-		{ID: CodexPoolID, Label: CodexPoolLabel},
-	}
-
-	_ = SaveModelCatalog(c.Paths, c.ID(), c.now(), models, pools)
-	return models, pools, nil
+	return c.appendExtraModels(models)
 }
 
-// FetchQuota scans recent JSONL session logs under SessionsDir for the newest
-// rate_limits entry, handles expired window rollover, detects staleness (>6h),
-// and fails open with Source="none" when missing.
-func (c *CodexAdapter) FetchQuota(_ context.Context) ([]PoolSnapshot, error) {
-	now := c.now()
-
-	entry, observedModel, found, err := c.readLatestSessionRateLimits()
+// FetchQuota performs a live `account/rateLimits/read` RPC against
+// `codex app-server --stdio`, rolls over expired reset timestamps, sets
+// Source="codex-app-server", and atomically persists usage/codex.json without
+// deleting active in-flight reservations.
+func (c *CodexAdapter) FetchQuota(ctx context.Context) ([]PoolSnapshot, error) {
+	var raw json.RawMessage
+	err := c.withAppServer(ctx, func(sCtx context.Context, call CodexRPCFunc) error {
+		var callErr error
+		raw, callErr = call(sCtx, "account/rateLimits/read", nil)
+		return callErr
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	if !found {
-		return []PoolSnapshot{
-			{
-				HarnessID: c.ID(),
-				PoolID:    CodexPoolID,
-				PoolLabel: CodexPoolLabel,
-				Source:    "none",
-				Stale:     true,
+	fetchedAt := c.now()
+	snap, err := parseCodexAppServerRateLimits(raw, fetchedAt)
+	if err != nil {
+		return nil, err
+	}
+	snap = applyCodexWindowRollover(snap, fetchedAt)
+
+	cache := UsageCache{
+		HarnessID: c.ID(),
+		FetchedAt: fetchedAt,
+		Pools:     []PoolSnapshot{snap},
+	}
+	if err := SaveUsageCache(c.Paths, cache); err != nil {
+		return []PoolSnapshot{snap}, err
+	}
+	return []PoolSnapshot{snap}, nil
+}
+
+// FetchQuotaWithMode implements SWR caching with cross-process flock
+// (`refresh-codex.lock`) mirroring AntigravityAdapter:
+//   - Fresh (age <= 60s): return cached snapshots (with rollover) without spawning codex.
+//   - SWR (60s < age <= 30m): return cached snapshots (with rollover) and spawn detached `_refresh --harness codex`.
+//   - Expired (age > 30m or missing) or QuotaModeFresh: acquire lock, re-check cache, run live RPC.
+//   - On live RPC failure: (1) fallback to ~/.codex/sessions/**/*.jsonl rate_limits,
+//     (2) else stale usage/codex.json cache, (3) else fail open (Source="none", Stale=true).
+func (c *CodexAdapter) FetchQuotaWithMode(ctx context.Context, mode QuotaFetchMode) (QuotaFetchResult, error) {
+	now := c.now()
+	cache, cacheErr := LoadUsageCache(c.Paths, c.ID())
+	hasCache := cacheErr == nil && cache != nil && !cache.FetchedAt.IsZero() && len(cache.Pools) > 0
+
+	if mode == QuotaModeSWR && hasCache {
+		age := now.Sub(cache.FetchedAt)
+		if age < 0 {
+			age = 0
+		}
+		if age <= CodexFreshTTL {
+			snaps := rolloverCodexSnapshots(cloneSnapshots(cache.Pools, false), now)
+			return QuotaFetchResult{
+				Snapshots: snaps,
+				FromCache: true,
+			}, nil
+		}
+		if age <= CodexSWRWindow {
+			snaps := rolloverCodexSnapshots(cloneSnapshots(cache.Pools, false), now)
+			res := QuotaFetchResult{
+				Snapshots: snaps,
+				FromCache: true,
+			}
+			spawnFn := c.SpawnRefresh
+			if spawnFn == nil {
+				spawnFn = SpawnDetachedRefresh
+			}
+			if err := spawnFn(c.ID()); err != nil {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("codex background refresh spawn failed: %v", err))
+			} else {
+				res.SpawnedSWR = true
+			}
+			return res, nil
+		}
+	}
+
+	syncFetch := func() QuotaFetchResult {
+		curNow := c.now()
+		curCache := cache
+		curHasCache := hasCache
+		if latest, lErr := LoadUsageCache(c.Paths, c.ID()); lErr == nil && latest != nil && !latest.FetchedAt.IsZero() && len(latest.Pools) > 0 {
+			curCache = latest
+			curHasCache = true
+			if mode == QuotaModeSWR {
+				age := curNow.Sub(latest.FetchedAt)
+				if age < 0 {
+					age = 0
+				}
+				if age <= CodexFreshTTL {
+					return QuotaFetchResult{
+						Snapshots: rolloverCodexSnapshots(cloneSnapshots(latest.Pools, false), curNow),
+						FromCache: true,
+					}
+				}
+			}
+		}
+
+		snaps, err := c.FetchQuota(ctx)
+		if err == nil {
+			return QuotaFetchResult{
+				Snapshots: snaps,
+				FromCache: false,
+			}
+		}
+
+		// Fallback (1): ~/.codex/sessions/**/*.jsonl rate_limits.
+		if entry, _, found, jErr := c.readLatestSessionRateLimits(); jErr == nil && found {
+			snap := PoolSnapshot{
+				HarnessID:      c.ID(),
+				PoolID:         CodexPoolID,
+				PoolLabel:      CodexPoolLabel,
+				WeeklyUsedPct:  clampPct(entry.weeklyUsedPct),
+				WeeklyResetAt:  entry.weeklyResetAt,
+				Burst5hPct:     clampPct(entry.burst5hPct),
+				Burst5hResetAt: entry.burst5hResetAt,
+				FetchedAt:      entry.fetchedAt.UTC(),
+				Source:         CodexSourceJSONL,
+				Stale:          entry.fetchedAt.IsZero() || curNow.Sub(entry.fetchedAt) > CodexStaleAfter,
+			}
+			snap = applyCodexWindowRollover(snap, curNow)
+			warnings := []string{
+				fmt.Sprintf("codex app-server quota refresh failed (%v); falling back to ~/.codex/sessions JSONL", err),
+			}
+			if snap.Stale {
+				warnings = append(warnings, fmt.Sprintf("codex session quota telemetry is stale (last updated %s)", snap.FetchedAt.Format(time.RFC3339)))
+			}
+			return QuotaFetchResult{
+				Snapshots: []PoolSnapshot{snap},
+				FromCache: true,
+				Warnings:  warnings,
+			}
+		}
+
+		// Fallback (2): stale usage/codex.json cache.
+		if curHasCache {
+			staleSnaps := rolloverCodexSnapshots(cloneSnapshots(curCache.Pools, true), curNow)
+			return QuotaFetchResult{
+				Snapshots: staleSnaps,
+				FromCache: true,
+				Warnings: []string{
+					fmt.Sprintf("codex app-server quota refresh failed (%v); using stale cached snapshot from %s", err, curCache.FetchedAt.Format(time.RFC3339)),
+				},
+			}
+		}
+
+		// Fallback (3): fail open.
+		return QuotaFetchResult{
+			Snapshots: []PoolSnapshot{
+				{
+					HarnessID: c.ID(),
+					PoolID:    CodexPoolID,
+					PoolLabel: CodexPoolLabel,
+					Source:    "none",
+					Stale:     true,
+				},
 			},
-		}, nil
+			Warnings: []string{
+				fmt.Sprintf("codex quota telemetry unavailable (%v); run 'model-buddy setup codex' to verify codex app-server", err),
+			},
+		}
+	}
+
+	if c.Paths.StateDir != "" {
+		var lockedRes QuotaFetchResult
+		lockErr := store.WithFileLock(c.Paths.RefreshLockFile(c.ID()), func() error {
+			lockedRes = syncFetch()
+			return nil
+		})
+		if lockErr == nil {
+			return lockedRes, nil
+		}
+	}
+
+	return syncFetch(), nil
+}
+
+// FormatCLIArgs returns CLI flags for invoking `codex`.
+func (c *CodexAdapter) FormatCLIArgs(model string, effort string, catalog []ModelSpec) []string {
+	if effort != "" {
+		for _, m := range catalog {
+			if m.ID == model {
+				if rawID, ok := m.RawModelIDs[effort]; ok && rawID != "" {
+					return []string{"--model", rawID}
+				}
+				break
+			}
+		}
+		return []string{"--model", model, "-c", "model_reasoning_effort=" + effort}
+	}
+	return []string{"--model", model}
+}
+
+// =========================================================================
+// codex app-server --stdio JSON-RPC 2.0 client
+// =========================================================================
+
+type codexRPCRequest struct {
+	JSONRPC string `json:"jsonrpc"`
+	ID      int64  `json:"id"`
+	Method  string `json:"method"`
+	Params  any    `json:"params"`
+}
+
+type codexRPCNotification struct {
+	JSONRPC string `json:"jsonrpc"`
+	Method  string `json:"method"`
+}
+
+type codexRPCError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type codexRPCResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  json.RawMessage `json:"result"`
+	Error   *codexRPCError  `json:"error"`
+}
+
+type codexStdioClient struct {
+	stdin  io.Writer
+	reader *bufio.Reader
+	nextID int64
+}
+
+func newCodexStdioClient(stdin io.Writer, stdout io.Reader) *codexStdioClient {
+	return &codexStdioClient{
+		stdin:  stdin,
+		reader: bufio.NewReaderSize(stdout, 64*1024),
+		nextID: 1,
+	}
+}
+
+func (cl *codexStdioClient) writeJSONLine(v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("marshal codex json-rpc message: %w", err)
+	}
+	data = append(data, '\n')
+	_, err = cl.stdin.Write(data)
+	if err != nil {
+		return fmt.Errorf("write codex json-rpc message: %w", err)
+	}
+	return nil
+}
+
+func (cl *codexStdioClient) readResponseForID(wantID int64, method string) (json.RawMessage, error) {
+	for {
+		line, err := readBoundedLine(cl.reader, maxCodexRPCBytes)
+		if err != nil {
+			if errors.Is(err, io.EOF) && len(bytesTrimSpace(line)) == 0 {
+				return nil, fmt.Errorf("codex app-server closed stdout before responding to %s", method)
+			}
+			if !errors.Is(err, io.EOF) {
+				return nil, fmt.Errorf("read codex app-server response for %s: %w", method, err)
+			}
+		}
+
+		trimmed := bytesTrimSpace(line)
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			if errors.Is(err, io.EOF) {
+				return nil, fmt.Errorf("codex app-server closed stdout before responding to %s", method)
+			}
+			continue
+		}
+
+		var resp codexRPCResponse
+		if uErr := json.Unmarshal(trimmed, &resp); uErr != nil {
+			if errors.Is(err, io.EOF) {
+				return nil, fmt.Errorf("codex app-server closed stdout before responding to %s", method)
+			}
+			continue
+		}
+
+		id, ok := parseRPCID(resp.ID)
+		if !ok || id != wantID {
+			if errors.Is(err, io.EOF) {
+				return nil, fmt.Errorf("codex app-server closed stdout before responding to %s", method)
+			}
+			continue
+		}
+
+		if resp.Error != nil {
+			return nil, fmt.Errorf("codex app-server %s rpc error %d: %s", method, resp.Error.Code, resp.Error.Message)
+		}
+		return resp.Result, nil
+	}
+}
+
+func (cl *codexStdioClient) handshake() error {
+	id := cl.nextID
+	cl.nextID++
+
+	initReq := codexRPCRequest{
+		JSONRPC: "2.0",
+		ID:      id,
+		Method:  "initialize",
+		Params: map[string]any{
+			"clientInfo": map[string]string{
+				"name":    "model-buddy",
+				"version": "0.2.0",
+			},
+		},
+	}
+	if err := cl.writeJSONLine(initReq); err != nil {
+		return err
+	}
+	if _, err := cl.readResponseForID(id, "initialize"); err != nil {
+		return err
+	}
+	return cl.writeJSONLine(codexRPCNotification{
+		JSONRPC: "2.0",
+		Method:  "initialized",
+	})
+}
+
+func (cl *codexStdioClient) call(_ context.Context, method string, params any) (json.RawMessage, error) {
+	id := cl.nextID
+	cl.nextID++
+
+	req := codexRPCRequest{
+		JSONRPC: "2.0",
+		ID:      id,
+		Method:  method,
+		Params:  params,
+	}
+	if err := cl.writeJSONLine(req); err != nil {
+		return nil, err
+	}
+	return cl.readResponseForID(id, method)
+}
+
+func runCodexAppServerSession(
+	runCtx context.Context,
+	cancel context.CancelFunc,
+	binary string,
+	fn func(ctx context.Context, call CodexRPCFunc) error,
+) error {
+	cmd := exec.CommandContext(runCtx, binary, "app-server", "--stdio")
+	cmd.WaitDelay = codexGracefulWait
+
+	var stderrBuf boundedBuffer
+	stderrBuf.max = 16 * 1024
+	cmd.Stderr = &stderrBuf
+
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return fmt.Errorf("codex app-server stdin pipe: %w", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		_ = stdin.Close()
+		return fmt.Errorf("codex app-server stdout pipe: %w", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
+		return fmt.Errorf("start %s app-server --stdio: %w", binary, err)
+	}
+
+	client := newCodexStdioClient(stdin, stdout)
+
+	callErr := client.handshake()
+	if callErr == nil {
+		callErr = fn(runCtx, client.call)
+	}
+
+	_ = stdin.Close()
+
+	if callErr != nil {
+		cancel()
+		_ = cmd.Wait()
+		if runCtx.Err() != nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("codex app-server timed out: %w", runCtx.Err())
+		}
+		if stderrMsg := strings.TrimSpace(stderrBuf.String()); stderrMsg != "" {
+			return fmt.Errorf("%w (stderr: %s)", callErr, stderrMsg)
+		}
+		return callErr
+	}
+
+	// Clean graceful shutdown: wait briefly for EOF exit, then cancel if stuck.
+	waitDone := make(chan error, 1)
+	go func() {
+		waitDone <- cmd.Wait()
+	}()
+	select {
+	case <-waitDone:
+	case <-time.After(codexGracefulWait):
+		cancel()
+		<-waitDone
+	}
+	return nil
+}
+
+func parseRPCID(raw json.RawMessage) (int64, bool) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return 0, false
+	}
+	if id, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+		return id, true
+	}
+	// Tolerate float-formatted integer IDs (e.g. 1.0).
+	if f, err := strconv.ParseFloat(trimmed, 64); err == nil && float64(int64(f)) == f {
+		return int64(f), true
+	}
+	return 0, false
+}
+
+func readBoundedLine(r *bufio.Reader, maxBytes int) ([]byte, error) {
+	var buf []byte
+	for {
+		frag, isPrefix, err := r.ReadLine()
+		if len(frag) > 0 {
+			if len(buf)+len(frag) > maxBytes {
+				return nil, fmt.Errorf("json-rpc line exceeded %d byte limit", maxBytes)
+			}
+			buf = append(buf, frag...)
+		}
+		if err != nil {
+			return buf, err
+		}
+		if !isPrefix {
+			return buf, nil
+		}
+	}
+}
+
+type boundedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	origLen := len(p)
+	if b.max > 0 {
+		rem := b.max - b.buf.Len()
+		if rem <= 0 {
+			return origLen, nil
+		}
+		if len(p) > rem {
+			p = p[:rem]
+		}
+	}
+	_, _ = b.buf.Write(p)
+	return origLen, nil
+}
+
+func (b *boundedBuffer) String() string {
+	return b.buf.String()
+}
+
+// =========================================================================
+// codex app-server response schemas & parsing
+// =========================================================================
+
+type codexModelListResult struct {
+	Data       []codexModelListItem `json:"data"`
+	NextCursor string               `json:"nextCursor"`
+}
+
+type codexModelListItem struct {
+	ID                        string                    `json:"id"`
+	Model                     string                    `json:"model"`
+	DisplayName               string                    `json:"displayName"`
+	Hidden                    bool                      `json:"hidden"`
+	IsDefault                 bool                      `json:"isDefault"`
+	DefaultReasoningEffort    string                    `json:"defaultReasoningEffort"`
+	SupportedReasoningEfforts []codexReasoningEffortOpt `json:"supportedReasoningEfforts"`
+}
+
+type codexReasoningEffortOpt struct {
+	ReasoningEffort string `json:"reasoningEffort"`
+	Description     string `json:"description"`
+}
+
+type codexAppServerRateLimitsResult struct {
+	RateLimits          *codexAppServerRateLimitBucket            `json:"rateLimits"`
+	RateLimitsByLimitID map[string]*codexAppServerRateLimitBucket `json:"rateLimitsByLimitId"`
+}
+
+type codexAppServerRateLimitBucket struct {
+	LimitID   string                      `json:"limitId"`
+	LimitName string                      `json:"limitName"`
+	PlanType  string                      `json:"planType"`
+	Primary   *codexAppServerWindow       `json:"primary"`
+	Secondary *codexAppServerWindow       `json:"secondary"`
+}
+
+type codexAppServerWindow struct {
+	UsedPercent        *float64        `json:"usedPercent"`
+	UsedPercentSnake   *float64        `json:"used_percent"`
+	WindowDurationMins int             `json:"windowDurationMins"`
+	WindowMinutesSnake int             `json:"window_minutes"`
+	ResetsAt           json.RawMessage `json:"resetsAt"`
+	ResetsAtSnake      json.RawMessage `json:"resets_at"`
+}
+
+func (w *codexAppServerWindow) usedPct() (float64, bool) {
+	if w == nil {
+		return 0, false
+	}
+	if w.UsedPercent != nil {
+		return *w.UsedPercent, true
+	}
+	if w.UsedPercentSnake != nil {
+		return *w.UsedPercentSnake, true
+	}
+	return 0, false
+}
+
+func (w *codexAppServerWindow) windowMins() int {
+	if w == nil {
+		return 0
+	}
+	if w.WindowDurationMins > 0 {
+		return w.WindowDurationMins
+	}
+	return w.WindowMinutesSnake
+}
+
+func (w *codexAppServerWindow) resetTime() *time.Time {
+	if w == nil {
+		return nil
+	}
+	raw := w.ResetsAt
+	if len(bytesTrimSpace(raw)) == 0 {
+		raw = w.ResetsAtSnake
+	}
+	return parseCodexResetRaw(raw)
+}
+
+func parseCodexAppServerRateLimits(raw json.RawMessage, fetchedAt time.Time) (PoolSnapshot, error) {
+	var resp codexAppServerRateLimitsResult
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return PoolSnapshot{}, fmt.Errorf("parse codex account/rateLimits/read response: %w", err)
+	}
+
+	bucket := resp.RateLimits
+	if bucket == nil || (bucket.Primary == nil && bucket.Secondary == nil) {
+		if b, ok := resp.RateLimitsByLimitID["codex"]; ok && b != nil {
+			bucket = b
+		}
+	}
+	if bucket == nil {
+		return PoolSnapshot{}, errors.New("codex account/rateLimits/read returned no rateLimits payload")
 	}
 
 	snap := PoolSnapshot{
-		HarnessID:      c.ID(),
-		PoolID:         CodexPoolID,
-		PoolLabel:      CodexPoolLabel,
-		WeeklyUsedPct:  clampPct(entry.weeklyUsedPct),
-		WeeklyResetAt:  entry.weeklyResetAt,
-		Burst5hPct:     clampPct(entry.burst5hPct),
-		Burst5hResetAt: entry.burst5hResetAt,
-		FetchedAt:      entry.fetchedAt.UTC(),
-		Source:         CodexSourceJSONL,
-		Stale:          false,
+		HarnessID: CodexHarnessID,
+		PoolID:    CodexPoolID,
+		PoolLabel: CodexPoolLabel,
+		FetchedAt: fetchedAt.UTC(),
+		Source:    CodexSourceAppServer,
+		Stale:     false,
 	}
 
-	// Persist raw parsed observation to usage cache.
-	_ = SaveUsageCache(c.Paths, UsageCache{
-		HarnessID:       c.ID(),
-		FetchedAt:       snap.FetchedAt,
-		ObservedModelID: observedModel,
-		Pools:           []PoolSnapshot{snap},
-	})
+	hasData := false
+	applyWindow := func(w *codexAppServerWindow, defaultWeekly bool) {
+		if w == nil {
+			return
+		}
+		pct, ok := w.usedPct()
+		if !ok {
+			return
+		}
+		hasData = true
+		resetAt := w.resetTime()
 
-	// Roll over expired windows so fresh windows are never falsely blocked.
+		isWeekly := defaultWeekly
+		if mins := w.windowMins(); mins > 0 {
+			isWeekly = mins >= 24*60
+		}
+		if isWeekly {
+			snap.WeeklyUsedPct = clampPct(pct)
+			snap.WeeklyResetAt = resetAt
+		} else {
+			snap.Burst5hPct = clampPct(pct)
+			snap.Burst5hResetAt = resetAt
+		}
+	}
+
+	applyWindow(bucket.Primary, false)
+	applyWindow(bucket.Secondary, true)
+
+	if !hasData {
+		return PoolSnapshot{}, errors.New("codex account/rateLimits/read returned no primary or secondary windows")
+	}
+	return snap, nil
+}
+
+func applyCodexWindowRollover(snap PoolSnapshot, now time.Time) PoolSnapshot {
 	if snap.WeeklyResetAt != nil {
 		t := snap.WeeklyResetAt.UTC()
 		if now.After(t) {
@@ -220,56 +929,20 @@ func (c *CodexAdapter) FetchQuota(_ context.Context) ([]PoolSnapshot, error) {
 			snap.Burst5hResetAt = &t
 		}
 	}
-
-	snap.Stale = snap.FetchedAt.IsZero() || now.Sub(snap.FetchedAt) > CodexStaleAfter
-	return []PoolSnapshot{snap}, nil
+	return snap
 }
 
-// FetchQuotaWithMode wraps FetchQuota with fail-open diagnostics.
-func (c *CodexAdapter) FetchQuotaWithMode(ctx context.Context, _ QuotaFetchMode) (QuotaFetchResult, error) {
-	snaps, err := c.FetchQuota(ctx)
-	if err != nil {
-		return QuotaFetchResult{
-			Snapshots: []PoolSnapshot{
-				{
-					HarnessID: c.ID(),
-					PoolID:    CodexPoolID,
-					PoolLabel: CodexPoolLabel,
-					Source:    "none",
-					Stale:     true,
-				},
-			},
-			Warnings: []string{fmt.Sprintf("codex session rate_limits read failed (%v); failing open", err)},
-		}, nil
+func rolloverCodexSnapshots(snaps []PoolSnapshot, now time.Time) []PoolSnapshot {
+	out := make([]PoolSnapshot, len(snaps))
+	for i, s := range snaps {
+		out[i] = applyCodexWindowRollover(s, now)
 	}
-
-	res := QuotaFetchResult{
-		Snapshots: snaps,
-		FromCache: true,
-	}
-	if len(snaps) > 0 && snaps[0].Source == "none" {
-		res.Warnings = append(res.Warnings, "codex quota telemetry missing; no rate_limits entries found in ~/.codex/sessions")
-	} else if len(snaps) > 0 && snaps[0].Stale {
-		res.Warnings = append(res.Warnings, fmt.Sprintf("codex quota telemetry is stale (last updated %s)", snaps[0].FetchedAt.Format(time.RFC3339)))
-	}
-	return res, nil
+	return out
 }
 
-// FormatCLIArgs returns CLI flags for invoking `codex`.
-func (c *CodexAdapter) FormatCLIArgs(model string, effort string, catalog []ModelSpec) []string {
-	if effort != "" {
-		for _, m := range catalog {
-			if m.ID == model {
-				if rawID, ok := m.RawModelIDs[effort]; ok && rawID != "" {
-					return []string{"--model", rawID}
-				}
-				break
-			}
-		}
-		return []string{"--model", model, "-c", "model_reasoning_effort=" + effort}
-	}
-	return []string{"--model", model}
-}
+// =========================================================================
+// ~/.codex/sessions/**/*.jsonl fallback parser
+// =========================================================================
 
 type codexSessionFile struct {
 	path    string
@@ -425,30 +1098,39 @@ func (w *codexRateWindow) usedPct() (float64, bool) {
 	return 0, false
 }
 
+func parseCodexResetRaw(rawMsg json.RawMessage) *time.Time {
+	if len(rawMsg) == 0 {
+		return nil
+	}
+	raw := strings.TrimSpace(string(rawMsg))
+	if raw == "" || raw == "null" {
+		return nil
+	}
+	// RFC3339 string?
+	if strings.HasPrefix(raw, `"`) {
+		var s string
+		if json.Unmarshal(rawMsg, &s) == nil {
+			if parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(s)); err == nil {
+				t := parsed.UTC()
+				return &t
+			}
+		}
+		return nil
+	}
+	// Unix epoch seconds (int or float).
+	if sec, err := strconv.ParseFloat(raw, 64); err == nil && sec > 0 {
+		t := time.Unix(int64(sec), 0).UTC()
+		return &t
+	}
+	return nil
+}
+
 func (w *codexRateWindow) resetTime(entryTime time.Time) *time.Time {
 	if w == nil {
 		return nil
 	}
-	if len(w.ResetsAt) > 0 {
-		raw := strings.TrimSpace(string(w.ResetsAt))
-		if raw != "" && raw != "null" {
-			// RFC3339 string?
-			if strings.HasPrefix(raw, `"`) {
-				var s string
-				if json.Unmarshal(w.ResetsAt, &s) == nil {
-					if parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(s)); err == nil {
-						t := parsed.UTC()
-						return &t
-					}
-				}
-			} else {
-				// Unix epoch seconds (int or float).
-				if sec, err := strconv.ParseFloat(raw, 64); err == nil && sec > 0 {
-					t := time.Unix(int64(sec), 0).UTC()
-					return &t
-				}
-			}
-		}
+	if t := parseCodexResetRaw(w.ResetsAt); t != nil {
+		return t
 	}
 	if w.ResetsInSeconds != nil && *w.ResetsInSeconds > 0 && !entryTime.IsZero() {
 		t := entryTime.Add(time.Duration(*w.ResetsInSeconds * float64(time.Second))).UTC()

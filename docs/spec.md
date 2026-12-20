@@ -360,23 +360,31 @@ Grounded in live `claude --help`, `~/.claude/settings.json`, and Claude Code `st
 
 ### 4.4 Codex CLI Adapter (`codex`)
 
-Grounded in local `~/.codex/sessions/` JSONL session telemetry:
+Grounded in live `codex app-server --stdio` JSON-RPC 2.0 queries (zero tokens, no session files written), with SWR caching and graceful fallback to local `~/.codex/sessions/` JSONL telemetry:
 
 1. **Identity & Metadata:**
-   - `ID()`: `"codex"`, `DisplayName()`: `"Codex CLI"`, `Binary()`: `"codex"`, `SourceLabel()`: `"~/.codex/sessions JSONL"`, `DiscoveryCmd()`: `"~/.codex/sessions"`.
+   - `ID()`: `"codex"`, `DisplayName()`: `"Codex CLI"`, `Binary()`: `"codex"`, `SourceLabel()`: `"codex app-server (JSONL fallback)"`, `DiscoveryCmd()`: `"codex app-server --stdio"`.
    - Single pool: `codex-main` (`Codex CLI Pool`).
 
-2. **Model Discovery (`DiscoverModels`):**
-   - Includes baseline models (`gpt-5.3-codex`, `gpt-5.2-codex` with efforts `["low", "medium", "high", "xhigh"]`; `gpt-5.1-codex`, `gpt-5.1-codex-mini`, `o3`, `o4-mini` with efforts `["low", "medium", "high"]`), augmented with models observed in recent `~/.codex/sessions/**/*.jsonl` files, `observed_model_id` in `usage/codex.json`, and `config.harnesses["codex"].extra_models`.
-   - Persists discovered catalog to `~/.local/state/model-buddy/models/codex.json`.
+2. **Live JSON-RPC 2.0 Handshake (`codex app-server --stdio`):**
+   - Spawns `codex app-server --stdio` with a default `10s` context timeout (`CodexCmdTimeout`), sends newline-delimited JSON-RPC 2.0 `initialize` (`clientInfo: { name: "model-buddy", version: ... }`), waits for its response, sends the `initialized` notification, runs the requested RPC(s), and cleanly closes `stdin` so the subprocess exits (terminating cleanly on timeout or error with zero leaked processes).
 
-3. **Quota Fetch (`FetchQuota` & `FetchQuotaWithMode`):**
-   - Walks `~/.codex/sessions/` for up to the 25 most recent `.jsonl` files (lines up to `4 MiB`) and selects the newest `rate_limits` entry (supporting both top-level and `payload.rate_limits`).
-   - Maps `primary` / `five_hour` (`window_minutes < 1440`) to `Burst5hPct` / `Burst5hResetAt` and `secondary` / `seven_day` (`window_minutes >= 1440`) to `WeeklyUsedPct` / `WeeklyResetAt` (accepting `used_percent` or `used_percentage`, and RFC3339 string, Unix epoch seconds, or `resets_in_seconds`).
-   - Saves raw observation to `~/.local/state/model-buddy/usage/codex.json` (`Source: "codex-jsonl"`), rolls over expired windows to `0%`, and marks snapshots older than `6h` as `Stale: true` (preserving active in-flight reservations).
-   - Fails open with `Source: "none"`, `Stale: true` and a diagnostic warning when `~/.codex/sessions` is absent or contains no `rate_limits` entries.
+3. **Model Discovery (`DiscoverModels`):**
+   - Queries `model/list` (paginating through `result.nextCursor` when present), skips `hidden: true` models, preserves advertised `supportedReasoningEfforts` order, maps each model to `pool_id: "codex-main"`, merges configured `config.harnesses["codex"].extra_models` (deduplicated), and persists `~/.local/state/model-buddy/models/codex.json`.
+   - If live `codex app-server` discovery fails (binary missing, offline, unauthenticated, timeout), degrades gracefully to cached `models/codex.json` (with `extra_models` merged) or baseline models (`gpt-5.3-codex`, `gpt-5.2-codex`, `gpt-5.1-codex`, `gpt-5.1-codex-mini`, `o3`, `o4-mini`) + models observed in `~/.codex/sessions/**/*.jsonl` + `extra_models`.
 
-4. **CLI Flag Formatting (`FormatCLIArgs`):**
+4. **Quota Fetch, SWR Caching & Fallback Chain (`FetchQuota` & `FetchQuotaWithMode`):**
+   - `FetchQuota(ctx)` queries `account/rateLimits/read` (`params: null`), reads `result.rateLimits` (or `result.rateLimitsByLimitId["codex"]`), maps `primary`/`secondary` by `windowDurationMins` (`< 1440` → `Burst5hPct`/`Burst5hResetAt`, `>= 1440` → `WeeklyUsedPct`/`WeeklyResetAt`), rolls over expired reset timestamps to `0%`, sets `Source: "codex-app-server"`, and atomically writes `~/.local/state/model-buddy/usage/codex.json` without deleting active in-flight reservations.
+   - `FetchQuotaWithMode(ctx, mode)` mirrors `AntigravityAdapter`'s SWR cache and cross-process `flock` (`refresh-codex.lock`):
+     - `age <= 60s` (`CodexFreshTTL`): serves cached snapshots immediately (with expired-window rollover) without spawning `codex`.
+     - `60s < age <= 30m` (`CodexSWRWindow`): serves cached snapshots immediately (with expired-window rollover) and spawns detached `model-buddy _refresh --harness codex`.
+     - `age > 30m`, missing cache, or `QuotaModeFresh`: acquires blocking `flock` on `refresh-codex.lock`, re-checks cache freshness in `QuotaModeSWR`, and runs a synchronous live RPC.
+     - **Graceful fallback chain on live RPC failure:**
+       1. Scans up to the 25 most recent `~/.codex/sessions/**/*.jsonl` files (lines up to `4 MiB`) for the newest `rate_limits` entry (`Source: "codex-jsonl"`, marking `Stale: true` if older than `6h` and applying window rollover) with a non-fatal warning.
+       2. Else serves stale `usage/codex.json` (`Stale: true`, with window rollover) with a warning.
+       3. Else fails open (`Source: "none"`, `Stale: true`) with an actionable warning (`model-buddy setup codex`).
+
+5. **CLI Flag Formatting (`FormatCLIArgs`):**
    - If `effort != ""` and `catalog` defines `RawModelIDs[effort]`, returns `["--model", rawID]`; otherwise returns `["--model", model, "-c", "model_reasoning_effort=" + effort]`. When `effort == ""`, returns `["--model", model]`.
 
 ### 4.5 Custom Shell Harness Adapter (`type: "custom"`)
@@ -426,8 +434,8 @@ Registered automatically by `harness.RegistryForConfig()` in sorted ID order for
 | `BurstWarnPct` | `75.0` | 5-hour burst warning threshold |
 | `BurstBlockPct` | `90.0` | 5-hour burst hard block across all policies |
 | `ExpiringWindow` | `24h` (`1.0d`) | Use-it-or-lose-it window before weekly reset |
-| `AgyFreshTTL` | `60s` | Antigravity usage cache fresh window (served without refresh) |
-| `AgySWRWindow` | `30m` | Antigravity usage cache SWR window (served immediately + detached `_refresh`) |
+| `AgyFreshTTL` / `CodexFreshTTL` | `60s` | Antigravity & Codex usage cache fresh window (served without refresh) |
+| `AgySWRWindow` / `CodexSWRWindow` | `30m` | Antigravity & Codex usage cache SWR window (served immediately + detached `_refresh`) |
 | `InFlightDefaultTTL` | `10m` | Default reservation TTL for custom lanes / `record` (built-in lane defaults: `hard=15m`, `everyday=8m`, `quick=2m`) |
 | `InFlightWeeklyWeightPct` | `1.5` | Estimated weekly % added per active in-flight dispatch |
 | `InFlightBurstWeightPct` | `4.0` | Estimated 5h burst % added per active in-flight dispatch |
@@ -592,7 +600,7 @@ type ClassifyResult struct {
 
 ### 6.4 `HarnessLLMClassifier` (`llm`, ~1–2s, M3)
 
-- Invokes the configured fast harness model non-interactively (e.g., `agy -p --model <m> --effort <e> --output-format json "<prompt>"` or `claude -p --model <m> --output-format json "<prompt>"`) with `timeout_ms` (default `4000ms`).
+- Invokes the configured fast harness model non-interactively (e.g., `agy -p --model <m> --effort <e> --output-format json "<prompt>"`, `claude -p --model <m> --output-format json "<prompt>"`, or `codex exec --ephemeral --skip-git-repo-check -s read-only --model <m> [-c model_reasoning_effort=<e>] "<prompt>"`) with `timeout_ms` (default `4000ms`).
 - The prompt carries the same complexity instruction as §6.3, then each lane's ID, name, effective description (when it has one) and tags, and demands a strict JSON object `{"lane":"<id>","matched_tags":[...]}`.
 - Parses first valid JSON object from response; validates `lane` exists in `config.Lanes`; any failure degrades to `FastRulesClassifier`.
 
@@ -608,7 +616,7 @@ type ClassifyResult struct {
 | `model-buddy status` | `--refresh`, `--json`, `--config <path>` | Displays enabled harnesses, discovered model counts, per-pool weekly/5h usage, pace level, active in-flight count, staleness warnings, and live-catalog model drift warnings. |
 | `model-buddy ui` | `--port <int>` (default `4317`), `--host <ip>` (default `127.0.0.1`), `--no-open`, `--config <path>` | Serves embedded Quiet Utility Web UI + local HTTP API; opens browser unless `--no-open`. |
 | `model-buddy update` | `--check`, `--yes` / `-y`, `--version <X.Y.Z>`, `--json` | Self-updater (`internal/update`). Resolves the latest release via the `HEAD https://github.com/crathgeb/model-buddy/releases/latest` redirect (no REST API rate limit), downloads `model-buddy_<version>_<os>_<arch>.tar.gz` + `checksums.txt`, verifies SHA-256, and atomically replaces the running binary under an exclusive `flock` on its parent directory (candidate must report the target via `version --json` before the rename; downgrades are refused). Homebrew Cellar installs delegate to `brew update` / `brew info --json=v2` / `brew upgrade`. `--check` and `--version` are mutually exclusive; `--json` requires `--check` or `--yes`. Exit `0` ok, `1` network/install error, `2` bad flags/version or downgrade. `pick`, `status`, `release` and `record` never perform update checks (offline invariant). |
-| `model-buddy setup <target>` | `claude-code [--uninstall] [--settings <path>] [--json]`, `antigravity [--json]`, `system-one <id> [--remove \| --start] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>] [--json]` | Configures local telemetry shims, verifies CLI adapters, or installs/starts/removes System One models (`kev`, `openjev`, `jev-api`). |
+| `model-buddy setup <target>` | `claude-code [--uninstall] [--settings <path>] [--json]`, `antigravity [--json]`, `codex [--json]`, `system-one <id> [--remove \| --start] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>] [--json]` | Configures local telemetry shims, verifies live CLI adapters (`antigravity`, `codex`), or installs/starts/removes System One models (`kev`, `openjev`, `jev-api`). |
 | `model-buddy record` | `--harness <id>`, `--pool <id>`, `--ttl <dur>` (default `10m`), `--json` | Explicitly records an in-flight dispatch reservation in `inflight.json` and prints its `reservation_id`. |
 | `model-buddy release <reservation_id>` | `--json` | Removes `<reservation_id>` from `inflight.json` under exclusive `flock`. **Idempotent**: exits `0` if already released, expired, or not found. |
 | `model-buddy version` *(aliases: `--version`, `-v`)* | `--json` | Prints `model-buddy <version>` (plus `(<commit>)` when commit metadata is present via `-ldflags` or `runtime/debug.ReadBuildInfo()` `vcs.revision` short SHA), or structured JSON `{"version","commit"?:...,"build_date"?:...}` with `--json`. |

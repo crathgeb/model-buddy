@@ -1330,3 +1330,66 @@ func TestAuditEndpointsGetFilterAndDelete(t *testing.T) {
 		t.Fatalf("expected empty audit log after DELETE, got %+v", afterResp)
 	}
 }
+
+func TestSimulateCodexPoolAndEmbeddedAssets(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Embedded HTML and JS must expose Codex simulator controls and codex-main pool.
+	htmlRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(htmlRec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/", nil))
+	if htmlRec.Code != http.StatusOK || !strings.Contains(htmlRec.Body.String(), `id="sCodex"`) {
+		t.Fatalf("embedded index.html missing sCodex slider (status=%d)", htmlRec.Code)
+	}
+
+	jsRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(jsRec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4317/assets/app.js", nil))
+	if jsRec.Code != http.StatusOK || !strings.Contains(jsRec.Body.String(), `'codex-main'`) {
+		t.Fatalf("embedded app.js missing codex-main pool support (status=%d)", jsRec.Code)
+	}
+
+	// Simulate with codex as primary candidate: hot codex-main skips to fallback, cool codex-main picks codex.
+	simHot := `{
+		"prompt": "Debug race condition",
+		"policy": "smart",
+		"enabled": {"codex": true, "claude-code": true, "antigravity": true},
+		"lanes": [{
+			"id": "hard",
+			"name": "Hard",
+			"tags": ["debug", "race condition"],
+			"fallbacks": [
+				{"harness": "codex", "model": "gpt-6.3-astra", "effort": "high"},
+				{"harness": "claude-code", "model": "opus", "effort": "high"}
+			]
+		}],
+		"pools": {
+			"codex-main":  {"used": 85, "days_left": 3.5, "burst_5h": 20},
+			"claude-main": {"used": 20, "days_left": 3.5, "burst_5h": 10}
+		}
+	}`
+	hotRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(hotRec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/simulate", strings.NewReader(simHot)))
+	if hotRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/simulate hot codex status = %d: %s", hotRec.Code, hotRec.Body.String())
+	}
+	var hotResp SimulateResponse
+	if err := json.Unmarshal(hotRec.Body.Bytes(), &hotResp); err != nil {
+		t.Fatalf("decode hot codex simulate: %v", err)
+	}
+	if hotResp.Harness != "claude-code" || len(hotResp.Skipped) != 1 || hotResp.Skipped[0].QuotaPool != "codex-main" {
+		t.Fatalf("expected hot codex-main to spill to claude-code, got harness=%q skipped=%+v", hotResp.Harness, hotResp.Skipped)
+	}
+
+	simCool := strings.Replace(simHot, `"used": 85`, `"used": 25`, 1)
+	coolRec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(coolRec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/simulate", strings.NewReader(simCool)))
+	if coolRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/simulate cool codex status = %d: %s", coolRec.Code, coolRec.Body.String())
+	}
+	var coolResp SimulateResponse
+	if err := json.Unmarshal(coolRec.Body.Bytes(), &coolResp); err != nil {
+		t.Fatalf("decode cool codex simulate: %v", err)
+	}
+	if coolResp.Harness != "codex" || coolResp.QuotaPool != "codex-main" {
+		t.Fatalf("expected cool codex-main to pick codex, got harness=%q pool=%q", coolResp.Harness, coolResp.QuotaPool)
+	}
+}

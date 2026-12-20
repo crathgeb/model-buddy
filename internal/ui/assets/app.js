@@ -56,22 +56,26 @@
     fresh: {
       'claude-main': { used: 30, daysLeft: 4.0, burst5h: 15 },
       'agy-gemini':  { used: 35, daysLeft: 4.0, burst5h: 20 },
-      'agy-claude':  { used: 25, daysLeft: 4.0, burst5h: 10 }
+      'agy-claude':  { used: 25, daysLeft: 4.0, burst5h: 10 },
+      'codex-main':  { used: 30, daysLeft: 4.0, burst5h: 15 }
     },
     hot: {
       'claude-main': { used: 80, daysLeft: 3.5, burst5h: 30 },
       'agy-gemini':  { used: 30, daysLeft: 3.5, burst5h: 20 },
-      'agy-claude':  { used: 45, daysLeft: 3.5, burst5h: 15 }
+      'agy-claude':  { used: 45, daysLeft: 3.5, burst5h: 15 },
+      'codex-main':  { used: 35, daysLeft: 3.5, burst5h: 15 }
     },
     resetting: {
       'claude-main': { used: 80, daysLeft: 0.3, burst5h: 25 },
       'agy-gemini':  { used: 30, daysLeft: 3.5, burst5h: 20 },
-      'agy-claude':  { used: 45, daysLeft: 3.5, burst5h: 15 }
+      'agy-claude':  { used: 45, daysLeft: 3.5, burst5h: 15 },
+      'codex-main':  { used: 35, daysLeft: 3.5, burst5h: 15 }
     },
     burst: {
       'claude-main': { used: 40, daysLeft: 4.5, burst5h: 92 },
       'agy-gemini':  { used: 30, daysLeft: 4.5, burst5h: 15 },
-      'agy-claude':  { used: 40, daysLeft: 4.5, burst5h: 10 }
+      'agy-claude':  { used: 40, daysLeft: 4.5, burst5h: 10 },
+      'codex-main':  { used: 35, daysLeft: 4.5, burst5h: 15 }
     }
   };
 
@@ -126,7 +130,8 @@
       pools: {
         'claude-main': { used: 80, daysLeft: 3.5, burst5h: 30 },
         'agy-gemini':  { used: 30, daysLeft: 3.5, burst5h: 20 },
-        'agy-claude':  { used: 45, daysLeft: 3.5, burst5h: 15 }
+        'agy-claude':  { used: 45, daysLeft: 3.5, burst5h: 15 },
+        'codex-main':  { used: 35, daysLeft: 3.5, burst5h: 15 }
       }
     },
     audit: {
@@ -1938,12 +1943,17 @@
     const pC = state.sim.pools['claude-main'];
     const pAG = state.sim.pools['agy-gemini'];
     const pAC = state.sim.pools['agy-claude'];
+    const pCodex = state.sim.pools['codex-main'];
     document.getElementById('vClaude').textContent = `${pC.used}% · ${pC.daysLeft.toFixed(1)}d`;
     document.getElementById('vAgyG').textContent = `${pAG.used}% · ${pAG.daysLeft.toFixed(1)}d`;
     document.getElementById('vAgyC').textContent = `${pAC.used}% · ${pAC.daysLeft.toFixed(1)}d`;
+    const vCodex = document.getElementById('vCodex');
+    if (vCodex) vCodex.textContent = `${pCodex.used}% · ${pCodex.daysLeft.toFixed(1)}d`;
     document.getElementById('sClaude').value = pC.used;
     document.getElementById('sAgyG').value = pAG.used;
     document.getElementById('sAgyC').value = pAC.used;
+    const sCodex = document.getElementById('sCodex');
+    if (sCodex) sCodex.value = pCodex.used;
   }
 
   async function runInEmbeddedTerminal() {
@@ -1967,6 +1977,7 @@
     const pC = state.sim.pools['claude-main'];
     const pAG = state.sim.pools['agy-gemini'];
     const pAC = state.sim.pools['agy-claude'];
+    const pCodex = state.sim.pools['codex-main'];
     const policy = state.config.quota_policy || 'smart';
     const clsMode = (state.config.classifier && state.config.classifier.mode) || 'deterministic';
     const promptArg = (state.sim.prompt || '').replace(/"/g, '\\"');
@@ -1976,7 +1987,7 @@
     runEl.className = 't-run';
     runEl.innerHTML =
       `<div><span class="t-prompt">➜</span> <span class="t-cmd">${esc(simCmdLine)}</span></div>` +
-      `<div><span class="t-muted">[quota]    claude-main=${pC.used}% (${pC.daysLeft.toFixed(1)}d, 5h:${pC.burst5h}%) · agy-gemini=${pAG.used}% (${pAG.daysLeft.toFixed(1)}d, 5h:${pAG.burst5h}%) · agy-claude=${pAC.used}% (${pAC.daysLeft.toFixed(1)}d, 5h:${pAC.burst5h}%)</span></div>`;
+      `<div><span class="t-muted">[quota]    claude-main=${pC.used}% (${pC.daysLeft.toFixed(1)}d, 5h:${pC.burst5h}%) · agy-gemini=${pAG.used}% (${pAG.daysLeft.toFixed(1)}d, 5h:${pAG.burst5h}%) · agy-claude=${pAC.used}% (${pAC.daysLeft.toFixed(1)}d, 5h:${pAC.burst5h}%) · codex-main=${pCodex.used}% (${pCodex.daysLeft.toFixed(1)}d, 5h:${pCodex.burst5h}%)</span></div>`;
     body.appendChild(runEl);
     body.scrollTop = body.scrollHeight;
 
@@ -2000,7 +2011,8 @@
       pools: {
         'claude-main': { used: pC.used, days_left: pC.daysLeft, burst_5h: pC.burst5h },
         'agy-gemini':  { used: pAG.used, days_left: pAG.daysLeft, burst_5h: pAG.burst5h },
-        'agy-claude':  { used: pAC.used, days_left: pAC.daysLeft, burst_5h: pAC.burst5h }
+        'agy-claude':  { used: pAC.used, days_left: pAC.daysLeft, burst_5h: pAC.burst5h },
+        'codex-main':  { used: pCodex.used, days_left: pCodex.daysLeft, burst_5h: pCodex.burst5h }
       }
     };
 
@@ -2803,6 +2815,10 @@
     });
     document.getElementById('sAgyC')?.addEventListener('input', e => {
       state.sim.pools['agy-claude'].used = Number(e.target.value);
+      syncSimSliders();
+    });
+    document.getElementById('sCodex')?.addEventListener('input', e => {
+      state.sim.pools['codex-main'].used = Number(e.target.value);
       syncSimSliders();
     });
 

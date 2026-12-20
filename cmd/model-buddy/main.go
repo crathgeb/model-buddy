@@ -122,7 +122,7 @@ Usage:
   model-buddy pick [flags]
   model-buddy status [--refresh] [--json] [--config <path>]
   model-buddy ui [--port 4317] [--host 127.0.0.1] [--no-open] [--config <path>]
-  model-buddy setup <claude-code [--uninstall] | antigravity | system-one <id> [--remove] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>]>
+  model-buddy setup <claude-code [--uninstall] | antigravity | codex | system-one <id> [--remove] [--api-key-env <ENV>] [--endpoint <url>] [--config <path>]>
   model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]
   model-buddy release <reservation_id> [--json]
   model-buddy update [--check] [--yes|-y] [--version <X.Y.Z>] [--json]
@@ -591,7 +591,7 @@ func runStatus(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 
 func runSetup(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "error: usage: model-buddy setup <claude-code [--uninstall] | antigravity | system-one <id> [--remove]>")
+		fmt.Fprintln(stderr, "error: usage: model-buddy setup <claude-code [--uninstall] | antigravity | codex | system-one <id> [--remove]>")
 		return exitUsage
 	}
 
@@ -694,11 +694,54 @@ func runSetup(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 		}
 		return exitOK
 
+	case "codex":
+		fs := flag.NewFlagSet("setup codex", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		var jsonOut bool
+		fs.BoolVar(&jsonOut, "json", false, "output structured JSON")
+		if err := fs.Parse(targetArgs); err != nil {
+			return exitUsage
+		}
+
+		inflight := store.NewInflightStore(deps.paths)
+		inflight.Now = deps.now
+		reg := deps.registryFactory(deps.paths, inflight, nil)
+		adapter, ok := reg.Get(harness.CodexHarnessID)
+		if !ok {
+			emitError(stdout, stderr, jsonOut, errors.New("codex adapter not registered"))
+			return exitRuntime
+		}
+
+		ctx := context.Background()
+		snaps, qErr := adapter.FetchQuota(ctx)
+		if qErr != nil {
+			emitError(stdout, stderr, jsonOut, fmt.Errorf("verify codex usage: %w", qErr))
+			return exitRuntime
+		}
+		models, pools, mErr := adapter.DiscoverModels(ctx)
+		if mErr != nil {
+			emitError(stdout, stderr, jsonOut, fmt.Errorf("verify codex models: %w", mErr))
+			return exitRuntime
+		}
+
+		if jsonOut {
+			_ = writeJSON(stdout, map[string]any{
+				"harness":     harness.CodexHarnessID,
+				"ok":          true,
+				"model_count": len(models),
+				"pools":       pools,
+				"snapshots":   snaps,
+			})
+		} else {
+			fmt.Fprintf(stdout, "Verified Codex CLI: discovered %d models across %d quota pools.\n", len(models), len(snaps))
+		}
+		return exitOK
+
 	case "system-one":
 		return runSetupSystemOne(targetArgs, stdout, stderr, deps)
 
 	default:
-		fmt.Fprintf(stderr, "error: unknown setup target %q (expected claude-code, antigravity, or system-one)\n", target)
+		fmt.Fprintf(stderr, "error: unknown setup target %q (expected claude-code, antigravity, codex, or system-one)\n", target)
 		return exitUsage
 	}
 }

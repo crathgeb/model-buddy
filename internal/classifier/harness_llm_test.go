@@ -273,3 +273,134 @@ func TestBuildLLMPromptLaneDescriptions(t *testing.T) {
 		}
 	}
 }
+
+func TestHarnessLLMClassifierCodexCommandAndParsing(t *testing.T) {
+	cfg := config.Default()
+
+	t.Run("codex_with_effort", func(t *testing.T) {
+		var gotBin string
+		var gotArgs []string
+
+		cls := NewHarnessLLMClassifier(config.LLMConfig{
+			Harness:   "codex",
+			Model:     "gpt-6-luna",
+			Effort:    "low",
+			TimeoutMS: 2000,
+		})
+		cls.ExecCmd = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			gotBin = name
+			gotArgs = append([]string(nil), args...)
+			return []byte(`{"lane":"hard","matched_tags":["concurrency","deadlock"]}`), nil
+		}
+
+		res, err := cls.Classify(context.Background(), ClassifyRequest{
+			Prompt: "Investigate mutex deadlock across workers",
+		}, cfg.Lanes, cfg.DefaultLane)
+		if err != nil {
+			t.Fatalf("Classify: %v", err)
+		}
+		if res.ClassifierUsed != "llm" || res.LaneID != "hard" || res.FallbackReason != "" {
+			t.Fatalf("unexpected result: %+v", res)
+		}
+		if !reflect.DeepEqual(res.MatchedTags, []string{"concurrency", "deadlock"}) {
+			t.Fatalf("MatchedTags = %v, want [concurrency deadlock]", res.MatchedTags)
+		}
+		if gotBin != "codex" {
+			t.Fatalf("binary = %q, want codex", gotBin)
+		}
+		wantPrefix := []string{
+			"exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only",
+			"--model", "gpt-6-luna", "-c", "model_reasoning_effort=low",
+		}
+		if len(gotArgs) != len(wantPrefix)+1 {
+			t.Fatalf("len(args) = %d, got %v", len(gotArgs), gotArgs)
+		}
+		if !reflect.DeepEqual(gotArgs[:len(wantPrefix)], wantPrefix) {
+			t.Fatalf("args prefix = %v, want %v", gotArgs[:len(wantPrefix)], wantPrefix)
+		}
+		if !strings.Contains(gotArgs[len(wantPrefix)], "Investigate mutex deadlock across workers") {
+			t.Fatalf("prompt arg missing task prompt: %q", gotArgs[len(wantPrefix)])
+		}
+	})
+
+	t.Run("codex_without_effort", func(t *testing.T) {
+		var gotArgs []string
+		cls := NewHarnessLLMClassifier(config.LLMConfig{
+			Harness:   "codex",
+			Model:     "gpt-6-luna",
+			Effort:    "",
+			TimeoutMS: 2000,
+		})
+		cls.ExecCmd = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			gotArgs = append([]string(nil), args...)
+			return []byte("```json\n{\"lane\":\"quick\",\"matched_tags\":[\"docs\"]}\n```"), nil
+		}
+
+		res, err := cls.Classify(context.Background(), ClassifyRequest{
+			Prompt: "Fix typo in docs",
+		}, cfg.Lanes, cfg.DefaultLane)
+		if err != nil {
+			t.Fatalf("Classify: %v", err)
+		}
+		if res.ClassifierUsed != "llm" || res.LaneID != "quick" {
+			t.Fatalf("unexpected result: %+v", res)
+		}
+		wantPrefix := []string{
+			"exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only",
+			"--model", "gpt-6-luna",
+		}
+		if len(gotArgs) != len(wantPrefix)+1 || !reflect.DeepEqual(gotArgs[:len(wantPrefix)], wantPrefix) {
+			t.Fatalf("args = %v, want prefix %v + prompt", gotArgs, wantPrefix)
+		}
+	})
+
+	t.Run("codex_banner_prompt_echo_and_jsonl_envelope", func(t *testing.T) {
+		outputs := []struct {
+			name     string
+			raw      string
+			wantLane string
+			wantTags []string
+		}{
+			{
+				name: "banner_and_prompt_placeholder_before_answer",
+				raw: strings.Join([]string{
+					"OpenAI Codex v0.179.0",
+					`Respond with ONLY: {"lane":"<id>","matched_tags":["<tag1>","<tag2>"]}`,
+					`{"lane":"everyday","matched_tags":["refactor","tests"]}`,
+				}, "\n"),
+				wantLane: "everyday",
+				wantTags: []string{"refactor", "tests"},
+			},
+			{
+				name: "codex_jsonl_item_completed_envelope",
+				raw: strings.Join([]string{
+					`{"type":"thread.started","thread_id":"t1"}`,
+					`{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"{\"lane\":\"hard\",\"matched_tags\":[\"architecture\"]}"}}`,
+				}, "\n"),
+				wantLane: "hard",
+				wantTags: []string{"architecture"},
+			},
+		}
+
+		for _, tc := range outputs {
+			t.Run(tc.name, func(t *testing.T) {
+				cls := NewHarnessLLMClassifier(config.LLMConfig{
+					Harness:   "codex",
+					Model:     "gpt-6-luna",
+					Effort:    "low",
+					TimeoutMS: 2000,
+				})
+				cls.ExecCmd = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+					return []byte(tc.raw), nil
+				}
+				res, err := cls.Classify(context.Background(), ClassifyRequest{Prompt: "task"}, cfg.Lanes, cfg.DefaultLane)
+				if err != nil {
+					t.Fatalf("Classify: %v", err)
+				}
+				if res.ClassifierUsed != "llm" || res.LaneID != tc.wantLane || !reflect.DeepEqual(res.MatchedTags, tc.wantTags) {
+					t.Fatalf("got (%s, %s, %v), want (llm, %s, %v)", res.ClassifierUsed, res.LaneID, res.MatchedTags, tc.wantLane, tc.wantTags)
+				}
+			})
+		}
+	})
+}

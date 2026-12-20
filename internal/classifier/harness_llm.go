@@ -16,7 +16,7 @@ import (
 const defaultLLMTimeoutMS = 4000
 
 // HarnessLLMClassifier invokes a fast harness model non-interactively
-// (agy -p / claude -p --output-format json) to classify ambiguous prompts.
+// (agy -p / claude -p --output-format json / codex exec) to classify ambiguous prompts.
 // Any error, timeout, malformed output, or unknown lane ID degrades cleanly
 // to FastRulesClassifier with FallbackReason populated.
 type HarnessLLMClassifier struct {
@@ -139,22 +139,31 @@ func buildLLMCommand(cfg config.LLMConfig, prompt string) (string, []string, err
 		return "", nil, errors.New("llm classifier model not configured")
 	}
 
-	var binary string
 	switch harnessID {
 	case "antigravity":
-		binary = "agy"
+		args := []string{"-p", "--model", model}
+		if effort != "" {
+			args = append(args, "--effort", effort)
+		}
+		args = append(args, "--output-format", "json", prompt)
+		return "agy", args, nil
 	case "claude-code":
-		binary = "claude"
+		args := []string{"-p", "--model", model}
+		if effort != "" {
+			args = append(args, "--effort", effort)
+		}
+		args = append(args, "--output-format", "json", prompt)
+		return "claude", args, nil
+	case "codex":
+		args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "--model", model}
+		if effort != "" {
+			args = append(args, "-c", "model_reasoning_effort="+effort)
+		}
+		args = append(args, prompt)
+		return "codex", args, nil
 	default:
 		return "", nil, fmt.Errorf("llm classifier unsupported harness %q", harnessID)
 	}
-
-	args := []string{"-p", "--model", model}
-	if effort != "" {
-		args = append(args, "--effort", effort)
-	}
-	args = append(args, "--output-format", "json", prompt)
-	return binary, args, nil
 }
 
 func buildLLMPrompt(req ClassifyRequest, lanes []config.Lane) string {
@@ -189,6 +198,7 @@ var envelopeKeys = []string{
 	"result",
 	"response",
 	"output",
+	"item",
 	"text",
 	"content",
 	"message",
@@ -241,11 +251,15 @@ func extractClassificationFromMap(obj map[string]any, depth int) (llmClassificat
 
 	// Direct {"lane": "...", "matched_tags": [...]} object.
 	if rawLane, exists := obj["lane"]; exists {
-		if laneStr, ok := rawLane.(string); ok && strings.TrimSpace(laneStr) != "" {
-			return llmClassificationPayload{
-				Lane:        strings.TrimSpace(laneStr),
-				MatchedTags: extractStringSlice(obj["matched_tags"]),
-			}, true
+		if laneStr, ok := rawLane.(string); ok {
+			laneStr = strings.TrimSpace(laneStr)
+			// Skip prompt schema placeholders such as "<id>" if a CLI echoes the prompt.
+			if laneStr != "" && !(strings.HasPrefix(laneStr, "<") && strings.HasSuffix(laneStr, ">")) {
+				return llmClassificationPayload{
+					Lane:        laneStr,
+					MatchedTags: extractStringSlice(obj["matched_tags"]),
+				}, true
+			}
 		}
 	}
 
