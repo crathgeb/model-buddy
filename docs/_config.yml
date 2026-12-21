@@ -1,0 +1,7 @@
+title: model-buddy
+description: Pick the best harness, model, and effort level for every coding task using your routing lanes and live subscription quota limits.
+url: https://crathgeb.github.io
+baseurl: /model-buddy
+exclude:
+  - spec.md
+  - model-buddy-plan.md

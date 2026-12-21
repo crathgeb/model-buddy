@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>model-buddy: the right model for every coding task, without burning your quota</title>
+<meta name="description" content="Pick the best harness, model, and effort level for every coding task using your routing lanes and live subscription quota limits. Single Go binary, CLI, agent skill and web UI.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="assets/logo-icon-dark.svg">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="model-buddy">
+<meta property="og:title" content="model-buddy: right model for every task, without burning your quota">
+<meta property="og:description" content="Pick the best (harness, model, effort) across Claude Code, Antigravity, Codex CLI and custom harnesses using routing lanes and live quota pacing.">
+<meta property="og:url" content="https://crathgeb.github.io/model-buddy/">
+<meta property="og:image" content="https://crathgeb.github.io/model-buddy/assets/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="model-buddy: right model for every task, without burning your quota">
+<meta name="twitter:description" content="Pick the best (harness, model, effort) across Claude Code, Antigravity, Codex CLI and custom harnesses using routing lanes and live quota pacing.">
+<meta name="twitter:image" content="https://crathgeb.github.io/model-buddy/assets/social-preview.png">
+<style>
+:root {
+  --bg: #181a1e; --bg-2: #131519; --card: #1f2228; --inset: #1a1d22; --term: #111317;
+  --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.14);
+  --text: #eef1f6; --muted: #adb5c2; --faint: #7c8596;
+  --accent: #6c93ff; --amber: #e2a452; --violet: #b08cff; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171;
+  --ink: linear-gradient(120deg, #7aa4ff, #6c93ff 50%, #b08cff);
+  --sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 76px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+a { color: #8fb0ff; text-decoration: none; }
+a:hover { text-decoration: underline; }
+code { font-family: var(--mono); font-size: .88em; background: var(--inset); border: 1px solid var(--line); border-radius: 6px; padding: .1em .4em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+header.top { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); background: rgba(24,26,30,.75); border-bottom: 1px solid var(--line); }
+header.top .wrap { display: flex; align-items: center; gap: 12px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 650; letter-spacing: -.01em; }
+.brand img { width: 30px; height: 30px; }
+.brand:hover { text-decoration: none; }
+nav { margin-left: auto; display: flex; align-items: center; gap: 22px; font-size: 15px; }
+nav a { color: var(--muted); }
+nav a:hover { color: var(--text); text-decoration: none; }
+nav a.gh { color: var(--text); border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 12px; background: var(--card); }
+
+.hero { position: relative; overflow: hidden; padding: 72px 0 64px; text-align: center; }
+.hero::before { content: ""; position: absolute; inset: -30% -10% auto; height: 720px; background: radial-gradient(closest-side, rgba(108,147,255,.22), transparent 70%), radial-gradient(closest-side at 72% 40%, rgba(176,140,255,.12), transparent 70%); pointer-events: none; }
+.hero > .wrap { position: relative; }
+.owl { width: min(300px, 70vw); height: auto; display: block; margin: 0 auto; filter: drop-shadow(0 18px 40px rgba(108,147,255,.28)); }
+.eyebrow { display: inline-block; margin: 20px 0 0; padding: 5px 13px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--muted); font-size: 14px; background: rgba(31,34,40,.7); }
+h1 { margin: 18px auto 0; max-width: 820px; font-size: clamp(34px, 6vw, 62px); line-height: 1.06; letter-spacing: -.035em; font-weight: 750; }
+h1 .ink { background: var(--ink); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lede { max-width: 680px; margin: 22px auto 0; color: var(--muted); font-size: 19px; }
+.ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 30px; }
+.btn { display: inline-flex; align-items: center; gap: 9px; height: 46px; padding: 0 22px; border-radius: 10px; font-weight: 600; font-size: 16px; color: #fff; border: 1px solid transparent; }
+.btn:hover { text-decoration: none; }
+.btn.primary { background: var(--accent); color: #0e1320; box-shadow: 0 8px 28px rgba(108,147,255,.28); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.ghost { border-color: var(--line-2); background: var(--card); color: var(--text); }
+.btn.ghost:hover { border-color: rgba(255,255,255,.28); }
+.cmd { position: relative; display: flex; align-items: center; background: var(--term); border: 1px solid var(--line-2); border-radius: 10px; text-align: left; }
+.cmd pre { margin: 0; padding: 12px 84px 12px 14px; overflow-x: auto; font: 13.5px/1.5 var(--mono); font-variant-numeric: tabular-nums; flex: 1; min-width: 0; white-space: pre; }
+.cmd .p { color: var(--ok); user-select: none; }
+.cmd .copy { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--card); color: var(--muted); font: 600 12.5px var(--sans); cursor: pointer; }
+.cmd .copy:hover { color: var(--text); border-color: rgba(255,255,255,.28); }
+.cmd .copy.done { color: var(--ok); border-color: rgba(74,222,128,.5); }
+.install { max-width: 720px; margin: 22px auto 0; }
+.note { margin-top: 12px; color: var(--faint); font-size: 14px; }
+
+.showcase { margin: 52px auto 0; max-width: 1040px; text-align: left; }
+.tabs { display: flex; gap: 6px; overflow-x: auto; padding: 0 2px 12px; scrollbar-width: none; justify-content: center; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { flex: none; border: 1px solid var(--line); background: transparent; color: var(--muted); font: 600 14px var(--sans); padding: 7px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.tab:hover { color: var(--text); border-color: var(--line-2); }
+.tab[aria-selected="true"] { background: var(--card); color: var(--text); border-color: rgba(108,147,255,.6); box-shadow: 0 0 0 3px rgba(108,147,255,.12); }
+.shell { border-radius: 16px; overflow: hidden; border: 1px solid var(--line-2); background: var(--bg-2); box-shadow: 0 40px 90px rgba(0,0,0,.45), 0 0 0 6px rgba(108,147,255,.05); }
+.stack { display: grid; }
+.stack figure { grid-area: 1 / 1; margin: 0; opacity: 0; visibility: hidden; transition: opacity .2s; }
+.stack figure.on { opacity: 1; visibility: visible; }
+.stack img { display: block; width: 100%; height: auto; }
+.caption { display: flex; gap: 10px; align-items: baseline; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 15px; min-height: 3.4em; }
+.caption b { color: var(--text); white-space: nowrap; }
+
+section { padding: 80px 0; border-top: 1px solid var(--line); }
+.k { color: var(--violet); font-size: 13px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; }
+h2 { margin: 10px 0 14px; font-size: clamp(27px, 3.6vw, 38px); line-height: 1.15; letter-spacing: -.025em; }
+.sub { color: var(--muted); max-width: 680px; margin: 0 0 36px; }
+h3 { margin: 0 0 6px; font-size: 18px; letter-spacing: -.01em; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+.card p { margin: 0; color: var(--muted); font-size: 15.5px; }
+.card .ic { width: 38px; height: 38px; border-radius: 10px; background: rgba(108,147,255,.12); border: 1px solid rgba(108,147,255,.3); display: grid; place-items: center; margin-bottom: 14px; }
+.card .ic svg { width: 20px; height: 20px; stroke: var(--accent); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 28px; }
+.flow .card { padding: 18px; }
+.n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(108,147,255,.14); border: 1px solid rgba(108,147,255,.45); color: #9db8ff; font: 700 13px var(--mono); margin-bottom: 10px; }
+.diagram { border: 1px solid var(--line-2); border-radius: 16px; overflow: hidden; background: var(--bg); }
+.diagram img { display: block; width: 100%; height: auto; }
+
+.demo { background: var(--card); border: 1px solid var(--line-2); border-radius: 16px; overflow: hidden; }
+.ctrls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+.ctrls .full { grid-column: 1 / -1; }
+.lbl { font-size: 12px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { border: 1px solid var(--line-2); background: var(--inset); color: var(--muted); border-radius: 999px; padding: 6px 13px; font: 500 13.5px var(--sans); cursor: pointer; text-align: left; }
+.pill.mono { font-family: var(--mono); font-size: 13px; }
+.pill:hover { color: var(--text); }
+.pill[aria-pressed="true"], .pill[aria-checked="true"] { background: rgba(108,147,255,.14); border-color: rgba(108,147,255,.65); color: #cfdcff; }
+.switch { display: inline-flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; color: var(--muted); font: 500 14px var(--mono); cursor: pointer; }
+.switch i { width: 38px; height: 22px; border-radius: 11px; background: #2a2f38; border: 1px solid var(--line-2); position: relative; transition: background .15s; }
+.switch i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+.switch[aria-checked="true"] i { background: rgba(108,147,255,.35); border-color: var(--accent); }
+.switch[aria-checked="true"] i::after { transform: translateX(16px); background: #fff; }
+.switch[aria-checked="true"] { color: var(--text); }
+.term { background: var(--term); padding: 18px 20px; font: 13px/1.65 var(--mono); font-variant-numeric: tabular-nums; overflow-x: auto; min-height: 460px; }
+.term div { white-space: pre; }
+.term .tag { color: var(--accent); }
+.term .dim { color: var(--faint); }
+.term .ok { color: var(--ok); } .term .skip { color: var(--warn); } .term .bad { color: var(--bad); }
+.term .amb { color: var(--amber); } .term .vio { color: var(--violet); }
+.term .gap { display: block; height: .7em; }
+.term .jk { color: #8fb0ff; } .term .js { color: #e2a452; } .term .jb { color: var(--violet); }
+.bar { letter-spacing: -1px; }
+.fine { padding: 12px 20px; border-top: 1px solid var(--line); color: var(--faint); font-size: 13.5px; }
+
+.steps { display: grid; gap: 16px; }
+.step { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+.step .n { width: 34px; height: 34px; font-size: 15px; margin: 0; }
+.step p { margin: 4px 0 12px; color: var(--muted); font-size: 15.5px; }
+.cmd-k { margin: 12px 0 6px; font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.step .cmd + .cmd { margin-top: 8px; }
+.hosts { display: flex; gap: 6px; margin: 6px 0 12px; flex-wrap: wrap; }
+.hostpanel[hidden] { display: none; }
+
+.faq { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+
+footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--faint); font-size: 14px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; }
+footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+
+@media (max-width: 860px) {
+  .grid3, .faq { grid-template-columns: 1fr; }
+  .flow { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 760px) {
+  body { font-size: 16px; }
+  nav a:not(.gh) { display: none; }
+  section { padding: 56px 0; }
+  .hero { padding-top: 40px; }
+  .lede { font-size: 17px; }
+  .tabs { justify-content: flex-start; }
+  .ctrls { grid-template-columns: minmax(0, 1fr); }
+  .caption { flex-direction: column; gap: 2px; }
+  .step { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 18px; }
+  .flow { grid-template-columns: 1fr; }
+  .term { min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .stack figure { transition: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/logo-icon-dark.svg" alt="" width="30" height="30"><span>model-buddy</span></a>
+    <nav aria-label="Primary">
+      <a href="#ui">Web UI</a><a href="#how">How it works</a><a href="#try">Try it</a><a href="#start">Quick start</a><a href="#faq">FAQ</a>
+      <a class="gh" href="https://github.com/crathgeb/model-buddy">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+<div class="hero">
+  <div class="wrap">
+    <img class="owl" src="assets/logo-full-dark.svg" alt="The model-buddy Robot Owl perched on three routing lanes" width="448" height="316">
+    <div class="eyebrow">Single Go binary · macOS &amp; Linux · free and open source</div>
+    <h1>Right model for every task.<br><span class="ink">Without burning your quota.</span></h1>
+    <p class="lede">model-buddy picks the best <code>(harness, model, effort)</code> across Claude Code, Antigravity, Codex CLI and your own custom harnesses, using your routing lanes and live weekly and 5-hour subscription limits. It answers in under 5ms from the CLI, or you can configure everything in the built-in Web UI.</p>
+    <div class="ctas">
+      <a class="btn primary" href="#start">Quick start</a>
+      <a class="btn ghost" href="https://github.com/crathgeb/model-buddy">View on GitHub</a>
+    </div>
+    <div class="cmd install"><pre><span class="p">$ </span><span class="t">curl -fsSL https://raw.githubusercontent.com/crathgeb/model-buddy/main/scripts/install.sh | sh</span></pre><button class="copy" type="button" aria-label="Copy install command">Copy</button></div>
+    <div class="note">Prefer to build it? <code>go build ./cmd/model-buddy</code> with Go 1.25+.</div>
+
+    <div class="showcase" id="ui">
+      <div class="tabs" role="tablist" aria-label="Web UI screens">
+        <button class="tab" role="tab" id="tab-0" aria-controls="panel-0" aria-selected="true" tabindex="0" type="button">Harnesses</button>
+        <button class="tab" role="tab" id="tab-1" aria-controls="panel-1" aria-selected="false" tabindex="-1" type="button">Try It Out</button>
+        <button class="tab" role="tab" id="tab-2" aria-controls="panel-2" aria-selected="false" tabindex="-1" type="button">Routing Lanes</button>
+        <button class="tab" role="tab" id="tab-3" aria-controls="panel-3" aria-selected="false" tabindex="-1" type="button">Quota Policy</button>
+        <button class="tab" role="tab" id="tab-4" aria-controls="panel-4" aria-selected="false" tabindex="-1" type="button">Classification</button>
+        <button class="tab" role="tab" id="tab-5" aria-controls="panel-5" aria-selected="false" tabindex="-1" type="button">Audit Log</button>
+      </div>
+      <div class="shell">
+        <div class="stack">
+          <figure class="on" role="tabpanel" id="panel-0" aria-labelledby="tab-0"><img src="screenshots/harnesses.png" width="2960" height="1800" alt="Harnesses page showing live weekly and 5-hour burst pools for Claude Code, Antigravity and Codex CLI"></figure>
+          <figure role="tabpanel" id="panel-1" aria-labelledby="tab-1"><img loading="lazy" src="screenshots/try-it-out.png" width="2960" height="2312" alt="Try It Out page with an embedded terminal showing a routing decision trace"></figure>
+          <figure role="tabpanel" id="panel-2" aria-labelledby="tab-2"><img loading="lazy" src="screenshots/routing-lanes.png" width="2960" height="1888" alt="Routing Lanes editor with a fallback ladder per lane"></figure>
+          <figure role="tabpanel" id="panel-3" aria-labelledby="tab-3"><img loading="lazy" src="screenshots/quota-policy.png" width="2960" height="1800" alt="Quota Policy page with Spread Load, Smart Pace and Quality First options"></figure>
+          <figure role="tabpanel" id="panel-4" aria-labelledby="tab-4"><img loading="lazy" src="screenshots/decision-making.png" width="2960" height="1800" alt="Classification page with Fast Rules, System One and Harness LLM options"></figure>
+          <figure role="tabpanel" id="panel-5" aria-labelledby="tab-5"><img loading="lazy" src="screenshots/audit-log.png" width="2960" height="2234" alt="Audit Log data table with a quota snapshot inspector"></figure>
+        </div>
+        <div class="caption" id="caption" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section id="why">
+  <div class="wrap">
+    <div class="k">What you get</div>
+    <h2>Pacing that thinks about the whole week.</h2>
+    <p class="sub">Pick the strongest model you can afford right now, and quietly shift routine work elsewhere before a subscription runs dry.</p>
+    <div class="grid3">
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9"/><path d="M12 7v5l3 2"/><path d="M3 4v5h5"/></svg></div><h3>Live quota pacing, not guesswork</h3><p>Tracks weekly and 5-hour burst pools per harness, buffers parallel sub-agents with short-TTL reservations, and shifts routine work onto fallbacks before a subscription runs dry.</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="3.5"/></svg></div><h3>Zero hardcoded models</h3><p>Discovers models and reasoning efforts live from Claude Code, Antigravity, Codex CLI, or any custom shell harness. When providers ship or rename models, your setup stays current.</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div><h3>Local, sub-5ms, and open source</h3><p>One Go binary with offline <code>pick</code> calls, an embedded Web UI on <code>127.0.0.1:4317</code>, optional local intent classification, and an MIT license.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="k">How it works</div>
+    <h2>Four steps, all on your machine.</h2>
+    <p class="sub">Every pick walks the same pipeline, and every decision explains itself.</p>
+    <div class="flow">
+      <div class="card"><span class="n">1</span><h3>Classify</h3><p>Match the prompt, or an explicit <code>--lane</code> / <code>--tags</code>, via ~1ms Fast Rules, local System One (<code>kev</code> / <code>openjev</code>), or a Harness LLM.</p></div>
+      <div class="card"><span class="n">2</span><h3>Check pools</h3><p>Read cached or live weekly and 5-hour burst limits across harnesses, plus active in-flight reservations.</p></div>
+      <div class="card"><span class="n">3</span><h3>Pace &amp; pick</h3><p>Walk your lane's fallback ladder, skipping hot or burst-capped pools unless <code>--critical</code> is set.</p></div>
+      <div class="card"><span class="n">4</span><h3>Dispatch &amp; release</h3><p>Emit JSON, CLI flags, or shell env vars, then release the reservation when the sub-agent finishes.</p></div>
+    </div>
+    <div class="diagram"><img src="assets/how-it-works-dark.svg" width="960" height="400" alt="Diagram: a coding agent calls model-buddy pick on your machine. model-buddy classifies, walks the lane, paces quota, and returns a harness, model, effort and reservation, reading live usage and models from your harnesses."></div>
+  </div>
+</section>
+
+<section id="try">
+  <div class="wrap">
+    <div class="k">Try it</div>
+    <h2>Watch the pacer decide.</h2>
+    <p class="sub">A small simulator of the real Option C rules. Change the task, policy, pool state, or critical flag and see which fallback wins and why.</p>
+    <div class="demo">
+      <div class="ctrls">
+        <div class="full"><div class="lbl" id="l-prompt">Task</div><div class="pills" role="group" aria-labelledby="l-prompt" id="g-prompt"></div></div>
+        <div><div class="lbl" id="l-policy">Quota policy</div><div class="pills" role="radiogroup" aria-labelledby="l-policy" id="g-policy"></div></div>
+        <div><div class="lbl" id="l-pool">Primary pool state</div><div class="pills" role="radiogroup" aria-labelledby="l-pool" id="g-pool"></div></div>
+        <div class="full"><button class="switch" id="crit" role="switch" aria-checked="false" type="button"><i></i>--critical</button></div>
+      </div>
+      <div class="term" id="term" aria-live="polite"></div>
+      <div class="fine">Model names above are illustrative placeholders. model-buddy discovers real models live from your installed harnesses.</div>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <div class="k">Quick start</div>
+    <h2>Set up once per machine.</h2>
+    <p class="sub">Four steps from zero to routed sub-agents. Each command copies as-is.</p>
+    <div class="steps">
+      <div class="step"><b class="n">1</b><div><h3>Install the binary</h3><p>One line, or build with Go 1.25+. Later, <code>model-buddy update</code> keeps it current.</p>
+        <div class="cmd"><pre><span class="p">$ </span><span class="t">curl -fsSL https://raw.githubusercontent.com/crathgeb/model-buddy/main/scripts/install.sh | sh</span></pre><button class="copy" type="button">Copy</button></div></div></div>
+      <div class="step"><b class="n">2</b><div><h3>Configure harnesses &amp; lanes</h3><p>Open the Web UI at <code>http://127.0.0.1:4317</code>. Then wire up Claude Code telemetry with a non-destructive <code>statusLine</code> wrapper that preserves any existing statusline.</p>
+        <div class="cmd"><pre><span class="p">$ </span><span class="t">model-buddy ui</span></pre><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><pre><span class="p">$ </span><span class="t">model-buddy setup claude-code</span></pre><button class="copy" type="button">Copy</button></div></div></div>
+      <div class="step"><b class="n">3</b><div><h3>Install the agent plugin &amp; skill</h3><p>Pick your host so agents can call model-buddy themselves.</p>
+        <div class="hosts" role="tablist" aria-label="Agent host">
+          <button class="pill" role="tab" aria-selected="true" aria-controls="host-0" id="ht-0" type="button">Claude Code</button>
+          <button class="pill" role="tab" aria-selected="false" aria-controls="host-1" id="ht-1" type="button">Antigravity</button>
+          <button class="pill" role="tab" aria-selected="false" aria-controls="host-2" id="ht-2" type="button">Codex / Agent Skills</button>
+        </div>
+        <div class="hostpanel" role="tabpanel" id="host-0" aria-labelledby="ht-0">
+          <div class="cmd"><pre><span class="p">$ </span><span class="t">claude plugin marketplace add crathgeb/model-buddy</span></pre><button class="copy" type="button">Copy</button></div>
+          <div class="cmd"><pre><span class="p">$ </span><span class="t">claude plugin install model-buddy@model-buddy</span></pre><button class="copy" type="button">Copy</button></div>
+        </div>
+        <div class="hostpanel" role="tabpanel" id="host-1" aria-labelledby="ht-1" hidden>
+          <div class="cmd"><pre><span class="p">$ </span><span class="t">agy plugin install https://github.com/crathgeb/model-buddy/tree/main/plugin</span></pre><button class="copy" type="button">Copy</button></div>
+        </div>
+        <div class="hostpanel" role="tabpanel" id="host-2" aria-labelledby="ht-2" hidden>
+          <div class="cmd"><pre><span class="p">$ </span><span class="t">ln -s "$(pwd)/plugin/skills/model-buddy" ~/.codex/skills/model-buddy</span></pre><button class="copy" type="button">Copy</button></div>
+        </div></div></div>
+      <div class="step"><b class="n">4</b><div><h3>Pick, reserve, and release</h3><p>Check pool health, pick for a task with a reservation, then release it when the sub-agent finishes.</p>
+        <div class="cmd"><pre><span class="p">$ </span><span class="t">model-buddy status</span></pre><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><pre><span class="p">$ </span><span class="t">model-buddy pick --prompt "Debug race condition in OAuth token refresh" --reserve --json</span></pre><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><pre><span class="p">$ </span><span class="t">model-buddy release "$MODEL_BUDDY_RESERVATION_ID"</span></pre><button class="copy" type="button">Copy</button></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="k">Questions</div>
+    <h2>Questions people ask.</h2>
+    <div class="faq">
+      <div class="card"><h3>Does model-buddy proxy my prompts or send data anywhere?</h3><p>No. It never sits between you and a model. <code>pick</code> runs offline in a local binary and returns a decision, and your prompt is only sent to a classifier you explicitly enable: a local System One model, a hosted one you configure, or a harness you already use.</p></div>
+      <div class="card"><h3>Why doesn't model-buddy ship a built-in list of models?</h3><p>Models change constantly. Instead of going stale, model-buddy discovers models and efforts live from each harness, or uses what you've configured. If discovery fails, you see saved models marked stale, with a warning.</p></div>
+      <div class="card"><h3>Which harnesses are supported?</h3><p>Claude Code, Antigravity (<code>agy</code>), Codex CLI, and any custom shell harness you describe in config. Each adapter reports its own models and quota pools.</p></div>
+      <div class="card"><h3>How does quota pacing handle parallel sub-agents?</h3><p>With <code>--reserve</code>, each dispatch adds a short-TTL in-flight reservation that counts toward its pool until you <code>release</code> it or it expires, so a burst of sub-agents doesn't all land on the same pool.</p></div>
+      <div class="card"><h3>What happens if a classifier or telemetry source is unavailable?</h3><p>It fails open. System One and Harness LLM classifiers degrade to deterministic Fast Rules on timeout or bad output. Missing or stale quota telemetry is treated as plenty of room, with a warning, so dispatch never breaks.</p></div>
+      <div class="card"><h3>What does it cost? Is it affiliated with Anthropic, Google, or OpenAI?</h3><p>Nothing; it's MIT-licensed open source. It's an independent project and isn't affiliated with Anthropic, Google, or OpenAI. Your harness subscriptions are billed as they already are.</p></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>model-buddy · MIT license · independent open-source project</span>
+    <span class="right">
+      <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+      <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+      <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+      <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+    </span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  // ---- Web UI gallery ----
+  var captions = [
+    ['Harnesses', 'Live weekly and 5h burst pools for Claude Code, Antigravity, and Codex CLI.'],
+    ['Try It Out', 'A side-effect-free routing simulator with real decision traces in an embedded terminal.'],
+    ['Routing Lanes', 'Tag- and description-driven lanes with cascading fallback ladders.'],
+    ['Quota Policy', 'Spread Load, Smart Pace, and Quality First pacing curves with always-on safeguards.'],
+    ['Classification', 'Fast Rules (~1ms), local System One (kev / openjev / jev-api), or Harness LLM.'],
+    ['Audit Log', 'Full-width dispatch history with a push-over quota snapshot inspector.']
+  ];
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs .tab'));
+  var panels = Array.prototype.slice.call(document.querySelectorAll('.stack figure'));
+  var cap = document.getElementById('caption');
+  function showTab(i, focus) {
+    tabs.forEach(function (t, j) { t.setAttribute('aria-selected', j === i); t.tabIndex = j === i ? 0 : -1; });
+    panels.forEach(function (p, j) { p.classList.toggle('on', j === i); });
+    cap.innerHTML = '<b></b><span></span>';
+    cap.firstChild.textContent = captions[i][0];
+    cap.lastChild.textContent = captions[i][1];
+    if (focus) tabs[i].focus();
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener('click', function () { showTab(i); });
+    t.addEventListener('keydown', function (e) {
+      var n = tabs.length, k = e.key, j = -1;
+      if (k === 'ArrowRight') j = (i + 1) % n; else if (k === 'ArrowLeft') j = (i + n - 1) % n;
+      else if (k === 'Home') j = 0; else if (k === 'End') j = n - 1;
+      if (j >= 0) { e.preventDefault(); showTab(j, true); }
+    });
+  });
+  showTab(0);
+  document.querySelectorAll('.stack img').forEach(function (im) { im.loading = 'eager'; });
+
+  // ---- Copy buttons ----
+  document.querySelectorAll('.cmd .copy').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var text = b.parentElement.querySelector('.t').textContent;
+      var done = function () {
+        b.textContent = 'Copied'; b.classList.add('done');
+        clearTimeout(b._t);
+        b._t = setTimeout(function () { b.textContent = 'Copy'; b.classList.remove('done'); }, 1500);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { fallback(text) && done(); });
+      } else if (fallback(text)) done();
+    });
+  });
+  function fallback(text) {
+    var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta); return ok;
+  }
+
+  // ---- Host tabs ----
+  var hts = Array.prototype.slice.call(document.querySelectorAll('.hosts .pill'));
+  hts.forEach(function (t, i) {
+    t.addEventListener('click', function () {
+      hts.forEach(function (x, j) {
+        x.setAttribute('aria-selected', j === i);
+        document.getElementById('host-' + j).hidden = j !== i;
+      });
+    });
+  });
+
+  // ---- Option C routing mini-demo (mirrors docs/spec.md section 5) ----
+  var PROMPTS = [
+    { text: 'Debug race condition in OAuth token refresh', lane: 'hard', tags: ['debug', 'race condition', 'oauth'] },
+    { text: 'Add unit tests for cursor pagination', lane: 'everyday', tags: ['tests', 'pagination'] },
+    { text: 'Fix typo in README install section', lane: 'quick', tags: ['typo', 'readme'] }
+  ];
+  var LANES = {
+    hard: { effort: 'high', ttl: '15m' }, everyday: { effort: 'medium', ttl: '8m' }, quick: { effort: 'low', ttl: '2m' }
+  };
+  var LADDER = [
+    { harness: 'claude-code', model: 'example-large', pool: 'claude-main', bin: 'claude' },
+    { harness: 'antigravity', model: 'example-mid', pool: 'agy-gemini', bin: 'agy' },
+    { harness: 'codex', model: 'example-fast', pool: 'codex-main', bin: 'codex' }
+  ];
+  var POLICIES = ['spread', 'smart', 'quality'];
+  var POOLS = [
+    { id: 'cool', label: 'All cool (30%)', weekly: 30, days: 3.5, burst: 20 },
+    { id: 'hot', label: 'Primary hot (80% · 3.5d left)', weekly: 80, days: 3.5, burst: 35 },
+    { id: 'burst', label: '5h burst full (92%)', weekly: 40, days: 3.5, burst: 92 }
+  ];
+  var OTHER = { weekly: 35, days: 3.5, burst: 15 };
+  var state = { prompt: 0, policy: 'smart', pool: 'cool', critical: false };
+
+  function level(p) {
+    var elapsed = Math.min(1, Math.max(0.08, (7 - p.days) / 7));
+    var pace = p.weekly === 0 ? 0 : (p.weekly / 100) / elapsed;
+    var lv, label;
+    if (p.weekly >= 95 || p.burst >= 90) { lv = 'blocked'; label = p.burst >= 90 ? '5h burst full' : 'Almost maxed out'; }
+    else if (p.days <= 1 && pace <= 1) { lv = 'expiring'; label = 'Resets soon · use freely'; }
+    else if (p.weekly >= 75 && pace > 1.15) { lv = 'reserve'; label = 'Running hot · saving rest'; }
+    else if (pace > 1.15 || p.burst >= 75) { lv = 'hot'; label = 'Ahead of pace'; }
+    else { lv = 'cool'; label = 'Plenty of room'; }
+    return { lv: lv, label: label, pace: pace };
+  }
+  function shouldSkip(lv, policy, crit, weekly) {
+    if (lv === 'blocked') return 'blocked';
+    if (lv === 'reserve') {
+      if (policy === 'quality') return weekly >= 90 ? 'capped' : null;
+      return crit ? null : 'reserve';
+    }
+    if (lv === 'hot') return policy === 'spread' && !crit ? 'hot' : null;
+    return null;
+  }
+  function bar(pct) {
+    var n = Math.round(pct / 10), s = '';
+    for (var i = 0; i < 10; i++) s += i < n ? '█' : '░';
+    return s;
+  }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function pad(s, n) { s = String(s); while (s.length < n) s += ' '; return s; }
+
+  function run() {
+    var pr = PROMPTS[state.prompt], lane = LANES[pr.lane];
+    var primary = POOLS.filter(function (p) { return p.id === state.pool; })[0];
+    var rows = LADDER.map(function (fb, i) {
+      var p = i === 0 ? primary : OTHER;
+      var lv = level(p);
+      var why = shouldSkip(lv.lv, state.policy, state.critical, p.weekly);
+      return { fb: fb, p: p, lv: lv, why: why, rank: i + 1 };
+    });
+    var pick = rows.filter(function (r) { return !r.why; })[0], forced = false;
+    if (!pick) { pick = rows[0]; forced = true; }
+    var out = [];
+    var flags = '--prompt "' + pr.text + '"' + (state.policy !== 'smart' ? '' : '') + (state.critical ? ' --critical' : '') + ' --reserve --json';
+    out.push('<span class="ok">$</span> model-buddy pick ' + esc(flags));
+    out.push('<span class="gap"></span>');
+    out.push('<span class="tag">[quota]</span> policy=<span class="amb">' + state.policy + '</span>');
+    rows.forEach(function (r) {
+      out.push('  ' + pad(r.fb.pool, 12) + ' <span class="bar">' + bar(r.p.weekly) + '</span> ' + pad(r.p.weekly + '%', 4) + ' wk · ' + pad(r.p.days + 'd left', 9) + ' · 5h ' + pad(r.p.burst + '%', 4) + ' <span class="dim">' + r.lv.lv + ' (' + r.lv.label + ')</span>');
+    });
+    out.push('<span class="gap"></span>');
+    out.push('<span class="tag">[classify]</span> lane=<span class="vio">' + pr.lane + '</span> tags=[' + pr.tags.join(', ') + '] <span class="dim">via fast_rules</span>');
+    out.push('<span class="gap"></span>');
+    out.push('<span class="tag">[evaluate]</span>');
+    var chosen = false;
+    rows.forEach(function (r) {
+      var head = '  #' + r.rank + ' ' + pad(r.fb.harness + ':' + r.fb.model, 28);
+      if (r.why) {
+        var msg = r.why === 'blocked' ? 'pool is ' + (r.lv.label === '5h burst full' ? 'at 5h burst cap' : 'almost maxed') + '; blocked even with --critical' :
+          r.why === 'reserve' ? 'running hot at ' + r.p.weekly + '% with ' + r.p.days + 'd left; saving the rest for --critical tasks' :
+          r.why === 'capped' ? 'weekly usage at or above 90%; quality steps down' : 'ahead of pace; spread shifts load early';
+        out.push(head + '<span class="skip">SKIP</span>    ' + esc(msg));
+      } else if (r === pick && !chosen) {
+        chosen = true;
+        var note = forced ? 'forced fallback: every pool is under pressure' : (state.critical && r.lv.lv !== 'cool' && r.lv.lv !== 'expiring' ? '--critical overrides ' + r.lv.lv : r.lv.label);
+        out.push(head + '<span class="ok">PICK</span>    ' + esc(note));
+      } else {
+        out.push(head + '<span class="dim">standby</span>');
+      }
+    });
+    if (forced) out.push('  <span class="bad">all pools under pressure: forced_fallback=true</span>');
+    out.push('<span class="gap"></span>');
+    var f = pick.fb;
+    out.push('<span class="tag">[dispatch]</span> <span class="ok">' + f.bin + ' --model ' + f.model + '</span> <span class="dim">(effort ' + lane.effort + ', reserved ' + lane.ttl + ')</span>');
+    out.push('<span class="gap"></span>');
+    var reason = pick.rank === 1 ? 'Picked #1 ' + f.harness + ' · ' + f.model + ': plenty of room.' : 'Stepped to fallback #' + pick.rank + ' because ' + rows[0].fb.harness + ' was skipped.';
+    if (forced) reason = 'All pools are under pressure; using the first eligible fallback.';
+    if (!forced && pick.rank === 1 && pick.lv.lv !== 'cool') reason = 'Picked #1 ' + f.harness + ' · ' + f.model + ': ' + pick.lv.label.toLowerCase() + '.';
+    var json = [
+      ['harness', f.harness], ['model', f.model], ['effort', lane.effort], ['quota_pool', f.pool], ['lane', pr.lane],
+      ['critical', state.critical], ['forced_fallback', forced], ['reserved', true], ['reservation_id', 'res_01jfa9w2k8x7b3q4m5n6p7r8s9'],
+      ['reason', reason]
+    ];
+    out.push('{');
+    json.forEach(function (kv, i) {
+      var v = typeof kv[1] === 'boolean' ? '<span class="jb">' + kv[1] + '</span>' : '<span class="js">"' + esc(kv[1]) + '"</span>';
+      out.push('  <span class="jk">"' + kv[0] + '"</span>: ' + v + (i < json.length - 1 ? ',' : ''));
+    });
+    out.push('}');
+    document.getElementById('term').innerHTML = out.map(function (l) { return '<div>' + l + '</div>'; }).join('');
+  }
+
+  function pills(id, items, isActive, onPick, role, cls) {
+    var box = document.getElementById(id); box.innerHTML = '';
+    items.forEach(function (it, i) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'pill ' + (cls || ''); b.textContent = it.label;
+      if (role === 'radio') { b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', isActive(i)); }
+      else b.setAttribute('aria-pressed', isActive(i));
+      b.addEventListener('click', function () { onPick(i); render(); document.getElementById(id).children[i].focus(); });
+      box.appendChild(b);
+    });
+  }
+  function render() {
+    pills('g-prompt', PROMPTS.map(function (p) { return { label: p.text }; }), function (i) { return i === state.prompt; }, function (i) { state.prompt = i; });
+    pills('g-policy', POLICIES.map(function (p) { return { label: p }; }), function (i) { return POLICIES[i] === state.policy; }, function (i) { state.policy = POLICIES[i]; }, 'radio', 'mono');
+    pills('g-pool', POOLS, function (i) { return POOLS[i].id === state.pool; }, function (i) { state.pool = POOLS[i].id; }, 'radio');
+    document.getElementById('crit').setAttribute('aria-checked', state.critical);
+    run();
+  }
+  document.getElementById('crit').addEventListener('click', function () { state.critical = !state.critical; render(); });
+  render();
+})();
+</script>
+</body>
+</html>

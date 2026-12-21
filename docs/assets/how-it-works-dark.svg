@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400" role="img" aria-label="A coding agent calls model-buddy pick on your machine. model-buddy classifies the prompt, walks the lane, paces quota, and returns a harness, model, effort and reservation. It reads live usage and models from Claude Code, Antigravity, Codex CLI and custom harnesses.">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#6c93ff"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#7c8596"/></marker>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#6c93ff" stop-opacity=".16"/><stop offset="1" stop-color="#6c93ff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <style>
+    text { font-family: Inter, -apple-system, "Segoe UI", sans-serif; fill: #eef1f6; }
+    .m { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .t { font-size: 15px; font-weight: 650; }
+    .s { font-size: 12px; fill: #adb5c2; }
+    .f { font-size: 11px; fill: #7c8596; }
+    .k { font-size: 10.5px; font-weight: 650; letter-spacing: .09em; fill: #7c8596; }
+    .lbl { font-size: 11px; fill: #adb5c2; }
+  </style>
+  <rect width="960" height="400" rx="16" fill="#181a1e"/>
+  <ellipse cx="480" cy="200" rx="300" ry="170" fill="url(#glow)"/>
+
+  <!-- local machine zone -->
+  <rect x="16" y="44" width="928" height="340" rx="14" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-dasharray="6 6"/>
+  <text x="32" y="33" class="k">RUNS ON YOUR MACHINE · OFFLINE PICK (&lt;5MS)</text>
+
+  <!-- Left: agent -->
+  <rect x="36" y="130" width="206" height="140" rx="12" fill="#1f2228" stroke="#ffffff" stroke-opacity=".14"/>
+  <text x="54" y="160" class="t">Coding agent / script</text>
+  <text x="54" y="180" class="s">Claude Code, agy, Codex, CI…</text>
+  <rect x="50" y="198" width="178" height="52" rx="8" fill="#111317" stroke="#ffffff" stroke-opacity=".08"/>
+  <text x="60" y="219" class="m f" style="fill:#4ade80">$</text>
+  <text x="72" y="219" class="m f" style="fill:#eef1f6">model-buddy pick</text>
+  <text x="60" y="237" class="m f">--prompt … --reserve</text>
+
+  <!-- Middle: model-buddy -->
+  <rect x="330" y="62" width="300" height="276" rx="14" fill="#1f2228" stroke="#6c93ff" stroke-opacity=".55" stroke-width="1.5"/>
+  <text x="352" y="92" class="t">model-buddy</text>
+  <text x="352" y="110" class="s">single Go binary</text>
+  <g>
+    <rect x="352" y="124" width="256" height="40" rx="8" fill="#1a1d22" stroke="#ffffff" stroke-opacity=".08"/>
+    <circle cx="372" cy="144" r="10" fill="#6c93ff" fill-opacity=".18" stroke="#6c93ff"/><text x="368.5" y="148" class="m" style="font-size:11px;fill:#7aa4ff">1</text>
+    <text x="392" y="140" style="font-size:13px;font-weight:600">Classify</text><text x="392" y="155" class="f">Fast Rules · System One · LLM</text>
+    <rect x="352" y="172" width="256" height="40" rx="8" fill="#1a1d22" stroke="#ffffff" stroke-opacity=".08"/>
+    <circle cx="372" cy="192" r="10" fill="#6c93ff" fill-opacity=".18" stroke="#6c93ff"/><text x="368.5" y="196" class="m" style="font-size:11px;fill:#7aa4ff">2</text>
+    <text x="392" y="188" style="font-size:13px;font-weight:600">Lanes</text><text x="392" y="203" class="f">hard · everyday · quick fallback ladders</text>
+    <rect x="352" y="220" width="256" height="40" rx="8" fill="#1a1d22" stroke="#ffffff" stroke-opacity=".08"/>
+    <circle cx="372" cy="240" r="10" fill="#6c93ff" fill-opacity=".18" stroke="#6c93ff"/><text x="368.5" y="244" class="m" style="font-size:11px;fill:#7aa4ff">3</text>
+    <text x="392" y="236" style="font-size:13px;font-weight:600">Option C quota pacer</text><text x="392" y="251" class="f">weekly + 5h burst + in-flight</text>
+  </g>
+  <rect x="352" y="274" width="256" height="48" rx="8" fill="#111317" stroke="#ffffff" stroke-opacity=".08"/>
+  <text x="364" y="293" class="m f">~/.local/state/model-buddy/</text>
+  <text x="364" y="310" class="m f" style="fill:#adb5c2">inflight.json · audit.jsonl</text>
+
+  <!-- UI chip -->
+  <rect x="402" y="350" width="156" height="24" rx="12" fill="#1f2228" stroke="#ffffff" stroke-opacity=".14"/>
+  <text x="480" y="366" text-anchor="middle" class="m f" style="fill:#adb5c2">ui · 127.0.0.1:4317</text>
+  <path d="M480 338V350" stroke="#7c8596" stroke-dasharray="3 3"/>
+
+  <!-- Right: harnesses -->
+  <rect x="718" y="62" width="206" height="276" rx="14" fill="#1f2228" stroke="#ffffff" stroke-opacity=".14"/>
+  <text x="738" y="92" class="t">Your harnesses</text>
+  <text x="738" y="110" class="s">models + usage discovered live</text>
+  <g>
+    <rect x="736" y="126" width="170" height="44" rx="8" fill="#1a1d22" stroke="#e2a452" stroke-opacity=".5"/>
+    <text x="748" y="145" style="font-size:13px;font-weight:600">Claude Code</text><text x="748" y="160" class="f">statusLine shim</text>
+    <rect x="736" y="178" width="170" height="44" rx="8" fill="#1a1d22" stroke="#6c93ff" stroke-opacity=".5"/>
+    <text x="748" y="197" style="font-size:13px;font-weight:600">Antigravity</text><text x="748" y="212" class="f m">agy</text>
+    <rect x="736" y="230" width="170" height="44" rx="8" fill="#1a1d22" stroke="#b08cff" stroke-opacity=".5"/>
+    <text x="748" y="249" style="font-size:13px;font-weight:600">Codex CLI</text><text x="748" y="264" class="f">app-server</text>
+    <rect x="736" y="282" width="170" height="44" rx="8" fill="#1a1d22" stroke="#ffffff" stroke-opacity=".18"/>
+    <text x="748" y="301" style="font-size:13px;font-weight:600">Custom</text><text x="748" y="316" class="f">your shell CLI</text>
+  </g>
+
+  <!-- arrows -->
+  <path d="M242 172H326" stroke="#6c93ff" stroke-width="2" fill="none" marker-end="url(#a)"/>
+  <text x="284" y="162" text-anchor="middle" class="lbl">prompt / lane</text>
+  <path d="M326 232H246" stroke="#6c93ff" stroke-width="2" fill="none" marker-end="url(#a)"/>
+  <text x="284" y="250" text-anchor="middle" class="lbl">(harness, model,</text>
+  <text x="284" y="263" text-anchor="middle" class="lbl">effort) + res. id</text>
+  <path d="M718 168H634" stroke="#7c8596" stroke-width="2" fill="none" marker-end="url(#g)"/>
+  <text x="676" y="158" text-anchor="middle" class="lbl">live usage</text>
+  <path d="M718 232H634" stroke="#7c8596" stroke-width="2" fill="none" marker-end="url(#g)"/>
+  <text x="676" y="250" text-anchor="middle" class="lbl">model discovery</text>
+</svg>
