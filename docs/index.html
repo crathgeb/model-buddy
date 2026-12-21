@@ -193,19 +193,19 @@ footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
     <div class="showcase" id="ui">
       <div class="tabs" role="tablist" aria-label="Web UI screens">
         <button class="tab" role="tab" id="tab-0" aria-controls="panel-0" aria-selected="true" tabindex="0" type="button">Harnesses</button>
-        <button class="tab" role="tab" id="tab-1" aria-controls="panel-1" aria-selected="false" tabindex="-1" type="button">Try It Out</button>
-        <button class="tab" role="tab" id="tab-2" aria-controls="panel-2" aria-selected="false" tabindex="-1" type="button">Routing Lanes</button>
-        <button class="tab" role="tab" id="tab-3" aria-controls="panel-3" aria-selected="false" tabindex="-1" type="button">Quota Policy</button>
-        <button class="tab" role="tab" id="tab-4" aria-controls="panel-4" aria-selected="false" tabindex="-1" type="button">Classification</button>
+        <button class="tab" role="tab" id="tab-1" aria-controls="panel-1" aria-selected="false" tabindex="-1" type="button">Routing Lanes</button>
+        <button class="tab" role="tab" id="tab-2" aria-controls="panel-2" aria-selected="false" tabindex="-1" type="button">Quota Policy</button>
+        <button class="tab" role="tab" id="tab-3" aria-controls="panel-3" aria-selected="false" tabindex="-1" type="button">Classification</button>
+        <button class="tab" role="tab" id="tab-4" aria-controls="panel-4" aria-selected="false" tabindex="-1" type="button">Try It Out</button>
         <button class="tab" role="tab" id="tab-5" aria-controls="panel-5" aria-selected="false" tabindex="-1" type="button">Audit Log</button>
       </div>
       <div class="shell">
         <div class="stack">
           <figure class="on" role="tabpanel" id="panel-0" aria-labelledby="tab-0"><img src="screenshots/harnesses.png" width="2960" height="1800" alt="Harnesses page showing live weekly and 5-hour burst pools for Claude Code, Antigravity and Codex CLI"></figure>
-          <figure role="tabpanel" id="panel-1" aria-labelledby="tab-1"><img loading="lazy" src="screenshots/try-it-out.png" width="2960" height="2312" alt="Try It Out page with an embedded terminal showing a routing decision trace"></figure>
-          <figure role="tabpanel" id="panel-2" aria-labelledby="tab-2"><img loading="lazy" src="screenshots/routing-lanes.png" width="2960" height="1888" alt="Routing Lanes editor with a fallback ladder per lane"></figure>
-          <figure role="tabpanel" id="panel-3" aria-labelledby="tab-3"><img loading="lazy" src="screenshots/quota-policy.png" width="2960" height="1800" alt="Quota Policy page with Spread Load, Smart Pace and Quality First options"></figure>
-          <figure role="tabpanel" id="panel-4" aria-labelledby="tab-4"><img loading="lazy" src="screenshots/decision-making.png" width="2960" height="1800" alt="Classification page with Fast Rules, System One and Harness LLM options"></figure>
+          <figure role="tabpanel" id="panel-1" aria-labelledby="tab-1"><img loading="lazy" src="screenshots/routing-lanes.png" width="2960" height="1888" alt="Routing Lanes editor with a fallback ladder per lane"></figure>
+          <figure role="tabpanel" id="panel-2" aria-labelledby="tab-2"><img loading="lazy" src="screenshots/quota-policy.png" width="2960" height="1800" alt="Quota Policy page with Spread Load, Smart Pace and Quality First options"></figure>
+          <figure role="tabpanel" id="panel-3" aria-labelledby="tab-3"><img loading="lazy" src="screenshots/decision-making.png" width="2960" height="1800" alt="Classification page with Fast Rules, System One and Harness LLM options"></figure>
+          <figure role="tabpanel" id="panel-4" aria-labelledby="tab-4"><img loading="lazy" src="screenshots/try-it-out.png" width="2960" height="2312" alt="Try It Out page with an embedded terminal showing a routing decision trace"></figure>
           <figure role="tabpanel" id="panel-5" aria-labelledby="tab-5"><img loading="lazy" src="screenshots/audit-log.png" width="2960" height="2234" alt="Audit Log data table with a quota snapshot inspector"></figure>
         </div>
         <div class="caption" id="caption" aria-live="polite"></div>
@@ -328,10 +328,10 @@ footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
   // ---- Web UI gallery ----
   var captions = [
     ['Harnesses', 'Live weekly and 5h burst pools for Claude Code, Antigravity, and Codex CLI.'],
-    ['Try It Out', 'A side-effect-free routing simulator with real decision traces in an embedded terminal.'],
     ['Routing Lanes', 'Tag- and description-driven lanes with cascading fallback ladders.'],
     ['Quota Policy', 'Spread Load, Smart Pace, and Quality First pacing curves with always-on safeguards.'],
     ['Classification', 'Fast Rules (~1ms), local System One (kev / openjev / jev-api), or Harness LLM.'],
+    ['Try It Out', 'A side-effect-free routing simulator with real decision traces in an embedded terminal.'],
     ['Audit Log', 'Full-width dispatch history with a push-over quota snapshot inspector.']
   ];
   var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs .tab'));
