@@ -207,20 +207,39 @@ summary:focus-visible,
 }
 
 .brand-icon {
+  --owl-ink: #1f232b;
+  --owl-shell: #f8f7f3;
+  --owl-panel: var(--bg-surface);
+  --owl-trim: var(--owl-shell);
+  --owl-visor: var(--owl-ink);
+  --owl-rim: none;
+  --owl-eye: #f5f7fc;
+  --owl-beak: #de922c;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
-  background: var(--accent);
-  color: var(--accent-fg);
+  border-radius: 21%;
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px rgba(34, 29, 22, 0.14);
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 
+[data-theme="dark"] .brand-icon {
+  --owl-ink: #12151a;
+  --owl-shell: #252a34;
+  --owl-panel: #2f3542;
+  --owl-trim: #eef1f6;
+  --owl-visor: #131519;
+  --owl-rim: var(--owl-trim);
+  --owl-eye: var(--accent);
+  --owl-beak: #e2a452;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
 .brand-icon-sm {
   width: 24px;
   height: 24px;
-  border-radius: 7px;
 }
 
 .brand-title {

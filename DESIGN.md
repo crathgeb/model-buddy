@@ -166,6 +166,14 @@ Defined on `:root, [data-theme="light"]` and `[data-theme="dark"]` in [internal/
 
 ---
 
+## Kit A Robot Owl
+
+Use the bordered head tile on the sidebar (30px) and mobile bar (24px). Both share the inline `#robot-owl` symbol and follow the app's `data-theme`. The [favicon](internal/ui/assets/favicon.svg) follows the browser's `prefers-color-scheme` and enlarges the eyes and beak at 16px.
+
+[docs/assets/](docs/assets/) contains matched light and dark SVGs. Use `logo-icon` for the standalone tile, `logo-full` for the perched owl and `logo-lockup` for the horizontal README and webpage header. Keep the full illustration and lockup transparent. Only the top routing lane takes the theme accent.
+
+---
+
 ## Typography
 
 - **UI Sans:** `'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif` (offline-safe fallback). Base `14px`, `line-height: 1.55`. Page headings `23px` (`font-weight: 600`, `-0.025em`).

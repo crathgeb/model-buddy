@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -172,6 +173,25 @@ func TestBindHostGuard(t *testing.T) {
 	}
 }
 
+func TestGetFavicon(t *testing.T) {
+	env := newTestEnv(t)
+	rec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/favicon.svg", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /assets/favicon.svg status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/svg+xml") {
+		t.Fatalf("favicon Content-Type = %q, want image/svg+xml", ct)
+	}
+	var icon struct {
+		XMLName xml.Name `xml:"http://www.w3.org/2000/svg svg"`
+	}
+	if err := xml.Unmarshal(rec.Body.Bytes(), &icon); err != nil {
+		t.Fatalf("invalid favicon SVG: %v", err)
+	}
+}
+
 func TestGetIndexAndEmbeddedAssets(t *testing.T) {
 	env := newTestEnv(t)
 
@@ -192,6 +212,7 @@ func TestGetIndexAndEmbeddedAssets(t *testing.T) {
 		"model-buddy",
 		"/assets/app.css",
 		"/assets/app.js",
+		"/assets/favicon.svg",
 		"appSidebar",
 		"mobileMenuBtn",
 		"Harnesses",

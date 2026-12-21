@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="408" height="112" viewBox="0 0 408 112" role="img" aria-label="model-buddy — Routing &amp; Quota">
+  <g transform="translate(0 3) scale(.333333)">
+    <g transform="translate(104 -28)" fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+      <!-- The perch splits into three open-ended lanes. -->
+      <g stroke="#8d95a3">
+        <path d="M216 288H318M216 288C236 288 250 326 272 326H318"/>
+        <circle cx="326" cy="288" r="8"/>
+        <circle cx="326" cy="326" r="8"/>
+      </g>
+      <path stroke="#1f232b" d="M-92 288H216"/>
+      <g stroke="#2f5bc7">
+        <path d="M216 288C236 288 250 250 272 250H318"/>
+        <circle cx="326" cy="250" r="8"/>
+      </g>
+      <g stroke="#1f232b">
+        <g fill="#f8f7f3">
+          <path d="M40 44 78 82 62 98 40 70ZM200 44 162 82 178 98 200 70Z"/>
+          <rect x="32" y="112" width="28" height="40" rx="11"/>
+          <rect x="180" y="112" width="28" height="40" rx="11"/>
+        </g>
+        <path fill="#f8f7f3" d="M46 116C46 89.5 67.5 68 94 68H146C172.5 68 194 89.5 194 116V220Q194 288 132 288H108Q46 288 46 220Z"/>
+        <path fill="#f4f2ec" stroke-width="3.5" d="M78 70.75Q85.5 68 94 68H146Q154.5 68 162 70.75L143 90H97Z"/>
+        <rect x="61" y="107" width="118" height="50" rx="25" fill="#1f232b" stroke="none"/>
+        <g fill="#f5f7fc" stroke="none">
+          <circle cx="89" cy="132" r="10.5"/>
+          <circle cx="151" cy="132" r="10.5"/>
+        </g>
+        <path fill="#de922c" d="M120 140 133 155 120 172 107 155Z"/>
+        <!-- Folded wings and inset pace meter -->
+        <path fill="#f8f7f3" d="M46 166 64 185V240L46 268Q22 229 27 192Q27.5 185 32 180ZM194 166 176 185V240L194 268Q218 229 213 192Q212.5 185 208 180Z"/>
+        <path stroke-width="3.5" d="M46 166V222L32.5 236M194 166V222L207.5 236"/>
+        <path stroke-width="4" fill="#f4f2ec" d="M82 277V214Q82 196 100 196H140Q158 196 158 214V277L146 288H94Z"/>
+        <path stroke-width="6" d="M101 217H139M101 230H133M101 243H123"/>
+        <path stroke="#1f232b" d="M92 288H148"/>
+        <g fill="#f8f7f3">
+          <rect x="72" y="275" width="12" height="26" rx="6"/>
+          <rect x="84" y="275" width="12" height="26" rx="6"/>
+          <rect x="96" y="275" width="12" height="26" rx="6"/>
+          <rect x="132" y="275" width="12" height="26" rx="6"/>
+          <rect x="144" y="275" width="12" height="26" rx="6"/>
+          <rect x="156" y="275" width="12" height="26" rx="6"/>
+        </g>
+      </g>
+    </g>
+  </g>
+  <!-- Custom lowercase wordmark -->
+  <g transform="translate(166 27) scale(.95)" fill="#1f232b" fill-rule="evenodd">
+    <path d="M0 7H5V10C6 7.9 8.2 6.5 11 6.5Q15.5 6.5 17 10.3C18.5 7.9 20.7 6.5 23.8 6.5Q31 6.5 31 14V27H25.7V15Q25.7 11 22.1 11C19.6 11 18.1 12.8 18.1 15.4V27H12.9V15Q12.9 11 9.3 11C6.9 11 5.3 12.8 5.3 15.4V27H0Z"/>
+    <path transform="translate(34.5)" d="M10 6.5C16.3 6.5 20 10.7 20 17S16.3 27.5 10 27.5 0 23.3 0 17 3.7 6.5 10 6.5ZM10 10.8C6.8 10.8 5.3 13.4 5.3 17S6.8 23.2 10 23.2 14.7 20.6 14.7 17 13.2 10.8 10 10.8Z"/>
+    <path id="d" transform="translate(57.5)" d="M14.7 0H20V27H14.8V23.9C13.6 26.2 11.2 27.5 8.5 27.5 3.4 27.5 0 23.5 0 17S3.4 6.5 8.5 6.5C11.4 6.5 13.5 7.9 14.7 10ZM10.1 10.9C7 10.9 5.3 13.4 5.3 17S7 23.1 10.1 23.1 14.9 20.5 14.9 17 13.2 10.9 10.1 10.9Z"/>
+    <path transform="translate(81)" d="M19 18.4H5.2C5.3 21.5 7.2 23.5 10 23.5Q13.3 23.5 14.3 21L18.9 21.8C17.8 25.4 14.5 27.5 9.9 27.5 3.7 27.5 0 23.5 0 17.1 0 10.9 3.9 6.5 9.7 6.5 15.5 6.5 19 10.4 19 16.9ZM5.2 15H14C13.9 12.4 12.3 10.5 9.7 10.5S5.5 12.3 5.2 15Z"/>
+    <path d="M104 0H109.3V27H104ZM114 14.4H126V19H114Z"/>
+    <use href="#d" transform="translate(208.5 0) scale(-1 1)"/>
+    <path transform="translate(155)" d="M0 7H5.3V18.6Q5.3 23 9.2 23C11.9 23 13.6 21.1 13.6 18.2V7H18.9V27H13.8V23.8C12.6 26.2 10.3 27.5 7.2 27.5Q0 27.5 0 19.6Z"/>
+    <use href="#d" x="120"/>
+    <use href="#d" x="143.5"/>
+    <path transform="translate(223.5)" d="M0 7H5.7L10.4 21.6H10.6L15.1 7H20.7L13 28.4Q10.8 35 4.9 35Q2.9 35 1 34.3L2.1 30.2Q3.3 30.6 4.4 30.6Q7 30.6 7.8 27.1Z"/>
+  </g>
+  <text x="165" y="84" fill="#544e46" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="21" letter-spacing=".35">Routing &amp; Quota</text>
+</svg>

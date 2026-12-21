@@ -4,12 +4,32 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>model-buddy — Routing &amp; Quota</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/app.css" />
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+    <symbol id="robot-owl" viewBox="0 0 240 240">
+      <g stroke="var(--owl-ink)" stroke-width="8" stroke-linejoin="round">
+        <g fill="var(--owl-trim)">
+          <path d="M40 44 78 82 62 98 40 70ZM200 44 162 82 178 98 200 70Z"/>
+          <rect x="32" y="112" width="28" height="40" rx="11"/>
+          <rect x="180" y="112" width="28" height="40" rx="11"/>
+        </g>
+        <path fill="var(--owl-shell)" d="M46 116C46 89.5 67.5 68 94 68H146C172.5 68 194 89.5 194 116V158C194 178.99 176.99 196 156 196H84C63.01 196 46 178.99 46 158Z"/>
+        <path fill="var(--owl-panel)" stroke-width="4" d="M78 70.75Q85.5 68 94 68H146Q154.5 68 162 70.75L143 90H97Z"/>
+        <rect x="61" y="107" width="118" height="50" rx="25" fill="var(--owl-visor)" stroke="var(--owl-rim)" stroke-width="10" paint-order="stroke"/>
+        <g fill="var(--owl-eye)" stroke="none">
+          <circle cx="89" cy="132" r="13"/>
+          <circle cx="151" cy="132" r="13"/>
+        </g>
+        <path fill="var(--owl-beak)" stroke-width="5" d="M120 140 133 155 120 172 107 155Z"/>
+      </g>
+    </symbol>
+  </svg>
   <div class="app-shell">
     <!-- MOBILE HEADER BAR (visible <= 960px, does not push content with full nav) -->
     <header class="mobile-bar" aria-label="Mobile navigation bar">
@@ -21,10 +41,7 @@
         </button>
         <div class="mobile-title-wrap">
           <div class="brand-icon brand-icon-sm" aria-hidden="true">
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M2.5 12V4l5.5 4.5L13.5 4v8"/>
-              <path d="M8 8.5V12"/>
-            </svg>
+            <svg width="24" height="24"><use href="#robot-owl"/></svg>
           </div>
           <span class="mobile-page-title" id="mobilePageTitle">Harnesses</span>
         </div>
@@ -46,10 +63,7 @@
     <aside class="sidebar" id="appSidebar" aria-label="Primary navigation">
       <div class="brand">
         <div class="brand-icon" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2.5 12V4l5.5 4.5L13.5 4v8"/>
-            <path d="M8 8.5V12"/>
-          </svg>
+          <svg width="30" height="30"><use href="#robot-owl"/></svg>
         </div>
         <div>
           <div class="brand-title">model-buddy</div>

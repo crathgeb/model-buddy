@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="316" viewBox="0 0 448 316" role="img" aria-label="Robot Owl perched on three routing lanes">
+  <g transform="translate(104 -28)" fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- The perch splits into three open-ended lanes. -->
+    <g stroke="#464d5c">
+      <path d="M216 288H318M216 288C236 288 250 326 272 326H318"/>
+      <circle cx="326" cy="288" r="8"/>
+      <circle cx="326" cy="326" r="8"/>
+    </g>
+    <path stroke="#464d5c" d="M-92 288H216"/>
+    <g stroke="#6c93ff">
+      <path d="M216 288C236 288 250 250 272 250H318"/>
+      <circle cx="326" cy="250" r="8"/>
+    </g>
+    <g stroke="#12151a">
+      <g fill="#eef1f6">
+        <path d="M40 44 78 82 62 98 40 70ZM200 44 162 82 178 98 200 70Z"/>
+        <rect x="32" y="112" width="28" height="40" rx="11"/>
+        <rect x="180" y="112" width="28" height="40" rx="11"/>
+      </g>
+      <path fill="#252a34" d="M46 116C46 89.5 67.5 68 94 68H146C172.5 68 194 89.5 194 116V220Q194 288 132 288H108Q46 288 46 220Z"/>
+      <path fill="#2f3542" stroke-width="3.5" d="M78 70.75Q85.5 68 94 68H146Q154.5 68 162 70.75L143 90H97Z"/>
+      <rect x="61" y="107" width="118" height="50" rx="25" fill="#131519" stroke="#eef1f6" stroke-width="10" paint-order="stroke"/>
+      <g fill="#6c93ff" stroke="none">
+        <circle cx="89" cy="132" r="10.5"/>
+        <circle cx="151" cy="132" r="10.5"/>
+      </g>
+      <path fill="#e2a452" d="M120 140 133 155 120 172 107 155Z"/>
+      <!-- Folded wings and inset pace meter -->
+      <path fill="#eef1f6" d="M46 166 64 185V240L46 268Q22 229 27 192Q27.5 185 32 180ZM194 166 176 185V240L194 268Q218 229 213 192Q212.5 185 208 180Z"/>
+      <path stroke-width="3.5" d="M46 166V222L32.5 236M194 166V222L207.5 236"/>
+      <path stroke-width="4" fill="#2f3542" d="M82 277V214Q82 196 100 196H140Q158 196 158 214V277L146 288H94Z"/>
+      <path stroke-width="6" d="M101 217H139M101 230H133M101 243H123"/>
+      <path stroke="#464d5c" d="M92 288H148"/>
+      <g fill="#eef1f6">
+        <rect x="72" y="275" width="12" height="26" rx="6"/>
+        <rect x="84" y="275" width="12" height="26" rx="6"/>
+        <rect x="96" y="275" width="12" height="26" rx="6"/>
+        <rect x="132" y="275" width="12" height="26" rx="6"/>
+        <rect x="144" y="275" width="12" height="26" rx="6"/>
+        <rect x="156" y="275" width="12" height="26" rx="6"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -1,4 +1,9 @@
-# model-buddy
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-lockup-dark.svg">
+    <img src="docs/assets/logo-lockup-light.svg" width="408" alt="model-buddy — Routing &amp; Quota">
+  </picture>
+</h1>
 
 `model-buddy` is a single Go binary that picks the best harness, model, and effort level for a coding task based on your routing lanes and live subscription limits.
 

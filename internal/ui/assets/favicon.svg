@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="model-buddy">
+  <style>
+    :root {
+      --paper: #f4f2ec;
+      --edge: #221d16;
+      --ink: #1f232b;
+      --shell: #f8f7f3;
+      --panel: #f4f2ec;
+      --trim: #f8f7f3;
+      --visor: #1f232b;
+      --rim: none;
+      --eye: #f5f7fc;
+      --beak: #de922c;
+      --opacity: .14;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #1f2228;
+        --edge: #ffffff;
+        --ink: #12151a;
+        --shell: #252a34;
+        --panel: #2f3542;
+        --trim: #eef1f6;
+        --visor: #131519;
+        --rim: #eef1f6;
+        --eye: #6c93ff;
+        --beak: #e2a452;
+        --opacity: .12;
+      }
+    }
+    @media (max-width: 40px) {
+      .owl { stroke-width: 8; }
+      .owl circle { r: 13px; }
+      .beak { stroke-width: 5; }
+      .tile { stroke-width: 7; }
+    }
+    @media (max-width: 20px) {
+      .owl { transform: translate(-15px, -15px) scale(1.125); stroke-width: 10; }
+      .owl circle { r: 14px; }
+      .beak { transform: translate(-30px, -39px) scale(1.25); }
+    }
+  </style>
+  <rect class="tile" x="3.5" y="3.5" width="233" height="233" rx="48" fill="var(--paper)" stroke="var(--edge)" stroke-opacity="var(--opacity)" stroke-width="2"/>
+  <g class="owl" stroke="var(--ink)" stroke-width="5" stroke-linejoin="round">
+    <g fill="var(--trim)">
+      <path d="M40 44 78 82 62 98 40 70ZM200 44 162 82 178 98 200 70Z"/>
+      <rect x="32" y="112" width="28" height="40" rx="11"/>
+      <rect x="180" y="112" width="28" height="40" rx="11"/>
+    </g>
+    <path fill="var(--shell)" d="M46 116C46 89.5 67.5 68 94 68H146C172.5 68 194 89.5 194 116V158C194 178.99 176.99 196 156 196H84C63.01 196 46 178.99 46 158Z"/>
+    <path fill="var(--panel)" stroke-width="4" d="M78 70.75Q85.5 68 94 68H146Q154.5 68 162 70.75L143 90H97Z"/>
+    <rect x="61" y="107" width="118" height="50" rx="25" fill="var(--visor)" stroke="var(--rim)" stroke-width="10" paint-order="stroke"/>
+    <g fill="var(--eye)" stroke="none">
+      <circle cx="89" cy="132" r="10.5"/>
+      <circle cx="151" cy="132" r="10.5"/>
+    </g>
+    <path class="beak" fill="var(--beak)" d="M120 140 133 155 120 172 107 155Z"/>
+  </g>
+</svg>
