@@ -1,9 +1,9 @@
-<h1>
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-lockup-dark.svg">
-    <img src="docs/assets/logo-lockup-light.svg" width="408" alt="model-buddy — Routing &amp; Quota">
+    <img src="docs/assets/logo-lockup-light.svg" width="420" alt="model-buddy — Routing &amp; Quota">
   </picture>
-</h1>
+</p>
 
 `model-buddy` is a single Go binary that picks the best harness, model, and effort level for a coding task based on your routing lanes and live subscription limits.
 
@@ -53,26 +53,30 @@ model-buddy pick --prompt "Debug race condition in OAuth token refresh" --json
 
 ## Web UI
 
-Run `model-buddy ui` to manage harnesses, routing lanes, quota limits, and classifiers in your browser—and test how tasks route before wiring up your scripts.
+Run `model-buddy ui` to manage harnesses, routing lanes, quota limits, and classifiers in your browser—and inspect real dispatches or test how tasks route before wiring up your scripts.
 
-![Harnesses overview showing live quota pools and discovered models](docs/screenshots/harnesses.png)
+![Harnesses overview showing live quota pools for Claude Code, Antigravity, and Codex CLI](docs/screenshots/harnesses.png)
 
-![Try It Out simulator showing a quota-paced fallback decision](docs/screenshots/try-it-out.png)
+![Try It Out simulator showing a quota-paced fallback decision in the embedded terminal](docs/screenshots/try-it-out.png)
 
 <details>
-<summary>More screenshots (Routing Lanes, Quota Policy, and Decision Making)</summary>
+<summary>More screenshots (Routing Lanes, Quota Policy, Classification, and Audit Log)</summary>
 
-**Routing Lanes** — Match tasks by tag and set the fallback order for each lane:
+**Routing Lanes** — Match tasks by tag or description and set the cascading fallback order for each lane:
 
-![Routing Lanes editor with classification tags and fallback order](docs/screenshots/routing-lanes.png)
+![Routing Lanes editor with lane description, classification tags, and fallback order](docs/screenshots/routing-lanes.png)
 
 **Quota Policy** — Choose how early to shift work onto fallback models as usage climbs:
 
 ![Quota Policy presets: Spread Load, Smart Pace, and Quality First](docs/screenshots/quota-policy.png)
 
-**Decision Making** — Pick Fast Rules, System One (`kev`, `openjev`, or hosted `jev-api`), or a Harness LLM to match prompts to lanes:
+**Classification** — Pick Fast Rules, System One (`kev`, `openjev`, or hosted `jev-api`), or a Harness LLM to match prompts to lanes:
 
-![Decision Making step showing Fast Rules, System One models, and Harness LLM](docs/screenshots/decision-making.png)
+![Classification page showing Fast Rules, System One models, and Harness LLM](docs/screenshots/decision-making.png)
+
+**Audit Log** — Inspect real `model-buddy pick` dispatches with quota snapshots, skipped fallbacks, and exact CLI commands:
+
+![Audit Log table with a quota-paced fallback entry open in the push-over inspector](docs/screenshots/audit-log.png)
 
 </details>
 
