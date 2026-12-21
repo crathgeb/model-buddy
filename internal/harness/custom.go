@@ -169,36 +169,27 @@ func (c *CustomShellAdapter) DiscoverModels(ctx context.Context) ([]ModelSpec, [
 		if err != nil {
 			return nil, nil, fmt.Errorf("custom harness %s discover_cmd json: %w", c.id, err)
 		}
+		if len(parsedModels) == 0 {
+			return nil, nil, fmt.Errorf("custom harness %s discover_cmd: %w", c.id, errNoModels)
+		}
 		models = parsedModels
 		pools = parsedPools
 	}
 
-	seen := make(map[string]bool, len(models))
-	for _, m := range models {
-		seen[m.ID] = true
-	}
-	for _, extra := range c.extraModels {
-		extra = strings.TrimSpace(extra)
-		if extra == "" || seen[extra] {
-			continue
-		}
-		seen[extra] = true
-		models = append(models, ModelSpec{
-			ID:      extra,
-			Label:   extra,
-			PoolID:  c.defaultPool,
-			Efforts: []string{},
-		})
-	}
-
+	discovered := models
+	models = c.withExtraModels(models)
 	if len(pools) == 0 {
 		pools = derivePoolsFromModels(models, c.defaultPool, c.displayName+" Pool")
 	}
 
-	if len(models) > 0 {
-		_ = SaveModelCatalog(c.Paths, c.id, c.now(), models, pools)
+	if len(discovered) > 0 {
+		_ = SaveModelCatalog(c.Paths, c.id, c.now(), discovered, pools)
 	}
 	return models, pools, nil
+}
+
+func (c *CustomShellAdapter) withExtraModels(models []ModelSpec) []ModelSpec {
+	return appendUnknownModels(models, c.extraModels, func(string) string { return c.defaultPool })
 }
 
 // FetchQuota executes usage_cmd, parses standard JSON usage snapshots, and saves
@@ -339,6 +330,7 @@ func parseCustomCatalog(raw []byte, defaultPool string) ([]ModelSpec, []PoolMeta
 		}
 		if m.Efforts == nil {
 			m.Efforts = []string{}
+			m.EffortsUnknown = true
 		}
 		models = append(models, m)
 	}

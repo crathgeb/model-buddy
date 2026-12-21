@@ -40,8 +40,8 @@ The live shipped Web UI in [internal/ui/assets/](../internal/ui/assets/) (served
 - Toggle each harness ON/OFF (built-in: **Claude Code**, **Antigravity**, **Codex CLI**; plus user-defined `type: "custom"` shell adapters).
 - **Compact header icon-only Refresh button (`28×28px`):** Positioned next to the enable/disable switch in each harness header, spinning while querying live models and quota (`POST /api/harnesses/{id}/refresh`):
   - **Antigravity (`agy`):** Pulls live models & effort levels via `agy models` and per-pool quota via `agy usage --json`.
-  - **Claude Code (`claude`):** Uses stable aliases (`opus`, `sonnet`, `haiku`, plus `fable` when observed) augmented with models from `~/.claude/settings.json` (`modelSettings`) and observed telemetry.
-  - **Codex CLI (`codex`):** Combines baseline Codex models with observed session models and live `rate_limits` parsed from `~/.codex/sessions/**/*.jsonl`.
+  - **Claude Code (`claude`):** Reads aliases, models and effort levels from the model catalog Claude Code saves for the signed-in account, plus models seen in `~/.claude/settings.json` and telemetry.
+  - **Codex CLI (`codex`):** Pulls live models, effort levels and rate limits from `codex app-server`, with `~/.codex/sessions/**/*.jsonl` as fallback.
 - **One-click Claude Code telemetry setup & automatic live polling:**
   - Inline **Set up telemetry** / **Uninstall shim** controls (`POST` / `DELETE /api/harnesses/claude-code/setup`) non-destructively chain model-buddy's statusLine shim in `~/.claude/settings.json` with automatic backup.
   - Once installed and awaiting its first live reading (`source == "none"`), the UI displays an inline `"Listening for live telemetry..."` indicator and automatically polls `/api/harnesses` + `/api/quota` every `3s` (pausing when hidden, rechecking immediately on tab focus/visibility) until live quota arrives.
@@ -139,8 +139,8 @@ model-buddy record --harness <id> --pool <id> [--ttl 10m] [--json]
 | Harness | Model Discovery | Quota Source |
 |---|---|---|
 | **Antigravity (`agy`)** | `agy models` | `agy usage --json` (60s fresh / 30m SWR cache with `flock`-deduplicated background refresh; split by `agy-gemini` and `agy-claude` pools) |
-| **Claude Code (`claude`)** | Stable aliases (`opus`, `sonnet`, `haiku`, plus `fable` if observed) + `~/.claude/settings.json` & observed telemetry | Non-destructive statusLine shim installed via `model-buddy setup claude-code` or Step 1 UI (preserves & chains existing `statusLine.command`; writes `usage/claude-code.json`) |
-| **Codex CLI (`codex`)** | Baseline Codex models + observed `~/.codex/sessions/` models + `extra_models` | Recent `~/.codex/sessions/**/*.jsonl` `rate_limits` entries (`primary`/5h + `secondary`/7d) |
+| **Claude Code (`claude`)** | Claude Code's saved model catalog (`~/.claude/cache/model-catalog/`) + models seen in `~/.claude/settings.json` & telemetry + `extra_models` | Non-destructive statusLine shim installed via `model-buddy setup claude-code` or Step 1 UI (preserves & chains existing `statusLine.command`; writes `usage/claude-code.json`) |
+| **Codex CLI (`codex`)** | `codex app-server` `model/list` (observed `~/.codex/sessions/` models if it fails) + `extra_models` | Recent `~/.codex/sessions/**/*.jsonl` `rate_limits` entries (`primary`/5h + `secondary`/7d) |
 | **Custom Shell (`type: custom`)** | `discover_cmd` returning JSON catalog + `extra_models` | `usage_cmd` returning JSON pool usage (60s fresh cache, fail-open on error) |
 
 ### Storage Locations

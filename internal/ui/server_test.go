@@ -63,6 +63,7 @@ type testEnv struct {
 	claudeSettingsPath string
 	now                time.Time
 	discoverCalls      atomic.Int32
+	discoverErr        error
 	usageCalls         atomic.Int32
 }
 
@@ -120,6 +121,9 @@ func newTestEnv(t *testing.T) *testEnv {
 		agy.ExecCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
 			if len(args) > 0 && args[0] == "models" {
 				env.discoverCalls.Add(1)
+				if env.discoverErr != nil {
+					return nil, env.discoverErr
+				}
 				return []byte(testAgyModelsOut), nil
 			}
 			env.usageCalls.Add(1)
@@ -147,6 +151,32 @@ func newTestEnv(t *testing.T) *testEnv {
 	}
 	env.srv = srv
 	return env
+}
+
+// fixtureConfig is the default config with saved lane models, as an existing
+// user would have. Model names belong in test fixtures only.
+func fixtureConfig() *config.Config {
+	cfg := config.Default()
+	lanes := map[string][]config.Fallback{
+		"hard": {
+			{Harness: "claude-code", Model: "opus", Effort: "high"},
+			{Harness: "antigravity", Model: "gemini-4-neon", Effort: "high"},
+			{Harness: "antigravity", Model: "claude-opus-5-5", Effort: "high"},
+		},
+		"everyday": {
+			{Harness: "claude-code", Model: "sonnet", Effort: "medium"},
+			{Harness: "antigravity", Model: "gemini-4-carbon", Effort: "medium"},
+			{Harness: "antigravity", Model: "claude-sonnet-5-5", Effort: "medium"},
+		},
+		"quick": {
+			{Harness: "antigravity", Model: "gemini-4-hydrogen", Effort: "low"},
+			{Harness: "claude-code", Model: "haiku", Effort: ""},
+		},
+	}
+	for i := range cfg.Lanes {
+		cfg.Lanes[i].Fallbacks = lanes[cfg.Lanes[i].ID]
+	}
+	return cfg
 }
 
 func TestBindHostGuard(t *testing.T) {
@@ -396,9 +426,10 @@ func TestConfigGetAndPut(t *testing.T) {
 
 func TestHarnessesGetAndDriftWarnings(t *testing.T) {
 	env := newTestEnv(t)
+	writeClaudeCatalog(t, env)
 
 	// Save a config referencing a drifted antigravity model ("gemini-4-deprecated").
-	cfg := config.Default()
+	cfg := fixtureConfig()
 	cfg.Lanes[0].Fallbacks[1].Model = "gemini-4-deprecated"
 	if err := config.Save(env.paths.ConfigFile(), cfg); err != nil {
 		t.Fatalf("config.Save: %v", err)
@@ -595,6 +626,9 @@ func TestQuotaEndpoint(t *testing.T) {
 
 func TestSimulateEndpointZeroInflightSideEffects(t *testing.T) {
 	env := newTestEnv(t)
+	if err := config.Save(env.paths.ConfigFile(), fixtureConfig()); err != nil {
+		t.Fatalf("config.Save: %v", err)
+	}
 
 	// Confirm inflight.json does not exist before simulation.
 	if _, err := os.Stat(env.paths.InflightFile()); !os.IsNotExist(err) {

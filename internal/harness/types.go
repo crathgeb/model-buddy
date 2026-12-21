@@ -12,6 +12,11 @@ type ModelSpec struct {
 	PoolID      string            `json:"pool_id"`
 	Efforts     []string          `json:"efforts"`
 	RawModelIDs map[string]string `json:"raw_model_ids,omitempty"`
+	// EffortsUnknown distinguishes "effort levels were not reported" from an
+	// empty Efforts list, which means the model has no effort setting.
+	EffortsUnknown bool `json:"efforts_unknown,omitempty"`
+	// Default marks the model the harness itself uses by default.
+	Default bool `json:"default,omitempty"`
 }
 
 // PoolMeta describes a quota pool exposed by a harness.
@@ -69,10 +74,11 @@ type SWRQuotaAdapter interface {
 
 // ModelCatalogCache is persisted at ~/.local/state/model-buddy/models/<harness>.json.
 type ModelCatalogCache struct {
-	HarnessID string      `json:"harness_id"`
-	FetchedAt time.Time   `json:"fetched_at"`
-	Models    []ModelSpec `json:"models"`
-	Pools     []PoolMeta  `json:"pools,omitempty"`
+	FormatVersion int         `json:"format_version"`
+	HarnessID     string      `json:"harness_id"`
+	FetchedAt     time.Time   `json:"fetched_at"`
+	Models        []ModelSpec `json:"models"`
+	Pools         []PoolMeta  `json:"pools,omitempty"`
 }
 
 // UsageCache is persisted at ~/.local/state/model-buddy/usage/<harness>.json.

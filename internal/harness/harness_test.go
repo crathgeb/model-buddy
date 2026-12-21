@@ -307,7 +307,9 @@ func TestAntigravityConcurrentColdCacheRefreshDeduplicates(t *testing.T) {
 
 func TestClaudeCodeDiscoveryStatuslineAndRollover(t *testing.T) {
 	paths := testPaths(t)
-	settingsPath := filepath.Join(t.TempDir(), "settings.json")
+	claudeHome, catalogDir := newClaudeHome(t, true)
+	writeFile(t, filepath.Join(catalogDir, claudeCatalogName(testOrg, testAccount)), testClaudeCatalogJSON)
+	settingsPath := claudeHome.ClaudeSettingsPath
 
 	settingsJSON := `{
   "theme": "dark",
@@ -369,7 +371,7 @@ func TestClaudeCodeDiscoveryStatuslineAndRollover(t *testing.T) {
 		t.Fatalf("expected 0 active reservations after explicit Release, got %+v (err=%v)", active, err)
 	}
 
-	// DiscoverModels should include aliases (opus, sonnet, haiku, fable), concrete modelSettings, observed_model_id, and extra_models.
+	// DiscoverModels should include catalog aliases and models, modelSettings, observed_model_id, and extra_models.
 	models, pools, err := cc.DiscoverModels(context.Background())
 	if err != nil {
 		t.Fatalf("DiscoverModels: %v", err)
@@ -381,7 +383,7 @@ func TestClaudeCodeDiscoveryStatuslineAndRollover(t *testing.T) {
 	for _, m := range models {
 		has[m.ID] = true
 	}
-	for _, want := range []string{"opus", "sonnet", "haiku", "fable", "claude-opus-5-5", "claude-fable-5-2", "claude-opus-5-5-observed", "claude-custom-preview"} {
+	for _, want := range []string{"opus", "haiku", "claude-opus-5-5", "claude-fable-5-2", "claude-opus-5-5-observed", "claude-custom-preview"} {
 		if !has[want] {
 			t.Errorf("DiscoverModels missing %q (got %+v)", want, models)
 		}

@@ -9,7 +9,7 @@ Returned by `model-buddy pick --json` (or `--format json`):
 ```json
 {
   "harness": "antigravity",
-  "model": "gemini-4-neon",
+  "model": "<model-id>",
   "effort": "high",
   "quota_pool": "agy-gemini",
   "lane": "hard",
@@ -20,14 +20,14 @@ Returned by `model-buddy pick --json` (or `--format json`):
   "forced_fallback": false,
   "reserved": true,
   "reservation_id": "res_01...",
-  "cli_flags": ["--model", "gemini-4-neon-high"],
-  "command": ["agy", "--model", "gemini-4-neon-high"],
+  "cli_flags": ["--model", "<raw-model-id>"],
+  "command": ["agy", "--model", "<raw-model-id>"],
   "reason": "...",
   "skipped": [
     {
       "rank": 1,
       "harness": "claude-code",
-      "model": "opus",
+      "model": "<model-id>",
       "effort": "high",
       "quota_pool": "claude-main",
       "reason": "..."
@@ -36,7 +36,7 @@ Returned by `model-buddy pick --json` (or `--format json`):
   "fallbacks": [
     {
       "harness": "antigravity",
-      "model": "claude-opus-5-5",
+      "model": "<model-id>",
       "effort": "high",
       "quota_pool": "agy-claude"
     }
@@ -85,7 +85,7 @@ Default reservation TTLs by lane: `hard` (`15m`), `everyday` (`8m`), `quick` (`2
 
 - `json` — Structured `PickResult` JSON object.
 - `text` — Human-readable summary (`Harness`, `Model`, `Lane`, `Pool`, `Command`, `Reserve`, `Reason`, `Warning`).
-- `flags` — Shell-quoted harness flags (e.g. `--model opus --effort high`).
+- `flags` — Shell-quoted harness flags (e.g. `--model <model-id> --effort high`).
 - `env` — POSIX shell assignments suitable for `eval "$(model-buddy pick ... --format env)"`:
   - `MODEL_BUDDY_HARNESS`
   - `MODEL_BUDDY_MODEL`

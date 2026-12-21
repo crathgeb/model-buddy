@@ -51,6 +51,8 @@ model-buddy status
 model-buddy pick --prompt "Debug race condition in OAuth token refresh" --json
 ```
 
+model-buddy ships no model names. Models and effort levels come from what your installed harnesses report, from observed usage, and from your own config. Until you choose models for a lane, it uses each harness's own default model; choose your own under **Routing Lanes** and save.
+
 ## Web UI
 
 Run `model-buddy ui` to manage harnesses, routing lanes, quota limits, and classifiers in your browser—and test how tasks route before wiring up your scripts.
@@ -86,7 +88,7 @@ echo "Refactor SQLite migration locks" | model-buddy pick --prompt - --json
 model-buddy pick --lane hard --critical --json
 
 # Limit to one harness or exclude a harness / harness:model
-model-buddy pick --prompt "Write unit tests" --harness antigravity --exclude antigravity:claude-sonnet-5-5 --format json
+model-buddy pick --prompt "Write unit tests" --harness antigravity --exclude "antigravity:<model-id>" --format json
 
 # Output CLI flags directly, or export shell variables with a reservation
 model-buddy pick --prompt "Fix typo in README" --format flags

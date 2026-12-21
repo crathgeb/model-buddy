@@ -84,6 +84,7 @@ type LLMConfig struct {
 }
 
 // Lane defines a routing tier with classification tags and ordered fallbacks.
+// Empty Fallbacks means no models have been chosen yet.
 type Lane struct {
 	ID   string `yaml:"id" json:"id"`
 	Name string `yaml:"name" json:"name"`
@@ -152,7 +153,10 @@ func (l Lane) EffectiveDescription() string {
 	return DefaultDescriptionForLane(l.ID)
 }
 
-// Default returns the default Config matching docs/spec.md §3.1.
+// Default returns the default Config matching docs/spec.md §3.1. It names no
+// models: lanes without fallbacks are filled from live discovery when they are
+// used (engine.FillStarterLanes), and the LLM classifier has no model until the
+// user picks one. Never add model names here.
 func Default() *Config {
 	return &Config{
 		SchemaVersion: CurrentSchemaVersion,
@@ -176,9 +180,6 @@ func Default() *Config {
 				TimeoutMS:   DefaultSystemOneTimeoutMS,
 			},
 			LLM: LLMConfig{
-				Harness:   "antigravity",
-				Model:     "gemini-4-hydrogen",
-				Effort:    "low",
 				TimeoutMS: 4000,
 			},
 		},
@@ -196,11 +197,7 @@ func Default() *Config {
 					"system design", "migration", "performance", "profiling",
 					"memory leak", "distributed", "rfc", "breaking change", "incident",
 				},
-				Fallbacks: []Fallback{
-					{Harness: "claude-code", Model: "opus", Effort: "high"},
-					{Harness: "antigravity", Model: "gemini-4-neon", Effort: "high"},
-					{Harness: "antigravity", Model: "claude-opus-5-5", Effort: "high"},
-				},
+				Fallbacks: []Fallback{},
 			},
 			{
 				ID:          "everyday",
@@ -214,11 +211,7 @@ func Default() *Config {
 					"endpoint", "component", "unit test", "integration test",
 					"schema", "cli", "middleware", "cleanup",
 				},
-				Fallbacks: []Fallback{
-					{Harness: "claude-code", Model: "sonnet", Effort: "medium"},
-					{Harness: "antigravity", Model: "gemini-4-carbon", Effort: "medium"},
-					{Harness: "antigravity", Model: "claude-sonnet-5-5", Effort: "medium"},
-				},
+				Fallbacks: []Fallback{},
 			},
 			{
 				ID:          "quick",
@@ -232,10 +225,7 @@ func Default() *Config {
 					"readme", "format", "explain", "lookup",
 					"changelog", "docstring", "tldr", "grep",
 				},
-				Fallbacks: []Fallback{
-					{Harness: "antigravity", Model: "gemini-4-hydrogen", Effort: "low"},
-					{Harness: "claude-code", Model: "haiku", Effort: ""},
-				},
+				Fallbacks: []Fallback{},
 			},
 		},
 	}
@@ -342,8 +332,9 @@ func (c *Config) ValidateAndNormalize() error {
 
 		lane.Tags = normalizeStringSlice(lane.Tags, true)
 
-		if len(lane.Fallbacks) == 0 {
-			return fmt.Errorf("lane %q must define at least one fallback", lane.ID)
+		// An empty list is valid: no models have been chosen for this lane yet.
+		if lane.Fallbacks == nil {
+			lane.Fallbacks = []Fallback{}
 		}
 		for j := range lane.Fallbacks {
 			fb := &lane.Fallbacks[j]

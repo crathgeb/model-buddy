@@ -117,6 +117,7 @@
     refreshingAll: false,
     setupBusyHarnesses: new Set(),
     selectedLaneId: 'hard',
+    starterLanes: new Set(),
     addingLane: false,
     systemOne: { active: '', models: [] },
     sysOneBusy: new Map(),
@@ -338,42 +339,52 @@
     return laneId || 'unknown';
   }
 
-  function getDefaultFallbackForNewLane() {
-    const fallbacks = [];
-    const cc = getHarnessById('claude-code');
-    const agy = getHarnessById('antigravity');
+  // Models come only from discovery, observed usage or the user's config. Never
+  // name a model here: use the harness's own default, else the first it lists.
+  function getDefaultFallback(h) {
+    if (!h || !Array.isArray(h.models) || !h.models.length) return null;
+    const m = h.models.find(x => x.default) || h.models[0];
+    const effort = Array.isArray(m.efforts) && m.efforts.includes('medium') ? 'medium' : '';
+    return { harness: h.id, model: m.id, effort };
+  }
 
-    if (cc && Array.isArray(cc.models) && cc.models.length) {
-      const m = cc.models.find(x => x.id === 'sonnet') || cc.models[0];
-      const eff = m.efforts && m.efforts.includes('medium')
-        ? 'medium'
-        : (m.efforts && m.efforts[0]) || '';
-      fallbacks.push({ harness: cc.id, model: m.id, effort: eff });
-    }
-    if (agy && Array.isArray(agy.models) && agy.models.length) {
-      const m = agy.models.find(x => x.id === 'gemini-4-carbon') || agy.models[0];
-      const eff = m.efforts && m.efforts.includes('medium')
-        ? 'medium'
-        : (m.efforts && m.efforts[0]) || '';
-      fallbacks.push({ harness: agy.id, model: m.id, effort: eff });
-    }
-    if (fallbacks.length === 0) {
-      fallbacks.push({ harness: 'claude-code', model: 'sonnet', effort: 'medium' });
-    }
-    return fallbacks;
+  function getDefaultFallbackForNewLane() {
+    return state.harnesses.filter(h => isHarnessEnabled(h.id)).map(getDefaultFallback).filter(Boolean);
   }
 
   function getDefaultSingleFallback() {
-    const preferred = state.harnesses.find(h => isHarnessEnabled(h.id) && Array.isArray(h.models) && h.models.length)
-      || state.harnesses.find(h => Array.isArray(h.models) && h.models.length);
-    if (preferred) {
-      const m = preferred.models[0];
-      const eff = Array.isArray(m.efforts) && m.efforts.length
-        ? m.efforts[Math.min(1, m.efforts.length - 1)]
-        : '';
-      return { harness: preferred.id, model: m.id, effort: eff };
+    return getDefaultFallbackForNewLane()[0] || state.harnesses.map(getDefaultFallback).find(Boolean) || null;
+  }
+
+  function effortSummary(m) {
+    if (Array.isArray(m.efforts) && m.efforts.length) return m.efforts.join(' · ');
+    return m.efforts_unknown ? 'Effort levels unknown' : 'Fixed effort';
+  }
+
+  function setStarterLanes(ids) {
+    state.starterLanes = new Set(Array.isArray(ids) ? ids : []);
+  }
+
+  function isUneditedStarterLane(lane) {
+    if (!state.starterLanes.has(lane.id) || !state.savedConfigJson) return false;
+    const saved = JSON.parse(state.savedConfigJson).lanes.find(l => l.id === lane.id);
+    return Boolean(saved) && JSON.stringify(saved.fallbacks) === JSON.stringify(lane.fallbacks);
+  }
+
+  // Lanes without saved models follow discovery, so re-read them after a refresh.
+  async function reloadStarterLanes() {
+    if (state.dirty || !state.config) return;
+    if (!state.config.lanes.some(l => !(l.fallbacks || []).length || state.starterLanes.has(l.id))) return;
+    try {
+      const data = await apiFetch('/api/config');
+      if (state.dirty) return;
+      state.config = data.config;
+      state.savedConfigJson = JSON.stringify(state.config);
+      state.savedYaml = data.yaml || '';
+      setStarterLanes(data.starter_lanes);
+    } catch (_) {
+      // Keep the current lanes; the next refresh tries again.
     }
-    return { harness: 'antigravity', model: 'gemini-4-carbon', effort: 'medium' };
   }
 
   /* ===================================================================
@@ -638,8 +649,12 @@
         state.inflightCount = Number(qData.inflight_count || 0);
       } catch (_) {}
 
+      await reloadStarterLanes();
+
       if (!silentToast) {
-        showToast(`Refreshed live models & quota for ${updated.name}`);
+        const failed = (updated.warnings || []).some(w => w.includes('failed'));
+        if (failed) showToast(`Could not fully refresh ${updated.name}. See the warnings on its card.`, true);
+        else showToast(`Refreshed live models & quota for ${updated.name}`);
       }
       renderAll();
     } catch (err) {
@@ -661,7 +676,9 @@
     }
     try {
       await Promise.all(state.harnesses.map(h => refreshHarness(h.id, true)));
-      showToast('Refreshed live models & quota for all harnesses');
+      const failed = state.harnesses.filter(h => (h.warnings || []).some(w => w.includes('failed')));
+      if (failed.length) showToast(`Could not fully refresh ${failed.map(h => h.name).join(', ')}. See the warnings on each card.`, true);
+      else showToast('Refreshed live models & quota for all harnesses');
     } finally {
       state.refreshingAll = false;
       if (btn) {
@@ -881,6 +898,7 @@
       editedDescLanes.clear();
       state.savedConfigJson = JSON.stringify(state.config);
       state.savedYaml = data.yaml || '';
+      setStarterLanes(data.starter_lanes);
       syncDirty();
       renderAll();
       showToast(`Configuration saved to ${state.configPath}`);
@@ -978,7 +996,7 @@
               ? models.map(m => `
                   <div class="model-line">
                     <span style="font-weight:500;">${esc(m.label || m.id)}</span>
-                    <span class="model-efforts">${Array.isArray(m.efforts) && m.efforts.length ? esc(m.efforts.join(' · ')) : 'Fixed effort'}</span>
+                    <span class="model-efforts">${esc(effortSummary(m))}</span>
                   </div>
                 `).join('')
               : `<div class="model-empty">No models discovered yet. Click Refresh to query <span class="mono">${esc(h.discovery_cmd || h.id)}</span>.</div>`}
@@ -1043,7 +1061,7 @@
             ${modelsDrawerHtml}
             <div class="harness-footer">
               <button type="button" class="disclosure-btn" data-expand="${esc(h.id)}" aria-expanded="${isExpanded}">
-                <span class="num">${models.length} model${models.length === 1 ? '' : 's'} discovered</span>
+                <span class="num">${models.length} model${models.length === 1 ? '' : 's'} ${h.models_stale ? 'cached · stale' : 'discovered'}</span>
                 ${ICONS.chevronDown}
               </button>
               ${telemetryFooterHtml}
@@ -1234,13 +1252,17 @@
         modelList.unshift({
           id: fb.model,
           label: `${fb.model} (configured)`,
-          efforts: fb.effort ? [fb.effort] : []
+          efforts: [],
+          efforts_unknown: true
         });
       }
       const mObj = modelList.find(m => m.id === fb.model) || { efforts: [] };
       const efforts = Array.isArray(mObj.efforts) ? mObj.efforts.slice() : [];
-      if (fb.effort && efforts.length > 0 && !efforts.includes(fb.effort)) {
-        efforts.push(fb.effort);
+      if (fb.effort && !efforts.includes(fb.effort)) efforts.push(fb.effort);
+      const effortOptions = efforts.map(e => ({ value: e, label: `${e[0].toUpperCase() + e.slice(1)} effort` }));
+      if (!fb.effort || mObj.efforts_unknown) {
+        const noEffort = !mObj.efforts_unknown && efforts.length === 0;
+        effortOptions.unshift({ value: '', label: noEffort ? 'Fixed effort' : 'Default effort' });
       }
       const isFirst = idx === 0;
       const isLast = idx === lane.fallbacks.length - 1;
@@ -1255,10 +1277,8 @@
           <select class="select-clean" data-fbm="${idx}" aria-label="Fallback #${idx + 1} model">
             ${modelList.map(x => `<option value="${esc(x.id)}" ${x.id === fb.model ? 'selected' : ''}>${esc(x.label || x.id)}</option>`).join('')}
           </select>
-          <select class="select-clean" data-fbe="${idx}" aria-label="Fallback #${idx + 1} effort" ${efforts.length ? '' : 'disabled'}>
-            ${efforts.length
-              ? efforts.map(e => `<option value="${esc(e)}" ${e === fb.effort ? 'selected' : ''}>${esc(e[0].toUpperCase() + e.slice(1))} effort</option>`).join('')
-              : `<option value="">Fixed effort</option>`}
+          <select class="select-clean" data-fbe="${idx}" aria-label="Fallback #${idx + 1} effort" ${effortOptions.length > 1 ? '' : 'disabled'}>
+            ${effortOptions.map(o => `<option value="${esc(o.value)}" ${o.value === (fb.effort || '') ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
           </select>
           <div class="fb-btns">
             <button type="button" class="btn ghost icon-only" data-up="${idx}" ${isFirst ? 'disabled' : ''} title="Move up" aria-label="Move fallback #${idx + 1} up">${ICONS.chevronUp}</button>
@@ -1270,6 +1290,13 @@
         </div>
       `;
     }).join('');
+
+    let fallbackNotice = '';
+    if (lane.fallbacks.length === 0) {
+      fallbackNotice = `<div class="harness-warnings" style="margin-bottom:12px;"><div class="harness-warning-line">${ICONS.alert}<span>No models chosen, and none could be discovered. Check the Harnesses page, then add a fallback choice.</span></div></div>`;
+    } else if (isUneditedStarterLane(lane)) {
+      fallbackNotice = `<div class="harness-warnings" style="margin-bottom:12px;"><div class="harness-warning-line">${ICONS.alert}<span>Starting choices: each harness’s own default model. Pick the models you want for this lane. Saving keeps what is shown.</span></div></div>`;
+    }
 
     detail.innerHTML = `
       <div class="lane-editor-head">
@@ -1295,6 +1322,7 @@
       <div class="editor-section">
         <div class="section-label"><h3>Model fallback order</h3><span>Drag or use arrows to reorder</span></div>
         <p class="section-help">Tries <strong>#1</strong> first. If its harness is off or its quota pool is running hot, automatically steps down the list.</p>
+        ${fallbackNotice}
         <div class="fallback-cards" id="fbList">${fbCardsHtml}</div>
         <button type="button" class="btn ghost sm" id="addFbBtn" style="margin-top:12px;">${ICONS.plus}<span>Add fallback choice</span></button>
       </div>
@@ -1355,17 +1383,13 @@
     detail.querySelectorAll('[data-fbh]').forEach(s => {
       s.onchange = () => {
         const idx = Number(s.dataset.fbh);
-        const hObj = getHarnessById(s.value);
-        const firstModel = hObj && Array.isArray(hObj.models) && hObj.models.length ? hObj.models[0] : null;
-        if (firstModel) {
-          const eff = Array.isArray(firstModel.efforts) && firstModel.efforts.length
-            ? firstModel.efforts[Math.min(1, firstModel.efforts.length - 1)]
-            : '';
-          lane.fallbacks[idx] = { harness: s.value, model: firstModel.id, effort: eff };
+        const next = getDefaultFallback(getHarnessById(s.value));
+        if (next) {
+          lane.fallbacks[idx] = next;
+          markChanged();
         } else {
-          lane.fallbacks[idx] = { harness: s.value, model: lane.fallbacks[idx].model || 'default', effort: '' };
+          showToast(`No models discovered for ${getHarnessDisplayName(s.value)}. Refresh it on the Harnesses page.`, true);
         }
-        markChanged();
         renderLanes();
       };
     });
@@ -1378,7 +1402,7 @@
         const m = getModelMeta(fb.harness, fb.model);
         const efforts = m && Array.isArray(m.efforts) ? m.efforts : [];
         if (efforts.length === 0) fb.effort = '';
-        else if (!efforts.includes(fb.effort)) fb.effort = efforts[Math.min(1, efforts.length - 1)];
+        else if (!efforts.includes(fb.effort)) fb.effort = efforts.includes('medium') ? 'medium' : '';
         markChanged();
         renderLanes();
       };
@@ -1430,7 +1454,12 @@
     });
 
     document.getElementById('addFbBtn').onclick = () => {
-      lane.fallbacks.push(getDefaultSingleFallback());
+      const next = getDefaultSingleFallback();
+      if (!next) {
+        showToast('No models discovered yet. Refresh a harness on the Harnesses page.', true);
+        return;
+      }
+      lane.fallbacks.push(next);
       markChanged();
       renderLanes();
     };
@@ -1606,7 +1635,7 @@
     if (!state.config) return;
     const mode = (state.config.classifier && state.config.classifier.mode) || 'deterministic';
     const sysOneCfg = (state.config.classifier && state.config.classifier.system_one) || { active_model: '', endpoint: '', api_key_env: 'TYPESAFE_API_KEY' };
-    const llmCfg = (state.config.classifier && state.config.classifier.llm) || { harness: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low' };
+    const llmCfg = (state.config.classifier && state.config.classifier.llm) || { harness: '', model: '', effort: '' };
 
     const sysModels = (state.systemOne && Array.isArray(state.systemOne.models) && state.systemOne.models.length > 0)
       ? state.systemOne.models
@@ -1655,7 +1684,7 @@
         efforts: llmCfg.effort ? [llmCfg.effort] : []
       });
     }
-    const activeLlm = llmOptions.find(o => o.key === currentLlmKey) || llmOptions[0];
+    const activeLlm = llmOptions.find(o => o.key === currentLlmKey) || null;
 
     const totalTags = (state.config.lanes || []).reduce((acc, l) => acc + (Array.isArray(l.tags) ? l.tags.length : 0), 0);
 
@@ -1687,7 +1716,7 @@
         rule: 'No extra local downloads needed—reuses a fast model already discovered on your Harnesses page.',
         speed: '~1–2 s',
         cost: 'Uses harness quota',
-        statusColor: 'var(--agy)',
+        statusColor: activeLlm ? 'var(--agy)' : 'var(--warn)',
         statusText: activeLlm ? activeLlm.short : 'Select model'
       }
     ];
@@ -1801,6 +1830,7 @@
               <div style="font-size:12.5px; color:var(--text-2);">Pick a low-latency model from one of your discovered harnesses (${Number(llmCfg.timeout_ms || 4000)}ms timeout).</div>
             </div>
             <select class="select-clean" id="llmSelect" style="width:280px;" aria-label="Harness LLM classifier model">
+              ${activeLlm ? '' : `<option value="" selected disabled>${llmOptions.length ? 'Choose a model' : 'No models discovered'}</option>`}
               ${llmOptions.map(o => `<option value="${esc(o.key)}" ${o.key === currentLlmKey ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
             </select>
           </div>
@@ -1866,7 +1896,7 @@
             ...llmCfg,
             harness: picked.harness,
             model: picked.model,
-            effort: picked.efforts.includes('low') ? 'low' : (picked.efforts[0] || '')
+            effort: picked.efforts.includes('low') ? 'low' : ''
           };
           markChanged();
           renderClassifier();
@@ -2947,6 +2977,9 @@
     } else if (phase === 'waiting') {
       title.textContent = `v${latest} available`;
       action.textContent = 'Waiting for restart…';
+    } else if (phase === 'restart') {
+      title.textContent = `v${latest} installed`;
+      action.textContent = 'Restart';
     } else if (phase === 'ready') {
       title.textContent = `v${latest} ready`;
     } else if (phase === 'error') {
@@ -2966,6 +2999,7 @@
     try {
       const info = await apiFetch('/api/update');
       if (!info || info.update_available !== true || !isSemver(info.latest_version)) return;
+      if (updateState.phase !== 'idle') return;
       updateState.latest = info.latest_version;
       setUpdateCard('available', { releaseUrl: info.release_url });
     } catch (_) {
@@ -2976,7 +3010,18 @@
   async function loadVersion() {
     try {
       const info = await apiFetch('/api/version');
-      if (info) renderVersionLabel(info.version);
+      if (!info) return;
+      renderVersionLabel(info.version);
+      const phase = updateState.phase;
+      if (info.restart_required === true && ['idle', 'available', 'restart'].includes(phase)) {
+        updateState.latest = info.installed_version;
+        setUpdateCard('restart', {
+          message: `This server still runs v${updateState.current}, so it may show outdated data.`,
+          releaseUrl: `${RELEASE_TAG_BASE}v${info.installed_version}`
+        });
+      } else if (phase === 'restart') {
+        setUpdateCard('ready', { message: 'Reload when ready. Unsaved edits are kept until you do.' });
+      }
     } catch (_) {
       // Version label is optional.
     }
@@ -3029,14 +3074,17 @@
     const reload = document.getElementById('updateReloadBtn');
     if (action) action.addEventListener('click', startUpdate);
     if (reload) reload.addEventListener('click', () => window.location.reload());
+    // The binary may be upgraded while this tab stays open.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') loadVersion();
+    });
   }
 
   async function init() {
     initTheme();
     wireEvents();
     wireUpdateCard();
-    loadVersion();
-    checkForUpdate();
+    loadVersion().then(checkForUpdate);
     renderHarnesses();
 
     try {
@@ -3052,6 +3100,7 @@
       state.configPath = cfgData.config_path || state.configPath;
       state.savedConfigJson = JSON.stringify(state.config);
       state.savedYaml = cfgData.yaml || '';
+      setStarterLanes(cfgData.starter_lanes);
       state.harnesses = Array.isArray(hData.harnesses) ? hData.harnesses : [];
       state.quotaPools = Array.isArray(qData.pools) ? qData.pools : [];
       state.inflightCount = Number(qData.inflight_count || 0);
