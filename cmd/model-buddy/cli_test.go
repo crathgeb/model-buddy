@@ -728,9 +728,9 @@ func TestCLIVersionCommandAndFlags(t *testing.T) {
 		readBuildInfo = origReadBuildInfo
 	})
 
-	// 1. Default built-in version must be 0.2.0, and help lists `model-buddy version [--json]`.
-	if origVersion != "0.2.0" {
-		t.Fatalf("default package version = %q, want 0.2.0", origVersion)
+	// 1. Default built-in version must be 0.3.0, and help lists `model-buddy version [--json]`.
+	if origVersion != "0.3.0" {
+		t.Fatalf("default package version = %q, want 0.3.0", origVersion)
 	}
 	var stdout, stderr bytes.Buffer
 	if code := runCLI([]string{"help"}, strings.NewReader(""), &stdout, &stderr, deps); code != exitOK || !strings.Contains(stdout.String(), "model-buddy version [--json]") {
@@ -738,7 +738,7 @@ func TestCLIVersionCommandAndFlags(t *testing.T) {
 	}
 
 	// 2. Without ldflags commit/buildDate or vcs.revision: plain output and omitempty JSON.
-	version = "0.2.0"
+	version = "0.3.0"
 	commit = ""
 	buildDate = ""
 	readBuildInfo = func() (*debug.BuildInfo, bool) { return nil, false }
@@ -747,8 +747,8 @@ func TestCLIVersionCommandAndFlags(t *testing.T) {
 		stdout.Reset()
 		stderr.Reset()
 		code := runCLI(args, strings.NewReader(""), &stdout, &stderr, deps)
-		if code != exitOK || stdout.String() != "model-buddy 0.2.0\n" {
-			t.Fatalf("args %v code=%d out=%q stderr=%q, want %q", args, code, stdout.String(), stderr.String(), "model-buddy 0.2.0\n")
+		if code != exitOK || stdout.String() != "model-buddy 0.3.0\n" {
+			t.Fatalf("args %v code=%d out=%q stderr=%q, want %q", args, code, stdout.String(), stderr.String(), "model-buddy 0.3.0\n")
 		}
 	}
 
@@ -761,8 +761,8 @@ func TestCLIVersionCommandAndFlags(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &plainMap); err != nil {
 		t.Fatalf("unmarshal version --json: %v", err)
 	}
-	if plainMap["version"] != "0.2.0" {
-		t.Fatalf("json version = %v, want 0.2.0", plainMap["version"])
+	if plainMap["version"] != "0.3.0" {
+		t.Fatalf("json version = %v, want 0.3.0", plainMap["version"])
 	}
 	if _, hasCommit := plainMap["commit"]; hasCommit {
 		t.Fatalf("expected empty commit to be omitted in JSON, got %v", plainMap)
@@ -784,7 +784,7 @@ func TestCLIVersionCommandAndFlags(t *testing.T) {
 		stdout.Reset()
 		stderr.Reset()
 		code := runCLI(args, strings.NewReader(""), &stdout, &stderr, deps)
-		if code != exitOK || stdout.String() != "model-buddy 0.2.0 (2f71d69)\n" {
+		if code != exitOK || stdout.String() != "model-buddy 0.3.0 (2f71d69)\n" {
 			t.Fatalf("args %v with vcs.revision fallback code=%d out=%q", args, code, stdout.String())
 		}
 	}
@@ -794,7 +794,7 @@ func TestCLIVersionCommandAndFlags(t *testing.T) {
 	buildDate = "2026-12-19T14:40:00Z"
 	stdout.Reset()
 	stderr.Reset()
-	if code := runCLI([]string{"--version"}, strings.NewReader(""), &stdout, &stderr, deps); code != exitOK || stdout.String() != "model-buddy 0.2.0 (abc1234)\n" {
+	if code := runCLI([]string{"--version"}, strings.NewReader(""), &stdout, &stderr, deps); code != exitOK || stdout.String() != "model-buddy 0.3.0 (abc1234)\n" {
 		t.Fatalf("--version with ldflags commit code=%d out=%q", code, stdout.String())
 	}
 	stdout.Reset()
@@ -806,7 +806,7 @@ func TestCLIVersionCommandAndFlags(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &fullOut); err != nil {
 		t.Fatalf("unmarshal full version --json: %v", err)
 	}
-	if fullOut.Version != "0.2.0" || fullOut.Commit != "abc1234" || fullOut.BuildDate != "2026-12-19T14:40:00Z" {
+	if fullOut.Version != "0.3.0" || fullOut.Commit != "abc1234" || fullOut.BuildDate != "2026-12-19T14:40:00Z" {
 		t.Fatalf("unexpected version --json output: %+v", fullOut)
 	}
 

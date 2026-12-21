@@ -618,7 +618,7 @@ func (cl *codexStdioClient) handshake() error {
 		Params: map[string]any{
 			"clientInfo": map[string]string{
 				"name":    "model-buddy",
-				"version": "0.2.0",
+				"version": "0.3.0",
 			},
 		},
 	}
