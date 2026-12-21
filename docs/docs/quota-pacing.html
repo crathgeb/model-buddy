@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quota Pacing &amp; Reservations | model-buddy Docs</title>
+<meta name="description" content="Quota pacing thresholds, pool levels, the spread, smart, and quality policy table, forced fallback, and in-flight reservations.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-icon-dark.svg">
+<script>try{if(localStorage.getItem('model-buddy-docs-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<header class="docs-header">
+  <div class="docs-header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand-link" href="../index.html">
+        <img src="../assets/logo-icon-dark.svg" data-theme-logo alt="" width="28" height="28">
+        <span>model-buddy</span>
+      </a>
+      <a class="docs-pill" href="index.html">Docs</a>
+    </div>
+    <div class="header-spacer"></div>
+    <button type="button" class="search-trigger" id="search-trigger" aria-label="Search documentation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="search-label">Search docs…</span>
+      <span class="kbd">⌘K</span>
+    </button>
+    <nav class="header-nav" aria-label="Top navigation">
+      <a href="../index.html" class="nav-hide-md">Home</a>
+      <a href="cli.html" class="nav-hide-sm">CLI</a>
+      <a href="configuration.html" class="nav-hide-md">Config</a>
+      <a href="https://github.com/crathgeb/model-buddy" class="nav-gh">GitHub</a>
+    </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+<div class="docs-layout">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-mobile-head">
+      <span>Documentation</span>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Getting Started</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Architecture</a></li>
+        <li><a href="quickstart.html">Installation &amp; Quickstart</a></li>
+        <li><a href="agent-integration.html">Agent Plugin &amp; Skills</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Core Concepts</div>
+      <ul class="nav-list">
+        <li><a href="harnesses.html">Harnesses &amp; Discovery</a></li>
+        <li><a href="routing-lanes.html">Routing Lanes</a></li>
+        <li><a href="quota-pacing.html" aria-current="page">Quota Pacing &amp; Reservations</a></li>
+        <li><a href="classifiers.html">Classifiers</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Reference</div>
+      <ul class="nav-list">
+        <li><a href="cli.html">CLI Reference</a></li>
+        <li><a href="configuration.html">Configuration</a></li>
+        <li><a href="web-ui.html">Web UI &amp; Local HTTP API</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting &amp; FAQ</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="docs-main" id="main-content">
+    <article class="docs-article">
+      <div class="breadcrumb">Core Concepts</div>
+      <h1>Quota Pacing &amp; Reservations</h1>
+      <p class="lede"><code>pick</code> compares weekly quota used with how much of the 7-day window has passed, guards the 5-hour burst limit, and uses short reservations so parallel sub-agents spread out.</p>
+
+      <figure class="doc-figure">
+        <img src="../screenshots/quota-policy.png" width="2960" height="1800" alt="Quota Policy page in model-buddy Web UI comparing Spread Load, Smart Pace, and Quality First policies with aligned 0% to 100% pacing zone bars.">
+        <figcaption><strong>Quota Policy in <code>model-buddy ui</code>:</strong> Pick <em>Spread Load</em> (<code>spread</code>), <em>Smart Pace</em> (<code>smart</code>, recommended), and <em>Quality First</em> (<code>quality</code>).</figcaption>
+      </figure>
+      <h2 id="option-c-constants">Pacing thresholds</h2>
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr><th>Setting</th><th>Value</th><th>Meaning</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Weekly window</td><td><code>7d</code></td><td>Minimum elapsed fraction <code>0.08</code> (~13.4h) stops early-week spikes</td></tr>
+            <tr><td>Hot pace</td><td><code>1.15</code></td><td><code>effective_used / elapsed_frac</code> above this is ahead of pace</td></tr>
+            <tr><td>Smart reserve</td><td><code>75%</code> weekly</td><td>While hot, <code>smart</code> and <code>spread</code> hold back</td></tr>
+            <tr><td>Quality cap</td><td><code>90%</code> weekly</td><td><code>quality</code> steps down from <code>reserve</code></td></tr>
+            <tr><td>Hard block</td><td><code>95%</code> weekly, <code>90%</code> burst</td><td>All policies, even with <code>--critical</code></td></tr>
+            <tr><td>Burst warning</td><td><code>75%</code> of 5h</td><td>Marks a pool <code>hot</code></td></tr>
+            <tr><td>Expiring</td><td><code>24h</code></td><td>Use-it-or-lose-it window before reset</td></tr>
+            <tr><td>Reservation weight</td><td><code>1.5%</code> weekly, <code>4.0%</code> burst</td><td>Added per active reservation</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="pool-evaluation-formula">Pool levels</h2>
+      <p>Windows past <code>weekly_reset_at</code> or <code>burst_5h_reset_at</code> reset to <code>0%</code>. With <code>n</code> active reservations:</p>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">formula</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code>effWeekly   = clamp(weekly_used_pct + n * 1.5, 0, 100)
+effBurst    = clamp(burst_5h_pct    + n * 4.0, 0, 100)
+daysLeft    = max(0, weekly_reset_at - now) / 24h          <span class="c-cmt"># 7.0 if weekly_reset_at is nil</span>
+elapsedFrac = clamp((7d - rem) / 7d, 0.08, 1.0)            <span class="c-cmt"># 0.08 if weekly_reset_at is nil</span>
+pace        = effWeekly == 0 ? 0.0 : (effWeekly / 100) / elapsedFrac</code></pre>
+      </div>
+      <p>The first matching level wins:</p>
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr><th>#</th><th>Level</th><th>Condition</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td><span class="badge badge-bad">blocked</span></td><td><code>effWeekly &gt;= 95%</code> or <code>effBurst &gt;= 90%</code></td></tr>
+            <tr><td>2</td><td><span class="badge badge-ok">expiring</span></td><td><code>daysLeft &lt;= 1.0</code> and <code>pace &lt;= 1.0</code></td></tr>
+            <tr><td>3</td><td><span class="badge badge-bad">reserve</span></td><td><code>effWeekly &gt;= 75%</code> and <code>pace &gt; 1.15</code></td></tr>
+            <tr><td>4</td><td><span class="badge badge-warn">hot</span></td><td><code>pace &gt; 1.15</code> or <code>effBurst &gt;= 75%</code></td></tr>
+            <tr><td>5</td><td><span class="badge badge-ok">cool</span></td><td>Otherwise</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="should-skip-truth-table">Policy truth table</h2>
+      <p>Level, <code>quota_policy</code>, and <code>--critical</code> decide whether a candidate is skipped:</p>
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr><th>Level</th><th><code>spread</code></th><th><code>smart</code> (default)</th><th><code>quality</code></th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="badge badge-bad">blocked</span></td><td colspan="3">Skip always, even with <code>--critical</code></td></tr>
+            <tr><td><span class="badge badge-bad">reserve</span></td><td>Skip; allow if <code>--critical</code></td><td>Skip; allow if <code>--critical</code></td><td>Skip if <code>effWeekly &gt;= 90%</code>, else allow</td></tr>
+            <tr><td><span class="badge badge-warn">hot</span></td><td>Skip; allow if <code>--critical</code></td><td>Allow</td><td>Allow</td></tr>
+            <tr><td>expiring, cool</td><td colspan="3">Allow</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A pool with <code>source == "none"</code> or <code>stale == true</code> is never skipped, and the result carries a warning.</p>
+
+      <h2 id="forced-fallback">Forced fallback and no_eligible_fallback</h2>
+      <p>If every eligible candidate was skipped only for quota pressure, <code>pick</code> returns the first one with <code>forced_fallback: true</code> (exit <code>0</code>). It never overrides disabled harnesses, filters, or drift skips: if nothing is eligible before quota checks, it returns <code>no_eligible_fallback</code> and exits <code>3</code>.</p>
+
+      <h2 id="inflight-reservations">In-flight reservations</h2>
+      <p>Telemetry lags dispatches, so parallel sub-agents can pick the same pool. <code>--reserve</code> records a short entry in <code>~/.local/state/model-buddy/inflight.json</code>, guarded by a file lock on <code>inflight.lock</code>. Later picks spill to fallbacks as effective usage rises. Default TTLs: <code>hard</code> <code>15m</code>, <code>everyday</code> <code>8m</code>, <code>quick</code> <code>2m</code>, custom lanes and <code>record</code> <code>10m</code>. Override with <code>lane.reserve_ttl</code> or <code>--ttl &lt;dur&gt;</code>.</p>
+
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-cmt"># Reserve during pick, with a custom TTL</span>
+<span class="c-p">$ </span>model-buddy pick --prompt "Audit auth middleware" --reserve --ttl 12m --json
+
+<span class="c-cmt"># Record a reservation outside pick</span>
+<span class="c-p">$ </span>model-buddy record --harness claude-code --pool claude-main --ttl 10m --json
+
+<span class="c-cmt"># Release early when the sub-agent finishes (idempotent, always exits 0)</span>
+<span class="c-p">$ </span>model-buddy release res_01jfa9w2k8x7b3q4m5n6p7r8s9</code></pre>
+      </div>
+
+      <div class="callout note">
+        <div class="callout-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7h.01"/></svg>
+        </div>
+        <div class="callout-body">
+          <div class="callout-title">Fresh snapshots do not clear reservations</div>
+          <p>A refresh often lands just after <code>pick --reserve</code>, before the sub-agent sends a request. Every unexpired reservation counts regardless of <code>fetched_at</code>, until <code>model-buddy release &lt;id&gt;</code> or TTL expiry.</p>
+        </div>
+      </div>
+
+      <nav class="pager" aria-label="Page navigation">
+        <a class="pager-link prev" href="routing-lanes.html">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">← Routing Lanes</span>
+        </a>
+        <a class="pager-link next" href="classifiers.html">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">Classifiers →</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>model-buddy · MIT license</span>
+        <div class="docs-footer-links">
+          <a href="../index.html">Home</a>
+          <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+          <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+          <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+          <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+        </div>
+      </footer>
+    </article>
+  </main>
+
+  <aside class="docs-toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <ul class="toc-list" id="toc-list"></ul>
+  </aside>
+</div>
+
+<script src="assets/search-index.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>

@@ -151,7 +151,8 @@ footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 }
 @media (max-width: 760px) {
   body { font-size: 16px; }
-  nav a:not(.gh) { display: none; }
+  nav { gap: 12px; }
+  nav a:not(.gh):not(.docs-link) { display: none; }
   section { padding: 56px 0; }
   .hero { padding-top: 40px; }
   .lede { font-size: 17px; }
@@ -170,7 +171,7 @@ footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
   <div class="wrap">
     <a class="brand" href="#top"><img src="assets/logo-icon-dark.svg" alt="" width="30" height="30"><span>model-buddy</span></a>
     <nav aria-label="Primary">
-      <a href="#ui">Web UI</a><a href="#how">How it works</a><a href="#try">Try it</a><a href="#start">Quick start</a><a href="#faq">FAQ</a>
+      <a href="#ui">Web UI</a><a href="#how">How it works</a><a href="#try">Try it</a><a href="#start">Quick start</a><a href="#faq">FAQ</a><a class="docs-link" href="docs/">Docs</a>
       <a class="gh" href="https://github.com/crathgeb/model-buddy">GitHub</a>
     </nav>
   </div>
@@ -185,6 +186,7 @@ footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
     <p class="lede">model-buddy picks the best <code>(harness, model, effort)</code> across Claude Code, Antigravity, Codex CLI and your own custom harnesses, using your routing lanes and live weekly and 5-hour subscription limits. It answers in under 5ms from the CLI, or you can configure everything in the built-in Web UI.</p>
     <div class="ctas">
       <a class="btn primary" href="#start">Quick start</a>
+      <a class="btn ghost" href="docs/">Documentation</a>
       <a class="btn ghost" href="https://github.com/crathgeb/model-buddy">View on GitHub</a>
     </div>
     <div class="cmd install"><pre><span class="p">$ </span><span class="t">curl -fsSL https://raw.githubusercontent.com/crathgeb/model-buddy/main/scripts/install.sh | sh</span></pre><button class="copy" type="button" aria-label="Copy install command">Copy</button></div>
@@ -315,6 +317,7 @@ footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
   <div class="wrap">
     <span>model-buddy · MIT license · independent open-source project</span>
     <span class="right">
+      <a href="docs/">Documentation</a>
       <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
       <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
       <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harnesses &amp; Discovery | model-buddy Docs</title>
+<meta name="description" content="How model-buddy finds models and reads quota from Claude Code, Antigravity, Codex CLI, and custom shell harnesses, and how it caches the results.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-icon-dark.svg">
+<script>try{if(localStorage.getItem('model-buddy-docs-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<header class="docs-header">
+  <div class="docs-header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand-link" href="../index.html">
+        <img src="../assets/logo-icon-dark.svg" data-theme-logo alt="" width="28" height="28">
+        <span>model-buddy</span>
+      </a>
+      <a class="docs-pill" href="index.html">Docs</a>
+    </div>
+    <div class="header-spacer"></div>
+    <button type="button" class="search-trigger" id="search-trigger" aria-label="Search documentation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="search-label">Search docs…</span>
+      <span class="kbd">⌘K</span>
+    </button>
+    <nav class="header-nav" aria-label="Top navigation">
+      <a href="../index.html" class="nav-hide-md">Home</a>
+      <a href="cli.html" class="nav-hide-sm">CLI</a>
+      <a href="configuration.html" class="nav-hide-md">Config</a>
+      <a href="https://github.com/crathgeb/model-buddy" class="nav-gh">GitHub</a>
+    </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+<div class="docs-layout">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-mobile-head">
+      <span>Documentation</span>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Getting Started</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Architecture</a></li>
+        <li><a href="quickstart.html">Installation &amp; Quickstart</a></li>
+        <li><a href="agent-integration.html">Agent Plugin &amp; Skills</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Core Concepts</div>
+      <ul class="nav-list">
+        <li><a href="harnesses.html" aria-current="page">Harnesses &amp; Discovery</a></li>
+        <li><a href="routing-lanes.html">Routing Lanes</a></li>
+        <li><a href="quota-pacing.html">Quota Pacing &amp; Reservations</a></li>
+        <li><a href="classifiers.html">Classifiers</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Reference</div>
+      <ul class="nav-list">
+        <li><a href="cli.html">CLI Reference</a></li>
+        <li><a href="configuration.html">Configuration</a></li>
+        <li><a href="web-ui.html">Web UI &amp; Local HTTP API</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting &amp; FAQ</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="docs-main" id="main-content">
+    <article class="docs-article">
+      <div class="breadcrumb">Core Concepts</div>
+      <h1>Harnesses &amp; Discovery</h1>
+      <p class="lede">A harness is a CLI that <code>model-buddy</code> asks for models and quota readings. Claude Code, Antigravity, and Codex CLI are built in. Anything else can be a custom shell adapter.</p>
+
+      <figure class="doc-figure">
+        <img src="../screenshots/harnesses.png" width="2960" height="1800" alt="Harnesses page in model-buddy Web UI displaying live weekly and 5-hour burst quota pools, discovered model drawers, and telemetry status for Claude Code, Antigravity, and Codex CLI.">
+        <figcaption><strong>Harnesses overview in <code>model-buddy ui</code>:</strong> Quota pools, discovered models, and telemetry setup.</figcaption>
+      </figure>
+      <h2 id="adapter-overview">Built-in and custom adapters</h2>
+      <p><code>claude-code</code> and <code>antigravity</code> are enabled by default. Enable <code>codex</code> with <code>codex: &#123; enabled: true &#125;</code> in <code>config.yaml</code> or in the Web UI. Other tools use <code>type: custom</code>.</p>
+
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr><th>ID</th><th>Binary</th><th>Quota from</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>claude-code</code></td><td><code>claude</code></td><td><code>statusLine</code> shim</td></tr>
+            <tr><td><code>antigravity</code></td><td><code>agy</code></td><td><code>agy usage --json</code></td></tr>
+            <tr><td><code>codex</code></td><td><code>codex</code></td><td><code>account/rateLimits/read</code></td></tr>
+            <tr><td><code>&lt;custom-id&gt;</code></td><td>configurable</td><td><code>usage_cmd</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="claude-code">Claude Code</h2>
+      <h3 id="claude-discovery">Model discovery</h3>
+      <p><code>model-buddy</code> reads (never writes) the catalog at <code>~/.claude/cache/model-catalog/&lt;organizationUuid&gt;-&lt;sha256(accountUuid)[:12]&gt;-cc.json</code>, matching <code>oauthAccount</code> in <code>~/.claude.json</code>. Another account's catalog is never used; if the account changed or several files match, you get saved or observed models and a warning.</p>
+      <p>Effort levels come from <code>runtime.effort_levels</code> (aliases resolved via <code>provider_alias_targets</code>); <code>thinking.type: "none"</code> means no effort setting, anything else missing stays unknown. The default is <code>catalog.state.model</code> unless <code>model</code> in <code>~/.claude/settings.json</code> overrides it. Observed models and <code>extra_models</code> are appended.</p>
+
+      <h3 id="claude-telemetry">Telemetry shim</h3>
+      <p>The shim reads <code>rate_limits.five_hour</code> and <code>rate_limits.seven_day</code> from your <code>statusLine.command</code> input without breaking it:</p>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>model-buddy setup claude-code              <span class="c-cmt"># install, chaining any existing statusLine</span>
+<span class="c-p">$ </span>model-buddy setup claude-code --uninstall  <span class="c-cmt"># restore the original</span></code></pre>
+      </div>
+      <p>Setup backs up <code>~/.claude/settings.json</code> to <code>settings.json.model-buddy.bak</code> once, then rewrites it atomically (<code>0600</code>). An existing command is saved to <code>~/.local/state/model-buddy/shims/claude-statusline-upstream.txt</code>. The <code>claude-statusline.sh</code> script (<code>0755</code>, same directory) feeds <code>model-buddy _shim claude-statusline</code> (updating <code>usage/claude-code.json</code>), then runs your original command.</p>
+      <p>A past <code>resets_at</code> counts as <code>0%</code>. Snapshots over 6 hours old get <code>stale: true</code> and are allowed with a warning. Until the first reading (<code>source: "none"</code>), the Harnesses page polls every <code>3s</code>.</p>
+
+      <h2 id="antigravity">Antigravity</h2>
+      <p><code>agy</code> runs with a 10-second timeout. In <code>agy models</code>, effort-suffixed IDs (<code>-low</code>, <code>-medium</code>, <code>-high</code>, <code>-xhigh</code>, <code>-max</code>) are grouped under one model; the command gets <code>--model &lt;raw-id&gt;</code>. In <code>agy usage --json</code>, <code>gemini-*</code> buckets become pool <code>agy-gemini</code>, <code>3p-*</code> becomes <code>agy-claude</code>, and other groups become <code>agy-&lt;slug&gt;</code>. Used % is <code>clamp((1 - remaining_fraction) * 100, 0, 100)</code>.</p>
+
+      <h2 id="codex">Codex CLI</h2>
+      <p><code>model/list</code> pages via <code>result.nextCursor</code>, skips <code>hidden: true</code>, and assigns pool <code>codex-main</code>. In <code>account/rateLimits/read</code>, <code>windowDurationMins</code> under <code>1440</code> is the 5-hour burst, otherwise weekly. If the call fails, it tries in order:</p>
+      <ol>
+        <li>The newest <code>rate_limits</code> record in the 25 latest <code>~/.codex/sessions/**/*.jsonl</code> files (<code>source: "codex-jsonl"</code>, stale after 6h).</li>
+        <li>The stale <code>usage/codex.json</code>, with a warning.</li>
+        <li><code>source: "none"</code>, <code>stale: true</code>, and a warning pointing to <code>model-buddy setup codex</code>.</li>
+      </ol>
+
+      <h2 id="custom-harness">Custom shell harness</h2>
+      <p>Add <code>type: custom</code> under <code>harnesses</code> in <code>~/.config/model-buddy/config.yaml</code>. <code>discover_cmd</code> and <code>usage_cmd</code> run via <code>sh -c</code> and stop after <code>timeout_ms</code> (default <code>10000</code>). <code>usage_cmd</code> may print a <code>pools</code> wrapper, an array, or one pool object.</p>
+
+      <div class="tabs-box" data-tabs>
+        <div class="tabs-bar" role="tablist" aria-label="Custom harness configuration and schemas">
+          <button type="button" class="tab-btn" role="tab" aria-selected="true" tabindex="0">config.yaml</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1">discover_cmd JSON</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1">usage_cmd JSON</button>
+        </div>
+        <div class="tab-panel" role="tabpanel">
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">yaml</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-key">harnesses</span>:
+  <span class="c-key">my-cli</span>:
+    <span class="c-key">enabled</span>: <span class="c-bool">true</span>
+    <span class="c-key">type</span>: <span class="c-str">custom</span>
+    <span class="c-key">binary</span>: <span class="c-str">my-cli</span>
+    <span class="c-key">discover_cmd</span>: <span class="c-str">"my-cli models --json"</span>
+    <span class="c-key">usage_cmd</span>: <span class="c-str">"my-cli usage --json"</span>
+    <span class="c-key">timeout_ms</span>: <span class="c-num">10000</span>
+    <span class="c-key">model_flag</span>: <span class="c-str">"--model"</span>
+    <span class="c-key">effort_flag</span>: <span class="c-str">"--effort"</span>
+    <span class="c-key">default_pool</span>: <span class="c-str">"my-cli-main"</span></code></pre>
+          </div>
+        </div>
+        <div class="tab-panel" role="tabpanel" hidden>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">json</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code>{
+  <span class="c-key">"models"</span>: [
+    { <span class="c-key">"id"</span>: <span class="c-str">"&lt;model-id&gt;"</span>, <span class="c-key">"label"</span>: <span class="c-str">"Primary Model"</span>, <span class="c-key">"pool_id"</span>: <span class="c-str">"my-cli-main"</span>,
+      <span class="c-key">"efforts"</span>: [<span class="c-str">"low"</span>, <span class="c-str">"high"</span>], <span class="c-key">"default"</span>: <span class="c-bool">true</span> }
+  ],
+  <span class="c-key">"pools"</span>: [{ <span class="c-key">"id"</span>: <span class="c-str">"my-cli-main"</span>, <span class="c-key">"label"</span>: <span class="c-str">"My CLI Pool"</span> }]
+}</code></pre>
+          </div>
+        </div>
+        <div class="tab-panel" role="tabpanel" hidden>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">json</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code>{
+  <span class="c-key">"pools"</span>: [{
+    <span class="c-key">"pool_id"</span>: <span class="c-str">"my-cli-main"</span>, <span class="c-key">"pool_label"</span>: <span class="c-str">"My CLI Pool"</span>,
+    <span class="c-key">"weekly_used_pct"</span>: <span class="c-num">42.5</span>, <span class="c-key">"weekly_reset_at"</span>: <span class="c-str">"2026-12-28T00:00:00Z"</span>,
+    <span class="c-key">"burst_5h_pct"</span>: <span class="c-num">15.0</span>, <span class="c-key">"burst_5h_reset_at"</span>: <span class="c-str">"2026-12-21T19:00:00Z"</span>
+  }]
+}</code></pre>
+          </div>
+        </div>
+      </div>
+
+      <h2 id="catalog-caching-and-drift">Caching and model drift</h2>
+            <h3 id="usage-cache">Quota readings: 60s fresh, 30m background refresh</h3>
+      <p>Antigravity, Codex, and custom harnesses cache snapshots in <code>~/.local/state/model-buddy/usage/&lt;harness&gt;.json</code>.</p>
+      <ul>
+        <li><strong>Up to 60s:</strong> served from cache.</li>
+        <li><strong>60s to 30m:</strong> served at once (under 5ms) while a detached <code>model-buddy _refresh --harness &lt;id&gt;</code> runs.</li>
+        <li><strong>Over 30m or missing:</strong> <code>pick</code> locks <code>refresh-&lt;harness&gt;.lock</code>, re-checks, and refreshes first.</li>
+      </ul>
+      <p>Concurrent <code>_refresh</code> workers use a non-blocking lock, so only one runs. Custom harnesses use only the 60s window.</p>
+
+      <h3 id="model-catalog-cache">Model lists: 1 hour fresh, 7 days stale</h3>
+      <p>Discovered catalogs (without <code>extra_models</code>) are saved to <code>~/.local/state/model-buddy/models/&lt;harness&gt;.json</code> with a <code>format_version</code>. After <code>1h</code>, <code>status</code> and the Web UI rediscover within 5s; <code>pick</code> refreshes asynchronously via <code>_refresh</code>. After <code>7d</code> it is flagged stale. If discovery fails you get, with a warning, the saved catalog (<code>stale: true</code>), else observed models plus <code>extra_models</code>, else an empty list (<a href="index.html">why</a>).</p>
+
+      <h3 id="drift-validation">Drift validation and extra_models</h3>
+      <p>With a complete discovered catalog, <code>pick</code> checks each lane fallback against it and <code>harnesses.&lt;id&gt;.extra_models</code>. Missing or renamed models are skipped, listed in <code>skipped[]</code>, and add a non-fatal <code>warnings[]</code> entry. Without a complete catalog, validation is off. Put preview or alias IDs in <code>extra_models</code> to pass.</p>
+
+      <nav class="pager" aria-label="Page navigation">
+        <a class="pager-link prev" href="agent-integration.html">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">← Agent Plugin &amp; Skills</span>
+        </a>
+        <a class="pager-link next" href="routing-lanes.html">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">Routing Lanes →</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>model-buddy · MIT license</span>
+        <div class="docs-footer-links">
+          <a href="../index.html">Home</a>
+          <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+          <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+          <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+          <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+        </div>
+      </footer>
+    </article>
+  </main>
+
+  <aside class="docs-toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <ul class="toc-list" id="toc-list"></ul>
+  </aside>
+</div>
+
+<script src="assets/search-index.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>

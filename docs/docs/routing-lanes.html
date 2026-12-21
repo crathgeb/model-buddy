@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Routing Lanes | model-buddy Docs</title>
+<meta name="description" content="Built-in and custom routing lanes: tags, starter lanes, fallback ladders, --lane matching, and --harness and --exclude filters.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-icon-dark.svg">
+<script>try{if(localStorage.getItem('model-buddy-docs-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<header class="docs-header">
+  <div class="docs-header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand-link" href="../index.html">
+        <img src="../assets/logo-icon-dark.svg" data-theme-logo alt="" width="28" height="28">
+        <span>model-buddy</span>
+      </a>
+      <a class="docs-pill" href="index.html">Docs</a>
+    </div>
+    <div class="header-spacer"></div>
+    <button type="button" class="search-trigger" id="search-trigger" aria-label="Search documentation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="search-label">Search docs…</span>
+      <span class="kbd">⌘K</span>
+    </button>
+    <nav class="header-nav" aria-label="Top navigation">
+      <a href="../index.html" class="nav-hide-md">Home</a>
+      <a href="cli.html" class="nav-hide-sm">CLI</a>
+      <a href="configuration.html" class="nav-hide-md">Config</a>
+      <a href="https://github.com/crathgeb/model-buddy" class="nav-gh">GitHub</a>
+    </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+<div class="docs-layout">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-mobile-head">
+      <span>Documentation</span>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Getting Started</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Architecture</a></li>
+        <li><a href="quickstart.html">Installation &amp; Quickstart</a></li>
+        <li><a href="agent-integration.html">Agent Plugin &amp; Skills</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Core Concepts</div>
+      <ul class="nav-list">
+        <li><a href="harnesses.html">Harnesses &amp; Discovery</a></li>
+        <li><a href="routing-lanes.html" aria-current="page">Routing Lanes</a></li>
+        <li><a href="quota-pacing.html">Quota Pacing &amp; Reservations</a></li>
+        <li><a href="classifiers.html">Classifiers</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Reference</div>
+      <ul class="nav-list">
+        <li><a href="cli.html">CLI Reference</a></li>
+        <li><a href="configuration.html">Configuration</a></li>
+        <li><a href="web-ui.html">Web UI &amp; Local HTTP API</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting &amp; FAQ</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="docs-main" id="main-content">
+    <article class="docs-article">
+      <div class="breadcrumb">Core Concepts</div>
+      <h1>Routing Lanes</h1>
+      <p class="lede">A lane maps a kind of task to an ordered list of <code>(harness, model, effort)</code> candidates. <code>pick</code> classifies the prompt into a lane, then walks its list.</p>
+
+      <figure class="doc-figure">
+        <img src="../screenshots/routing-lanes.png" width="2960" height="1888" alt="Routing Lanes Master/Detail editor in model-buddy Web UI showing lane descriptions, classification tags, and ordered fallback ladders.">
+        <figcaption><strong>Routing Lanes editor in <code>model-buddy ui</code>:</strong> Edit lanes, tags, and fallback ladders.</figcaption>
+      </figure>
+      <h2 id="builtin-lanes">Built-in lanes and default_lane</h2>
+      <p>Three lanes ship by default. A prompt matching no tags goes to <code>default_lane</code> (<code>everyday</code>).</p>
+
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr><th>Lane</th><th><code>reserve_ttl</code></th><th>Work and example tags</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>hard</code></td><td><code>15m</code></td><td>Design, migrations, audits, races, incidents (<code>architecture</code>, <code>debug</code>, <code>race condition</code>, <code>security</code>, <code>root-cause</code>)</td></tr>
+            <tr><td><code>everyday</code></td><td><code>8m</code></td><td>Features, tests, refactors, reviews, bug fixes (<code>feature</code>, <code>tests</code>, <code>refactor</code>, <code>code review</code>, <code>bugfix</code>, <code>api</code>)</td></tr>
+            <tr><td><code>quick</code></td><td><code>2m</code></td><td>Lookups, summaries, typos, formatting (<code>search</code>, <code>summarize</code>, <code>docs</code>, <code>rename</code>, <code>typo</code>, <code>explain</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Order matters: Fast Rules breaks equal-score ties toward the earliest lane, and System One sends criteria in the same order.</p>
+
+      <h2 id="lane-schema">Lane schema</h2>
+      <p>Lane tags are the single source of truth for all <a href="classifiers.html">classifiers</a>.</p>
+
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">yaml</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-key">default_lane</span>: <span class="c-str">everyday</span>
+<span class="c-key">lanes</span>:
+  - <span class="c-key">id</span>: <span class="c-str">hard</span>
+    <span class="c-key">name</span>: <span class="c-str">Hard / Deep Work</span>
+    <span class="c-key">description</span>: <span class="c-str">"Deep reasoning: system design, security audits, concurrency bugs."</span>
+    <span class="c-key">reserve_ttl</span>: <span class="c-str">15m</span>
+    <span class="c-key">tags</span>: [architecture, debug, <span class="c-str">"race condition"</span>, security]
+    <span class="c-key">fallbacks</span>:
+      - { <span class="c-key">harness</span>: <span class="c-str">claude-code</span>, <span class="c-key">model</span>: <span class="c-str">"&lt;model-id&gt;"</span>, <span class="c-key">effort</span>: <span class="c-str">high</span> }
+      - { <span class="c-key">harness</span>: <span class="c-str">codex</span>, <span class="c-key">model</span>: <span class="c-str">"&lt;model-id&gt;"</span>, <span class="c-key">effort</span>: <span class="c-str">high</span> }</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr><th>Field</th><th>Rules</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>id</code></td><td>Required, unique, matches <code>^[a-z0-9][a-z0-9-]{0,63}$</code>.</td></tr>
+            <tr><td><code>name</code></td><td>Required label for <code>status</code>, the Web UI, and classifier prompts.</td></tr>
+            <tr><td><code>description</code></td><td>Optional. Sent to System One and Harness LLM; built-in lanes default to their own.</td></tr>
+            <tr><td><code>reserve_ttl</code></td><td>Optional duration. Defaults <code>15m</code>/<code>8m</code>/<code>2m</code> for built-ins, <code>10m</code> for custom lanes.</td></tr>
+            <tr><td><code>tags</code></td><td>Trimmed, lowercased, deduplicated on save.</td></tr>
+            <tr><td><code>fallbacks</code></td><td>Ordered <code>{ harness, model, effort }</code>. May be <code>[]</code>. <code>effort</code> may be <code>""</code> for the default or no levels.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="starter-lanes">Starter lanes (empty fallbacks)</h2>
+      <p>A lane with <code>fallbacks: []</code> gets a starter ladder at pick time, never saved. It uses each enabled harness's default model (or the first model in a complete catalog) with effort <code>high</code> for <code>hard</code>, <code>low</code> for <code>quick</code>, <code>medium</code> otherwise, if the model lists that effort. Saved fallbacks are never rewritten. To make a lane permanent, edit it in <code>model-buddy ui</code> and click <strong>Save changes</strong>, or edit <code>config.yaml</code>.</p>
+
+      <h2 id="cascading-fallbacks">Fallback ladders and custom lanes</h2>
+      <p><code>pick</code> walks <code>fallbacks</code> from rank <code>#1</code>. A candidate must have an enabled harness, pass <code>--harness</code>/<code>--exclude</code>, exist in a complete catalog or <code>extra_models</code> (<a href="harnesses.html#drift-validation">drift validation</a>), and not be skipped by the <a href="quota-pacing.html">pacing rules</a>. The first to pass wins. Add custom lanes with <strong>+ Add custom lane</strong> in the Web UI or in <code>lanes</code> in <code>config.yaml</code>.</p>
+
+      <h2 id="explicit-lane-matching">Explicit --lane matching</h2>
+      <p><code>--lane &lt;id&gt;</code> skips the classifier. An exact case-insensitive ID match reports <code>classifier: "explicit"</code>. Otherwise a soft keyword match on names, tags, and descriptions is tried, with a warning naming the lane. No match exits <code>2</code> and lists lane IDs.</p>
+
+      <h2 id="caller-filters">Caller filters: --harness and --exclude</h2>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-cmt"># Only antigravity or codex candidates</span>
+<span class="c-p">$ </span>model-buddy pick --prompt "Add pagination tests" --harness antigravity --harness codex --json
+
+<span class="c-cmt"># Exclude one harness:model pair, or a whole ID</span>
+<span class="c-p">$ </span>model-buddy pick --lane hard --exclude "claude-code:&lt;model-id&gt;" --exclude codex --json</code></pre>
+      </div>
+
+      <div class="callout warn">
+        <div class="callout-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 3 2.5 19.5h19L12 3z"/><path d="M12 10v4M12 17h.01"/></svg>
+        </div>
+        <div class="callout-body">
+          <div class="callout-title">Filters are never overridden</div>
+          <p>If disabled harnesses, filters, or catalog drift remove every candidate, <code>pick</code> exits <code>3</code> with <code>no_eligible_fallback</code>. An unknown <code>--harness</code> ID exits <code>2</code>.</p>
+        </div>
+      </div>
+
+      <nav class="pager" aria-label="Page navigation">
+        <a class="pager-link prev" href="harnesses.html">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">← Harnesses &amp; Discovery</span>
+        </a>
+        <a class="pager-link next" href="quota-pacing.html">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">Quota Pacing &amp; Reservations →</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>model-buddy · MIT license</span>
+        <div class="docs-footer-links">
+          <a href="../index.html">Home</a>
+          <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+          <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+          <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+          <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+        </div>
+      </footer>
+    </article>
+  </main>
+
+  <aside class="docs-toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <ul class="toc-list" id="toc-list"></ul>
+  </aside>
+</div>
+
+<script src="assets/search-index.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>

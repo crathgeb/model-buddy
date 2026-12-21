@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installation &amp; Quickstart | model-buddy Docs</title>
+<meta name="description" content="Install model-buddy on macOS or Linux, set up harness telemetry, and run your first pick and release.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-icon-dark.svg">
+<script>try{if(localStorage.getItem('model-buddy-docs-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<header class="docs-header">
+  <div class="docs-header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand-link" href="../index.html">
+        <img src="../assets/logo-icon-dark.svg" data-theme-logo alt="" width="28" height="28">
+        <span>model-buddy</span>
+      </a>
+      <a class="docs-pill" href="index.html">Docs</a>
+    </div>
+    <div class="header-spacer"></div>
+    <button type="button" class="search-trigger" id="search-trigger" aria-label="Search documentation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="search-label">Search docs…</span>
+      <span class="kbd">⌘K</span>
+    </button>
+    <nav class="header-nav" aria-label="Top navigation">
+      <a href="../index.html" class="nav-hide-md">Home</a>
+      <a href="cli.html" class="nav-hide-sm">CLI</a>
+      <a href="configuration.html" class="nav-hide-md">Config</a>
+      <a href="https://github.com/crathgeb/model-buddy" class="nav-gh">GitHub</a>
+    </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+<div class="docs-layout">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-mobile-head">
+      <span>Documentation</span>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Getting Started</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Architecture</a></li>
+        <li><a href="quickstart.html" aria-current="page">Installation &amp; Quickstart</a></li>
+        <li><a href="agent-integration.html">Agent Plugin &amp; Skills</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Core Concepts</div>
+      <ul class="nav-list">
+        <li><a href="harnesses.html">Harnesses &amp; Discovery</a></li>
+        <li><a href="routing-lanes.html">Routing Lanes</a></li>
+        <li><a href="quota-pacing.html">Quota Pacing &amp; Reservations</a></li>
+        <li><a href="classifiers.html">Classifiers</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Reference</div>
+      <ul class="nav-list">
+        <li><a href="cli.html">CLI Reference</a></li>
+        <li><a href="configuration.html">Configuration</a></li>
+        <li><a href="web-ui.html">Web UI &amp; Local HTTP API</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting &amp; FAQ</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="docs-main" id="main-content">
+    <article class="docs-article">
+      <div class="breadcrumb">Getting Started</div>
+      <h1>Installation &amp; Quickstart</h1>
+      <p class="lede">Install the binary on macOS or Linux, connect your harnesses, and run a first pick and release.</p>
+
+      <h2 id="install">Install model-buddy</h2>
+      <p>Prebuilt binaries are available for macOS and Linux (<code>amd64</code> and <code>arm64</code>) with SHA-256 checksum verification. You can also build from source with Go 1.25+.</p>
+
+      <div class="tabs-box" data-tabs>
+        <div class="tabs-bar" role="tablist" aria-label="Installation methods">
+          <button type="button" class="tab-btn" role="tab" aria-selected="true" tabindex="0">One-line installer</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1">Build from source (Go 1.25+)</button>
+        </div>
+        <div class="tab-panel" role="tabpanel">
+          <p>Downloads the latest release, verifies its checksum, and installs into <code>$INSTALL_DIR</code> if set, otherwise <code>/usr/local/bin</code> when writable, otherwise <code>~/.local/bin</code>.</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-p">$ </span>curl -fsSL https://raw.githubusercontent.com/crathgeb/model-buddy/main/scripts/install.sh | sh</code></pre>
+          </div>
+          <p>To pin a version or choose a directory:</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-p">$ </span>MODEL_BUDDY_VERSION=0.3.0 INSTALL_DIR=~/.local/bin curl -fsSL https://raw.githubusercontent.com/crathgeb/model-buddy/main/scripts/install.sh | sh</code></pre>
+          </div>
+        </div>
+        <div class="tab-panel" role="tabpanel" hidden>
+          <p>Make sure <code>~/.local/bin</code> (or your chosen output directory) is on your <code>PATH</code>.</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-p">$ </span>git clone https://github.com/crathgeb/model-buddy.git
+<span class="c-p">$ </span>cd model-buddy
+<span class="c-p">$ </span>go build -o ~/.local/bin/model-buddy ./cmd/model-buddy</code></pre>
+          </div>
+        </div>
+      </div>
+
+      <p>Check that it is on your <code>PATH</code>:</p>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>model-buddy version</code></pre>
+      </div>
+
+      <h2 id="self-updating">Updating</h2>
+      <p><code>model-buddy update</code> finds the latest release through GitHub's release redirect (no REST API rate limits), verifies the SHA-256 checksum, confirms the new binary reports the target version via <code>version --json</code>, and replaces the old one atomically under an exclusive directory lock.</p>
+
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>model-buddy update --check          <span class="c-cmt"># check if a newer release exists</span>
+<span class="c-p">$ </span>model-buddy update                  <span class="c-cmt"># prompt, then replace binary in place</span>
+<span class="c-p">$ </span>model-buddy update --yes            <span class="c-cmt"># skip confirmation prompt</span>
+<span class="c-p">$ </span>model-buddy update --version 0.3.0  <span class="c-cmt"># install a specific version (downgrades refused)</span>
+<span class="c-p">$ </span>model-buddy update --check --json   <span class="c-cmt"># machine-readable output (--json needs --check or --yes)</span></code></pre>
+      </div>
+
+      <p>If the binary lives in a Homebrew Cellar, <code>update</code> runs <code>brew update</code> and <code>brew upgrade</code> instead. Version checks are cached for 6 hours in <code>~/.local/state/model-buddy/update-check.json</code>. Only <code>update</code> and <code>ui</code> use the network for release checks. When a newer version exists, the sidebar of <code>model-buddy ui</code> shows an <strong>Update &amp; Restart</strong> card.</p>
+
+      <h2 id="first-time-setup">First-time setup</h2>
+      <div class="steps-list">
+        <div class="step-card">
+          <span class="step-num">1</span>
+          <div>
+            <h3>Open the web UI</h3>
+            <p>The UI runs at <code>http://127.0.0.1:4317</code>. Use it to review discovered models, set each lane's fallbacks, choose a quota policy (<code>spread</code>, <code>smart</code>, or <code>quality</code>), and test decisions in <strong>Try It Out</strong>.</p>
+            <div class="code-block">
+              <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+              <pre><code><span class="c-p">$ </span>model-buddy ui</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="step-card">
+          <span class="step-num">2</span>
+          <div>
+            <h3>Set up harness telemetry</h3>
+            <p>Antigravity (<code>agy</code>) and Codex CLI report usage directly. For Claude Code, install the <code>statusLine</code> shim, either with the command below or in the web UI. It refreshes weekly and 5-hour quota on every Claude Code turn and keeps any existing statusline.</p>
+            <div class="code-block">
+              <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+              <pre><code><span class="c-p">$ </span>model-buddy setup claude-code
+<span class="c-p">$ </span>model-buddy setup antigravity   <span class="c-cmt"># optional: verify agy models &amp; usage</span>
+<span class="c-p">$ </span>model-buddy setup codex         <span class="c-cmt"># optional: verify codex app-server</span></code></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="step-card">
+          <span class="step-num">3</span>
+          <div>
+            <h3>Run status, pick, release</h3>
+            <p><code>status</code> reads current pool usage and warms the cache. <code>pick --reserve</code> returns a model and holds headroom. <code>release</code> frees it.</p>
+            <div class="code-block">
+              <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+              <pre><code><span class="c-p">$ </span>model-buddy status
+<span class="c-p">$ </span>model-buddy pick --prompt "Debug race condition in OAuth token refresh" --reserve --json
+<span class="c-p">$ </span>model-buddy release res_01jfa9w2k8x7b3q4m5n6p7r8s9</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h2 id="starting-lanes">Before you save any models</h2>
+      <p>The default config has empty <code>fallbacks: []</code> for the <code>hard</code>, <code>everyday</code>, and <code>quick</code> lanes. Until you choose models, <code>model-buddy</code> builds temporary starter fallbacks at runtime from each enabled harness's own default model. Nothing is written to <code>config.yaml</code> until you save. See <a href="routing-lanes.html">Routing Lanes</a> for how starter lanes are built.</p>
+      <p>If no models are saved and none can be discovered, the lane stays empty and <code>pick</code> exits with code <code>3</code> (<code>no_eligible_fallback</code>).</p>
+
+      <div class="callout tip">
+        <div class="callout-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
+        </div>
+        <div class="callout-body">
+          <div class="callout-title">Next: your coding agents</div>
+          <p>Once <code>model-buddy status</code> shows healthy pools, install the <a href="agent-integration.html">Agent Plugin &amp; Skills</a> so Claude Code, Antigravity, or Codex agents call <code>model-buddy pick</code> before spawning sub-agents.</p>
+        </div>
+      </div>
+
+      <nav class="pager" aria-label="Page navigation">
+        <a class="pager-link prev" href="index.html">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">← Overview &amp; Architecture</span>
+        </a>
+        <a class="pager-link next" href="agent-integration.html">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">Agent Plugin &amp; Skills →</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>model-buddy · MIT license</span>
+        <div class="docs-footer-links">
+          <a href="../index.html">Home</a>
+          <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+          <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+          <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+          <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+        </div>
+      </footer>
+    </article>
+  </main>
+
+  <aside class="docs-toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <ul class="toc-list" id="toc-list"></ul>
+  </aside>
+</div>
+
+<script src="assets/search-index.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Classifiers | model-buddy Docs</title>
+<meta name="description" content="How model-buddy maps a prompt to a routing lane: Fast Rules, System One (kev, openjev, jev-api), and Harness LLM, plus the wire protocol and fallback behavior.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-icon-dark.svg">
+<script>try{if(localStorage.getItem('model-buddy-docs-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<header class="docs-header">
+  <div class="docs-header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand-link" href="../index.html">
+        <img src="../assets/logo-icon-dark.svg" data-theme-logo alt="" width="28" height="28">
+        <span>model-buddy</span>
+      </a>
+      <a class="docs-pill" href="index.html">Docs</a>
+    </div>
+    <div class="header-spacer"></div>
+    <button type="button" class="search-trigger" id="search-trigger" aria-label="Search documentation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="search-label">Search docs…</span>
+      <span class="kbd">⌘K</span>
+    </button>
+    <nav class="header-nav" aria-label="Top navigation">
+      <a href="../index.html" class="nav-hide-md">Home</a>
+      <a href="cli.html" class="nav-hide-sm">CLI</a>
+      <a href="configuration.html" class="nav-hide-md">Config</a>
+      <a href="https://github.com/crathgeb/model-buddy" class="nav-gh">GitHub</a>
+    </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+<div class="docs-layout">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-mobile-head">
+      <span>Documentation</span>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Getting Started</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Architecture</a></li>
+        <li><a href="quickstart.html">Installation &amp; Quickstart</a></li>
+        <li><a href="agent-integration.html">Agent Plugin &amp; Skills</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Core Concepts</div>
+      <ul class="nav-list">
+        <li><a href="harnesses.html">Harnesses &amp; Discovery</a></li>
+        <li><a href="routing-lanes.html">Routing Lanes</a></li>
+        <li><a href="quota-pacing.html">Quota Pacing &amp; Reservations</a></li>
+        <li><a href="classifiers.html" aria-current="page">Classifiers</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Reference</div>
+      <ul class="nav-list">
+        <li><a href="cli.html">CLI Reference</a></li>
+        <li><a href="configuration.html">Configuration</a></li>
+        <li><a href="web-ui.html">Web UI &amp; Local HTTP API</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting &amp; FAQ</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="docs-main" id="main-content">
+    <article class="docs-article">
+      <div class="breadcrumb">Core Concepts</div>
+      <h1>Classifiers</h1>
+      <p class="lede">Without <code>--lane</code>, a classifier maps your prompt to a routing lane. If a model-based classifier fails, Fast Rules take over.</p>
+
+      <figure class="doc-figure">
+        <img src="../screenshots/decision-making.png" width="2960" height="1800" alt="Classification page in model-buddy Web UI showing stacked radio cards for Fast Rules, System One with kev, openjev, and jev-api, and Harness LLM.">
+        <figcaption>Classification page.</figcaption>
+      </figure>
+
+      <h2 id="precedence">Precedence and fallback</h2>
+      <ol>
+        <li><code>--lane &lt;id&gt;</code> skips classification (<code>classifier: "explicit"</code>).</li>
+        <li>Otherwise <code>classifier.mode</code> runs (<code>deterministic</code>, <code>system_one</code>, <code>llm</code>).</li>
+        <li>If <code>system_one</code> or <code>llm</code> times out, errors, is unconfigured, or returns an unknown lane, Fast Rules run instead.</li>
+      </ol>
+      <p>A fallback sets <code>classifier: "deterministic"</code> and <code>classifier_fallback_reason</code>, plus a warning (for a refused local daemon, it suggests <code>model-buddy setup system-one &lt;id&gt; --start</code>).</p>
+
+      <h2 id="fast-rules">Fast Rules (deterministic)</h2>
+      <p>The default: about 1 ms, offline. It matches lane tags against the prompt and <code>--tags</code>.</p>
+      <div class="table-wrap">
+      <table class="docs-table">
+        <thead><tr><th>Tag shape</th><th>How it matches</th></tr></thead>
+        <tbody>
+          <tr><td>Single word (<code>^[a-z0-9]+$</code>)</td><td>ASCII word boundaries (<code>\b&lt;tag&gt;\b</code>): <code>api</code> skips <code>rapid</code>.</td></tr>
+          <tr><td>Multi-word or hyphenated (<code>"race condition"</code>, <code>"root-cause"</code>)</td><td>Case-insensitive substring; space and hyphen are interchangeable.</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>A <code>--tags</code> match scores 2, a prompt match scores 1. The highest total wins; ties go to the earlier lane in <code>lanes</code>. With no hits, the default lane is returned with <code>matched_tags: []</code>.</p>
+
+      <h2 id="system-one">System One (system_one)</h2>
+      <p>A small classifier model over the TypeSafe <code>/v1/systemone</code> protocol, about 110 to 180 ms per call. Local models run as daemons (<code>start.sh</code>, <code>stop.sh</code>, <code>server.pid</code>, <code>server.log</code>). Pick one:</p>
+
+      <div class="tabs-box" data-tabs>
+        <div class="tabs-bar" role="tablist" aria-label="System One models">
+          <button type="button" class="tab-btn" role="tab" aria-selected="true" tabindex="0">kev (recommended, local)</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1">openjev (CUDA or remote)</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1">jev-api (hosted)</button>
+        </div>
+        <div class="tab-panel" role="tabpanel">
+          <p><code>jaredpalmer/kev</code>, about 1.6 GB, about 180 ms, free. Endpoint <code>http://127.0.0.1:8009/v1/systemone</code>. Needs <code>git</code> and <code>uv</code>. Setup clones the repo, runs <code>uv sync --extra serve</code>, and starts <code>jaredpalmer/kev-0.8b</code>. Health: <code>GET /v1/models</code>.</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-p">$ </span>model-buddy setup system-one kev
+<span class="c-p">$ </span>model-buddy setup system-one kev --start   <span class="c-cmt"># restart after reboot</span>
+<span class="c-p">$ </span>model-buddy setup system-one kev --remove  <span class="c-cmt"># stop daemon &amp; remove files</span></code></pre>
+          </div>
+        </div>
+        <div class="tab-panel" role="tabpanel" hidden>
+          <p><code>ejhshen/OpenJev</code>, about 8 GB, about 110 ms, free. Endpoint <code>http://127.0.0.1:8788/v1/systemone</code>. Local install needs Linux and NVIDIA CUDA (<code>nvidia-smi</code>, <code>fla-core==0.5.2</code>). Health: <code>GET /health</code> returning 200. A non-loopback <code>--endpoint</code> registers a remote server without downloading anything.</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-cmt"># Local (Linux + CUDA)</span>
+<span class="c-p">$ </span>model-buddy setup system-one openjev
+
+<span class="c-cmt"># Or remote</span>
+<span class="c-p">$ </span>model-buddy setup system-one openjev --endpoint https://openjev.example.com/v1/systemone</code></pre>
+          </div>
+        </div>
+        <div class="tab-panel" role="tabpanel" hidden>
+          <p>Hosted API, about 150 ms, billed per use. Endpoint <code>https://api.typesafe.ai/v1/systemone</code>. Reads <code>TYPESAFE_API_KEY</code> (override with <code>--api-key-env</code>); healthy only when that variable is set.</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-p">$ </span>export TYPESAFE_API_KEY="ts_..."
+<span class="c-p">$ </span>model-buddy setup system-one jev-api --api-key-env TYPESAFE_API_KEY</code></pre>
+          </div>
+        </div>
+      </div>
+      <p>Stopping a daemon sends <code>SIGTERM</code> to <code>server.pid</code>, then <code>SIGKILL</code> after 2s.</p>
+
+      <h3 id="systemone-wire-protocol">Wire protocol</h3>
+      <p>A <code>POST</code> with a 6000 ms default timeout. <code>state</code> is capped at 4000 UTF-8 runes. <code>Authorization: Bearer</code> is sent only to non-loopback endpoints.</p>
+
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">json</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-cmt">// Request to POST /v1/systemone</span>
+{
+  <span class="c-key">"state"</span>: <span class="c-str">"Debug race condition in OAuth token refresh (tags: debug, oauth)"</span>,
+  <span class="c-key">"model"</span>: <span class="c-str">"kev"</span>,
+  <span class="c-key">"questions"</span>: {
+    <span class="c-key">"lane"</span>: {
+      <span class="c-key">"type"</span>: <span class="c-str">"choice"</span>,
+      <span class="c-key">"instructions"</span>: <span class="c-str">"Select the lane matching the task, preferring the lightest."</span>,
+      <span class="c-key">"criteria"</span>: {
+        <span class="c-key">"hard"</span>: <span class="c-str">"Hard / Deep Work: ... Examples: architecture, debug"</span>,
+        <span class="c-key">"quick"</span>: <span class="c-str">"Quick &amp; Light: ... Examples: search, typo"</span>
+      }
+    }
+  }
+}
+
+<span class="c-cmt">// Response (flat {"selected": "..."} also accepted)</span>
+{
+  <span class="c-key">"model"</span>: <span class="c-str">"kev"</span>,
+  <span class="c-key">"answers"</span>: {
+    <span class="c-key">"lane"</span>: {
+      <span class="c-key">"type"</span>: <span class="c-str">"choice"</span>,
+      <span class="c-key">"choice"</span>: <span class="c-str">"hard"</span>,
+      <span class="c-key">"confidence"</span>: <span class="c-num">0.94</span>, <span class="c-key">"matched_tags"</span>: [<span class="c-str">"race condition"</span>, <span class="c-str">"debug"</span>]
+    }
+  }
+}</code></pre>
+      </div>
+      <p><code>criteria</code> keys follow your <code>lanes</code> order, so reordering lanes can change borderline results.</p>
+
+      <h2 id="harness-llm">Harness LLM (llm)</h2>
+      <p>About 1 to 2 s, using an existing harness subscription. A fast model of your choice runs non-interactively (4000 ms default timeout):</p>
+      <ul>
+        <li><code>agy -p --output-format json</code></li>
+        <li><code>claude -p --output-format json</code></li>
+        <li><code>codex exec --ephemeral --skip-git-repo-check -s read-only</code></li>
+      </ul>
+      <p>The prompt lists each lane's ID, name, description, and tags and expects <code>{ "lane": "&lt;id&gt;", "matched_tags": [...] }</code>. Unset harness or model, timeout, or bad output falls back to Fast Rules with a warning.</p>
+
+      <nav class="pager" aria-label="Page navigation">
+        <a class="pager-link prev" href="quota-pacing.html">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">← Quota Pacing &amp; Reservations</span>
+        </a>
+        <a class="pager-link next" href="cli.html">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">CLI Reference →</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>model-buddy · MIT license</span>
+        <div class="docs-footer-links">
+          <a href="../index.html">Home</a>
+          <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+          <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+          <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+          <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+        </div>
+      </footer>
+    </article>
+  </main>
+
+  <aside class="docs-toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <ul class="toc-list" id="toc-list"></ul>
+  </aside>
+</div>
+
+<script src="assets/search-index.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>

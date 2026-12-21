@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting and FAQ | model-buddy Docs</title>
+<meta name="description" content="Fixes for missing Claude Code telemetry, a stopped System One daemon, catalog drift, exit code 3, stale quota, sandbox permission errors, and custom harnesses.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-icon-dark.svg">
+<script>try{if(localStorage.getItem('model-buddy-docs-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<header class="docs-header">
+  <div class="docs-header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand-link" href="../index.html">
+        <img src="../assets/logo-icon-dark.svg" data-theme-logo alt="" width="28" height="28">
+        <span>model-buddy</span>
+      </a>
+      <a class="docs-pill" href="index.html">Docs</a>
+    </div>
+    <div class="header-spacer"></div>
+    <button type="button" class="search-trigger" id="search-trigger" aria-label="Search documentation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="search-label">Search docs…</span>
+      <span class="kbd">⌘K</span>
+    </button>
+    <nav class="header-nav" aria-label="Top navigation">
+      <a href="../index.html" class="nav-hide-md">Home</a>
+      <a href="cli.html" class="nav-hide-sm">CLI</a>
+      <a href="configuration.html" class="nav-hide-md">Config</a>
+      <a href="https://github.com/crathgeb/model-buddy" class="nav-gh">GitHub</a>
+    </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+<div class="docs-layout">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-mobile-head">
+      <span>Documentation</span>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Getting Started</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Architecture</a></li>
+        <li><a href="quickstart.html">Installation &amp; Quickstart</a></li>
+        <li><a href="agent-integration.html">Agent Plugin &amp; Skills</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Core Concepts</div>
+      <ul class="nav-list">
+        <li><a href="harnesses.html">Harnesses &amp; Discovery</a></li>
+        <li><a href="routing-lanes.html">Routing Lanes</a></li>
+        <li><a href="quota-pacing.html">Quota Pacing &amp; Reservations</a></li>
+        <li><a href="classifiers.html">Classifiers</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Reference</div>
+      <ul class="nav-list">
+        <li><a href="cli.html">CLI Reference</a></li>
+        <li><a href="configuration.html">Configuration</a></li>
+        <li><a href="web-ui.html">Web UI &amp; Local HTTP API</a></li>
+        <li><a href="troubleshooting.html" aria-current="page">Troubleshooting &amp; FAQ</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="docs-main" id="main-content">
+    <article class="docs-article">
+      <div class="breadcrumb">Reference</div>
+      <h1>Troubleshooting &amp; FAQ</h1>
+      <p class="lede">Symptoms and fixes, then a short FAQ.</p>
+
+      <h2 id="missing-claude-telemetry">Missing Claude Code telemetry (source: "none")</h2>
+      <p><strong>Symptom:</strong> a telemetry warning, or the pool shows <code>source: "none"</code> and <code>0%</code>.</p>
+      <p><strong>Fix:</strong> install the <code>statusLine</code> shim (or click <strong>Set up telemetry</strong> on the Harnesses page). Your existing <code>statusLine</code> is kept.</p>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>model-buddy setup claude-code</code></pre>
+      </div>
+      <p>Then run any prompt in Claude Code so it emits <code>rate_limits</code>. An open UI polls every 3 seconds.</p>
+
+      <h2 id="system-one-stopped">System One daemon stopped (connection refused)</h2>
+      <p><strong>Symptom:</strong> <code>classifier: "deterministic"</code> with a <code>classifier_fallback_reason</code> of <code>connection refused</code>, usually after a reboot.</p>
+      <p><strong>Fix:</strong> restart the daemon (or click <strong>Start</strong> under <strong>Classification</strong>).</p>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>model-buddy setup system-one kev --start</code></pre>
+      </div>
+      <p>If it stays unhealthy, read <code>~/.local/state/model-buddy/system-one/&lt;id&gt;/server.log</code>.</p>
+
+      <h2 id="catalog-drift">Model catalog drift warnings</h2>
+      <p><strong>Symptom:</strong> <code>warnings[]</code> says a fallback model is not in the catalog or <code>extra_models</code>.</p>
+      <p><strong>Fix:</strong></p>
+      <ol>
+        <li>Run <code>model-buddy status --refresh</code>.</li>
+        <li>If the model was renamed or retired, choose a current one under <strong>Routing Lanes</strong> and save.</li>
+        <li>If it is valid but undiscovered (private beta, alias), add it to <code>harnesses.&lt;id&gt;.extra_models</code>.</li>
+      </ol>
+
+      <h2 id="exit-code-3">Exit code 3 (no_eligible_fallback)</h2>
+      <p><strong>Symptom:</strong> <code>model-buddy pick</code> exits <code>3</code> and prints <code>no_eligible_fallback</code>.</p>
+      <p><strong>Cause 1:</strong> all candidates were filtered by a disabled harness, <code>--harness</code>, <code>--exclude</code>, or catalog drift. Check <code>model-buddy status --json</code>.</p>
+      <p><strong>Cause 2:</strong> <code>fallbacks: []</code> and no harness discovered a model. Sign in to the harness CLI (<code>model-buddy setup antigravity</code> or <code>codex</code>) or set fallbacks. See <a href="routing-lanes.html">Routing Lanes</a>.</p>
+
+      <h2 id="stale-snapshots">Stale quota snapshots</h2>
+      <p><strong>Symptom:</strong> a pool shows <code>stale: true</code>.</p>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>model-buddy status --refresh --json          <span class="c-cmt"># refresh catalogs and quota now</span>
+<span class="c-p">$ </span>model-buddy pick --prompt "..." --fresh --json <span class="c-cmt"># skip the usage cache for this pick</span></code></pre>
+      </div>
+      <p>Claude Code quota goes stale after 6 hours idle; picks still work. See <a href="harnesses.html">Harnesses</a> for caching.</p>
+
+      <h2 id="sandbox-permissions">Permission error reading config.yaml (exit code 1)</h2>
+      <p><strong>Symptom:</strong> in a sandbox, exit <code>1</code> with <code>read config: permission denied</code> or <code>operation not permitted</code>.</p>
+      <p><strong>Fix:</strong> allow read/write on <code>~/.config/model-buddy/</code> and <code>~/.local/state/model-buddy/</code>, or run outside the sandbox. For tests and CI, point <code>XDG_CONFIG_HOME</code> and <code>XDG_STATE_HOME</code> (or <code>--config &lt;path&gt;</code>) at a writable directory.</p>
+
+      <h2 id="custom-harness-debugging">Debugging custom shell harnesses</h2>
+      <p>If a <code>type: custom</code> harness fails discovery or quota reads:</p>
+      <ol>
+        <li>Run <code>discover_cmd</code> and <code>usage_cmd</code> directly. Each must exit <code>0</code> and print only valid JSON within <code>timeout_ms</code> (default <code>10000</code>).</li>
+        <li>Read <code>warnings[]</code> from <code>model-buddy status --refresh --json</code>.</li>
+        <li><code>discover_cmd</code> prints <code>{ "models": [...] }</code> or an array. <code>usage_cmd</code> prints <code>{ "pools": [...] }</code>, an array, or one pool object.</li>
+      </ol>
+
+      <h2 id="uninstall-shim">Uninstalling the Claude Code telemetry shim</h2>
+      <p>Restores your original <code>statusLine</code> from <code>~/.local/state/model-buddy/shims/claude-statusline-upstream.txt</code>:</p>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>model-buddy setup claude-code --uninstall</code></pre>
+      </div>
+      <p>Or click <strong>Uninstall shim</strong> in the UI. A backup stays at <code>~/.claude/settings.json.model-buddy.bak</code>.</p>
+
+      <h2 id="faq">FAQ</h2>
+      <h3>Does model-buddy proxy my prompts or send data anywhere?</h3>
+      <p>No. <code>pick</code>, <code>status</code>, <code>record</code>, and <code>release</code> work offline by default. A prompt leaves your machine only with a remote classifier: <code>jev-api</code>, a remote <code>openjev --endpoint</code>, or <code>llm</code> mode via your harness CLI.</p>
+
+      <h3>Why is there no built-in list of models?</h3>
+      <p>Models are discovered live. See <a href="index.html">the overview</a>.</p>
+
+      <h3>Is model-buddy affiliated with Anthropic, Google, or OpenAI?</h3>
+      <p>No. It is independent and MIT-licensed.</p>
+
+      <nav class="pager" aria-label="Page navigation">
+        <a class="pager-link prev" href="web-ui.html">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">← Web UI &amp; Local HTTP API</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>model-buddy · MIT license</span>
+        <div class="docs-footer-links">
+          <a href="../index.html">Home</a>
+          <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+          <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+          <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+          <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+        </div>
+      </footer>
+    </article>
+  </main>
+
+  <aside class="docs-toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <ul class="toc-list" id="toc-list"></ul>
+  </aside>
+</div>
+
+<script src="assets/search-index.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLI Reference | model-buddy Docs</title>
+<meta name="description" content="Every model-buddy subcommand: pick, status, setup, record, release, update, version, ui. Flags, output formats, the pick JSON fields, and exit codes.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-icon-dark.svg">
+<script>try{if(localStorage.getItem('model-buddy-docs-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<header class="docs-header">
+  <div class="docs-header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand-link" href="../index.html">
+        <img src="../assets/logo-icon-dark.svg" data-theme-logo alt="" width="28" height="28">
+        <span>model-buddy</span>
+      </a>
+      <a class="docs-pill" href="index.html">Docs</a>
+    </div>
+    <div class="header-spacer"></div>
+    <button type="button" class="search-trigger" id="search-trigger" aria-label="Search documentation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="search-label">Search docs…</span>
+      <span class="kbd">⌘K</span>
+    </button>
+    <nav class="header-nav" aria-label="Top navigation">
+      <a href="../index.html" class="nav-hide-md">Home</a>
+      <a href="cli.html" class="nav-hide-sm">CLI</a>
+      <a href="configuration.html" class="nav-hide-md">Config</a>
+      <a href="https://github.com/crathgeb/model-buddy" class="nav-gh">GitHub</a>
+    </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+<div class="docs-layout">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-mobile-head">
+      <span>Documentation</span>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Getting Started</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Architecture</a></li>
+        <li><a href="quickstart.html">Installation &amp; Quickstart</a></li>
+        <li><a href="agent-integration.html">Agent Plugin &amp; Skills</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Core Concepts</div>
+      <ul class="nav-list">
+        <li><a href="harnesses.html">Harnesses &amp; Discovery</a></li>
+        <li><a href="routing-lanes.html">Routing Lanes</a></li>
+        <li><a href="quota-pacing.html">Quota Pacing &amp; Reservations</a></li>
+        <li><a href="classifiers.html">Classifiers</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Reference</div>
+      <ul class="nav-list">
+        <li><a href="cli.html" aria-current="page">CLI Reference</a></li>
+        <li><a href="configuration.html">Configuration</a></li>
+        <li><a href="web-ui.html">Web UI &amp; Local HTTP API</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting &amp; FAQ</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="docs-main" id="main-content">
+    <article class="docs-article">
+      <div class="breadcrumb">Reference</div>
+      <h1>CLI Reference</h1>
+      <p class="lede">Subcommands, flags, output formats, and exit codes.</p>
+
+      <h2 id="pick">model-buddy pick</h2>
+      <p>Returns a <code>(harness, model, effort)</code> choice using your <a href="routing-lanes.html">lanes</a> and <a href="quota-pacing.html">quota pacing</a>.</p>
+
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr>
+              <th>Flag</th>
+              <th>Default</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>--prompt &lt;str|-&gt;</code></td><td><code>""</code></td><td>Task text. <code>-</code> reads stdin (max 64 KiB, <code>65536</code> bytes; excess truncated with a warning).</td></tr>
+            <tr><td><code>--lane &lt;id&gt;</code></td><td><code>""</code></td><td>Lane ID; skips the classifier. Exact match, then keyword match with a warning; none exits <code>2</code>.</td></tr>
+            <tr><td><code>--tags &lt;t1,t2&gt;</code></td><td><code>""</code></td><td>Task tags (repeatable). Weight <code>2</code> in Fast Rules.</td></tr>
+            <tr><td><code>--harness &lt;id&gt;</code></td><td><code>""</code></td><td>Allow only this harness (repeatable). Unknown ID exits <code>2</code>.</td></tr>
+            <tr><td><code>--exclude &lt;id|id:model&gt;</code></td><td><code>""</code></td><td>Exclude a harness or <code>harness:model</code> (repeatable).</td></tr>
+            <tr><td><code>--critical</code></td><td><code>false</code></td><td>Use reserved headroom. Does not override <code>blocked</code> pools.</td></tr>
+            <tr><td><code>--reserve</code></td><td><code>false</code></td><td>Record an in-flight reservation in <code>inflight.json</code>; returns <code>reservation_id</code>.</td></tr>
+            <tr><td><code>--ttl &lt;duration&gt;</code></td><td>lane default</td><td>Overrides the lane's <code>reserve_ttl</code> (<code>5m</code>, <code>15m</code>).</td></tr>
+            <tr><td><code>--fresh</code></td><td><code>false</code></td><td>Refresh quota before picking.</td></tr>
+            <tr><td><code>--format &lt;fmt&gt;</code></td><td><code>text</code></td><td><code>json</code>, <code>text</code>, <code>env</code>, or <code>flags</code>.</td></tr>
+            <tr><td><code>--json</code></td><td><code>false</code></td><td>Same as <code>--format json</code>. Conflicting <code>--format</code> exits <code>2</code>.</td></tr>
+            <tr><td><code>--config &lt;path&gt;</code></td><td>XDG default</td><td>Alternate <code>config.yaml</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="output-formats">Output formats (json, text, env, flags)</h3>
+      <p><code>text</code> (default) prints a short labeled summary.</p>
+      <div class="tabs-box" data-tabs>
+        <div class="tabs-bar" role="tablist" aria-label="Pick output formats">
+          <button type="button" class="tab-btn" role="tab" aria-selected="true" tabindex="0">--format json</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1">--format env</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1">--format flags</button>
+        </div>
+        <div class="tab-panel" role="tabpanel">
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">json</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code>{
+  <span class="c-key">"harness"</span>: <span class="c-str">"antigravity"</span>,
+  <span class="c-key">"model"</span>: <span class="c-str">"&lt;model-id&gt;"</span>,
+  <span class="c-key">"effort"</span>: <span class="c-str">"high"</span>,
+  <span class="c-key">"quota_pool"</span>: <span class="c-str">"agy-gemini"</span>,
+  <span class="c-key">"lane"</span>: <span class="c-str">"hard"</span>,
+  <span class="c-key">"matched_tags"</span>: [<span class="c-str">"race condition"</span>, <span class="c-str">"debug"</span>],
+  <span class="c-key">"classifier"</span>: <span class="c-str">"deterministic"</span>,
+  <span class="c-key">"classifier_fallback_reason"</span>: <span class="c-str">""</span>,
+  <span class="c-key">"critical"</span>: <span class="c-bool">false</span>, <span class="c-key">"forced_fallback"</span>: <span class="c-bool">false</span>,
+  <span class="c-key">"reserved"</span>: <span class="c-bool">true</span>,
+  <span class="c-key">"reservation_id"</span>: <span class="c-str">"res_01jfa9w2k8x7b3q4m5n6p7r8s9"</span>,
+  <span class="c-key">"cli_flags"</span>: [<span class="c-str">"--model"</span>, <span class="c-str">"&lt;raw-model-id&gt;"</span>],
+  <span class="c-key">"command"</span>: [<span class="c-str">"agy"</span>, <span class="c-str">"--model"</span>, <span class="c-str">"&lt;raw-model-id&gt;"</span>],
+  <span class="c-key">"reason"</span>: <span class="c-str">"Stepped to fallback #2 because claude-code was skipped: quota pool is 80% used with 3.5 days left."</span>,
+  <span class="c-key">"skipped"</span>: [ ... ],
+  <span class="c-key">"fallbacks"</span>: [ ... ],
+  <span class="c-key">"warnings"</span>: []
+}</code></pre>
+          </div>
+        </div>
+        <div class="tab-panel" role="tabpanel" hidden>
+          <p>Shell-safe variables for <code>eval</code>:</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code>MODEL_BUDDY_HARNESS='antigravity'
+MODEL_BUDDY_MODEL='&lt;model-id&gt;'
+MODEL_BUDDY_EFFORT='high'
+MODEL_BUDDY_LANE='hard'
+MODEL_BUDDY_QUOTA_POOL='agy-gemini'
+MODEL_BUDDY_RESERVATION_ID='res_01jfa9w2k8x7b3q4m5n6p7r8s9'
+MODEL_BUDDY_CLI_FLAGS='--model &lt;raw-model-id&gt;'
+MODEL_BUDDY_COMMAND='agy --model &lt;raw-model-id&gt;'</code></pre>
+          </div>
+        </div>
+        <div class="tab-panel" role="tabpanel" hidden>
+          <p>Shell-quoted flags:</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code>--model &lt;raw-model-id&gt;</code></pre>
+          </div>
+        </div>
+      </div>
+
+      <h3 id="pickresult-fields">JSON fields</h3>
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr><th>Field</th><th>Type</th><th>Description</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>harness</code>, <code>model</code>, <code>effort</code></td><td><code>string</code></td><td>Selected tuple. <code>effort</code> is <code>""</code> if the model has none.</td></tr>
+            <tr><td><code>quota_pool</code></td><td><code>string</code></td><td>Pool backing the model (<code>claude-main</code>, <code>agy-gemini</code>, <code>codex-main</code>).</td></tr>
+            <tr><td><code>lane</code>, <code>matched_tags</code></td><td><code>string</code>, <code>string[]</code></td><td>Resolved lane ID and matched tags.</td></tr>
+            <tr><td><code>classifier</code>, <code>classifier_fallback_reason</code></td><td><code>string</code></td><td>Classifier used (<code>explicit</code>, <code>deterministic</code>, <code>system_one</code>, <code>llm</code>) and any fallback reason.</td></tr>
+            <tr><td><code>critical</code>, <code>forced_fallback</code></td><td><code>bool</code></td><td><code>--critical</code> was set; every eligible pool was under pressure.</td></tr>
+            <tr><td><code>reserved</code>, <code>reservation_id</code></td><td><code>bool</code>, <code>string</code></td><td>Set by <code>--reserve</code>. Pass the ID to <code>release</code>.</td></tr>
+            <tr><td><code>cli_flags</code>, <code>command</code></td><td><code>string[]</code></td><td>Flags, and full argv (<code>[binary, cli_flags...]</code>).</td></tr>
+            <tr><td><code>reason</code>, <code>skipped</code>, <code>fallbacks</code></td><td><code>string</code>, <code>object[]</code></td><td>Why it won; skipped candidates (rank, reason); standbys.</td></tr>
+            <tr><td><code>warnings</code></td><td><code>string[]</code></td><td>Non-fatal issues (stale telemetry, catalog drift, truncation, starter lanes, classifier fallback).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="status">model-buddy status</h2>
+      <p>Shows policy, classifier mode, reservations, lanes, models, pool pace, and warnings.</p>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>model-buddy status [--refresh] [--json] [--config &lt;path&gt;]</code></pre>
+      </div>
+      <p>With <code>--json</code>:</p>
+      <ul>
+        <li><code>config_path</code>, <code>quota_policy</code>, <code>classifier_mode</code>, <code>inflight_count</code></li>
+        <li><code>lanes[]</code> (<code>id</code>, <code>name</code>): valid <code>pick --lane</code> IDs.</li>
+        <li><code>harnesses[]</code>: <code>id</code>, <code>name</code>, <code>enabled</code>, <code>source_label</code>, <code>discovery_cmd</code>, <code>model_count</code>, <code>models_stale</code>, and <code>pools[]</code>.</li>
+        <li><code>warnings[]</code></li>
+      </ul>
+      <p><code>pools[]</code> entries: <code>weekly_used_pct</code>, <code>effective_weekly_pct</code>, <code>weekly_reset_at</code>, <code>burst_5h_pct</code>, <code>effective_burst_5h_pct</code>, <code>burst_5h_reset_at</code>, <code>inflight_count</code>, <code>days_left</code>, <code>elapsed_frac</code>, <code>pace</code>, <code>level</code>, <code>label</code>, <code>source</code>, <code>fetched_at</code>, <code>stale</code>.</p>
+
+      <h2 id="other-subcommands">Other subcommands</h2>
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr>
+              <th>Command</th>
+              <th>Flags and behavior</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>model-buddy ui</code></td>
+              <td><code>--port 4317</code>, <code>--host 127.0.0.1</code>, <code>--no-open</code>, <code>--config &lt;path&gt;</code>. Serves the <a href="web-ui.html">Web UI and local HTTP API</a>.</td>
+            </tr>
+            <tr>
+              <td><code>model-buddy setup</code></td>
+              <td>
+                <code>claude-code [--uninstall] [--settings &lt;path&gt;] [--json]</code><br>
+                <code>antigravity [--json]</code><br>
+                <code>codex [--json]</code><br>
+                <code>system-one &lt;kev|openjev|jev-api&gt; [--remove | --start] [--api-key-env &lt;ENV&gt;] [--endpoint &lt;url&gt;] [--config &lt;path&gt;] [--json]</code>
+              </td>
+            </tr>
+            <tr>
+              <td><code>model-buddy record</code></td>
+              <td><code>--harness &lt;id&gt; --pool &lt;id&gt; [--ttl 10m] [--json]</code>. Records a reservation by hand; returns <code>reservation_id</code>.</td>
+            </tr>
+            <tr>
+              <td><code>model-buddy release</code></td>
+              <td><code>&lt;reservation_id&gt; [--json]</code>. Removes a reservation. Exits <code>0</code> if already released or expired.</td>
+            </tr>
+            <tr>
+              <td><code>model-buddy update</code></td>
+              <td><code>--check</code>, <code>--yes</code> / <code>-y</code>, <code>--version &lt;X.Y.Z&gt;</code>, <code>--json</code>. Checks or installs GitHub Releases (or Homebrew). <code>--check</code> and <code>--version</code> conflict; <code>--json</code> needs <code>--check</code> or <code>--yes</code>.</td>
+            </tr>
+            <tr>
+              <td><code>model-buddy version</code></td>
+              <td>Aliases <code>--version</code> and <code>-v</code>. With <code>--json</code>, prints <code>{ "version", "commit"?, "build_date"? }</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="exit-codes">Exit codes</h2>
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Meaning</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>0</code></td><td>Success, including idempotent <code>release</code> and <code>forced_fallback: true</code>.</td></tr>
+            <tr><td><code>1</code></td><td>Runtime, network (<code>update</code>), or filesystem error, including permission errors reading <code>config.yaml</code>. JSON mode also prints <code>{ "error": "..." }</code>.</td></tr>
+            <tr><td><code>2</code></td><td>Invalid flags, <code>--json</code> with <code>--format</code>, unknown <code>--lane</code> or <code>--harness</code>, refused <code>update</code> downgrade, or invalid <code>config.yaml</code>.</td></tr>
+            <tr><td><code>3</code></td><td><code>no_eligible_fallback</code>: no eligible candidate left in the lane.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <nav class="pager" aria-label="Page navigation">
+        <a class="pager-link prev" href="classifiers.html">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">← Classifiers</span>
+        </a>
+        <a class="pager-link next" href="configuration.html">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">Configuration →</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>model-buddy · MIT license</span>
+        <div class="docs-footer-links">
+          <a href="../index.html">Home</a>
+          <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+          <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+          <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+          <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+        </div>
+      </footer>
+    </article>
+  </main>
+
+  <aside class="docs-toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <ul class="toc-list" id="toc-list"></ul>
+  </aside>
+</div>
+
+<script src="assets/search-index.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>

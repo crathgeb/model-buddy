@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Plugin &amp; Skills | model-buddy Docs</title>
+<meta name="description" content="Install the model-buddy skill in Claude Code, Antigravity, or Codex and follow the recommended pick and release workflow.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-icon-dark.svg">
+<script>try{if(localStorage.getItem('model-buddy-docs-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<header class="docs-header">
+  <div class="docs-header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand-link" href="../index.html">
+        <img src="../assets/logo-icon-dark.svg" data-theme-logo alt="" width="28" height="28">
+        <span>model-buddy</span>
+      </a>
+      <a class="docs-pill" href="index.html">Docs</a>
+    </div>
+    <div class="header-spacer"></div>
+    <button type="button" class="search-trigger" id="search-trigger" aria-label="Search documentation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="search-label">Search docs…</span>
+      <span class="kbd">⌘K</span>
+    </button>
+    <nav class="header-nav" aria-label="Top navigation">
+      <a href="../index.html" class="nav-hide-md">Home</a>
+      <a href="cli.html" class="nav-hide-sm">CLI</a>
+      <a href="configuration.html" class="nav-hide-md">Config</a>
+      <a href="https://github.com/crathgeb/model-buddy" class="nav-gh">GitHub</a>
+    </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+<div class="docs-layout">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-mobile-head">
+      <span>Documentation</span>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Getting Started</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Architecture</a></li>
+        <li><a href="quickstart.html">Installation &amp; Quickstart</a></li>
+        <li><a href="agent-integration.html" aria-current="page">Agent Plugin &amp; Skills</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Core Concepts</div>
+      <ul class="nav-list">
+        <li><a href="harnesses.html">Harnesses &amp; Discovery</a></li>
+        <li><a href="routing-lanes.html">Routing Lanes</a></li>
+        <li><a href="quota-pacing.html">Quota Pacing &amp; Reservations</a></li>
+        <li><a href="classifiers.html">Classifiers</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Reference</div>
+      <ul class="nav-list">
+        <li><a href="cli.html">CLI Reference</a></li>
+        <li><a href="configuration.html">Configuration</a></li>
+        <li><a href="web-ui.html">Web UI &amp; Local HTTP API</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting &amp; FAQ</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="docs-main" id="main-content">
+    <article class="docs-article">
+      <div class="breadcrumb">Getting Started</div>
+      <h1>Agent Plugin &amp; Skills</h1>
+      <p class="lede">The <code>plugin/</code> directory in the repository holds a CLI-first skill that tells coding agents when and how to call <code>model-buddy</code>.</p>
+
+      <h2 id="install-plugin">Install for your agent host</h2>
+      <p>Install the <code>model-buddy</code> binary and put it on your <code>PATH</code> first, then add the plugin or skill for your host:</p>
+
+      <div class="tabs-box" data-tabs>
+        <div class="tabs-bar" role="tablist" aria-label="Agent host installation">
+          <button type="button" class="tab-btn" role="tab" aria-selected="true" tabindex="0">Claude Code</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1">Antigravity (agy)</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1">Codex / Agent Skills</button>
+        </div>
+        <div class="tab-panel" role="tabpanel">
+          <p>Add the marketplace repository, then install the plugin:</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-p">$ </span>claude plugin marketplace add crathgeb/model-buddy
+<span class="c-p">$ </span>claude plugin install model-buddy@model-buddy</code></pre>
+          </div>
+        </div>
+        <div class="tab-panel" role="tabpanel" hidden>
+          <p>Install from the repository's <code>plugin</code> tree:</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-p">$ </span>agy plugin install https://github.com/crathgeb/model-buddy/tree/main/plugin</code></pre>
+          </div>
+        </div>
+        <div class="tab-panel" role="tabpanel" hidden>
+          <p>Copy or symlink <code>plugin/skills/model-buddy</code> from a local checkout into your host's skills directory:</p>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-cmt"># Codex CLI</span>
+<span class="c-p">$ </span>ln -s "$(pwd)/plugin/skills/model-buddy" ~/.codex/skills/model-buddy
+
+<span class="c-cmt"># Other Agent Skills hosts (~/.gemini/config/skills/ or .agents/skills/)</span>
+<span class="c-p">$ </span>ln -s "$(pwd)/plugin/skills/model-buddy" .agents/skills/model-buddy</code></pre>
+          </div>
+        </div>
+      </div>
+
+      <h2 id="recommended-workflow">Recommended agent workflow</h2>
+      <p>The skill (<code>plugin/skills/model-buddy/SKILL.md</code>) asks agents to follow four rules.</p>
+
+      <h3 id="warm-cache-with-status">1. Run status before pick when you need both</h3>
+      <p>If an agent wants a quota overview and a decision, run <code>model-buddy status --json</code> first. It refreshes the quota cache, so the following <code>pick</code> reuses fresh data instead of refreshing again.</p>
+
+      <h3 id="reserve-vs-advisory">2. Use --reserve only when launching work</h3>
+      <p>Pass <code>--reserve</code> when you are about to start a sub-agent or CLI task. The reservation holds headroom for a short time, so a burst of parallel sub-agents does not pile onto one pool. Leave it off for advisory questions such as "which model should I use?", so you do not hold quota you will not use.</p>
+      <p>Leave out <code>--lane</code> unless the user names a lane. Lanes are customizable, so check <code>lanes[].id</code> in <code>status --json</code> first.</p>
+
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-cmt"># Launching a sub-agent (reserves short-TTL headroom)</span>
+<span class="c-p">$ </span>model-buddy pick --prompt "Debug race condition in OAuth token refresh" --reserve --json
+
+<span class="c-cmt"># Advisory query only (no sub-agent launched; omit --reserve)</span>
+<span class="c-p">$ </span>model-buddy pick --prompt "Refactor auth handler" --json
+
+<span class="c-cmt"># Restrict to the current host harness or exclude a specific model</span>
+<span class="c-p">$ </span>model-buddy pick --prompt "Write unit tests" --harness antigravity --exclude "antigravity:&lt;model-id&gt;" --reserve --json</code></pre>
+      </div>
+
+      <h3 id="inspect-fields">3. Respect fallbacks and surface diagnostics</h3>
+      <p>Read these fields from <code>pick --json</code> before launching work.</p>
+      <div class="table-wrap">
+      <table class="docs-table">
+        <thead><tr><th>Fields</th><th>What to do</th></tr></thead>
+        <tbody>
+          <tr><td><code>reason</code>, <code>skipped</code>, <code>forced_fallback</code></td><td>These explain why a higher-ranked candidate was bypassed. Do not switch back to a throttled primary model. If the task really needs reserved headroom, re-run with <code>--critical</code>.</td></tr>
+          <tr><td><code>warnings</code>, <code>classifier_fallback_reason</code></td><td>Show them to the user. Typical cases are missing Claude Code telemetry, catalog drift, or a stopped local System One daemon (the warning includes the exact <code>--start</code> command).</td></tr>
+        </tbody>
+      </table>
+      </div>
+
+      <h3 id="release-immediately">4. Release reservations when the task ends</h3>
+      <p>When <code>reserved</code> is <code>true</code> and <code>reservation_id</code> is non-empty, release it as soon as the sub-agent succeeds or fails. Otherwise the headroom stays held until the TTL expires. <code>release</code> is idempotent and exits <code>0</code> even if the reservation already expired or was released.</p>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>model-buddy release res_01jfa9w2k8x7b3q4m5n6p7r8s9</code></pre>
+      </div>
+
+      <h2 id="command-shape-tip">Command-shape tip for "Always Allow"</h2>
+      <div class="callout tip">
+        <div class="callout-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
+        </div>
+        <div class="callout-body">
+          <div class="callout-title">Keep commands prefix-matchable</div>
+          <p>Call <code>model-buddy</code> as a standalone command with literal arguments. Avoid <code>eval "$(...)"</code>, command substitution, pipes, and chains such as <code>&amp;&amp;</code>, <code>||</code>, or <code>; echo $?</code>. Then hosts like Claude Code can auto-approve <code>Bash(model-buddy:*)</code> with "Always Allow" and still report exit codes.</p>
+        </div>
+      </div>
+
+      <h2 id="shell-scripting">Shell scripting with --format env and --format flags</h2>
+      <p>In CI scripts, Makefiles, and wrapper scripts, <code>--format env</code> and <code>--format flags</code> print POSIX shell-safe output you can use directly.</p>
+
+      <div class="tabs-box" data-tabs>
+        <div class="tabs-bar" role="tablist" aria-label="Shell output formats">
+          <button type="button" class="tab-btn" role="tab" aria-selected="true" tabindex="0">--format env</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1">--format flags</button>
+        </div>
+        <div class="tab-panel" role="tabpanel">
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-cmt"># Exports all 8 MODEL_BUDDY_* variables</span>
+eval "$(model-buddy pick --prompt "Audit auth middleware" --reserve --format env)"
+trap 'model-buddy release "$MODEL_BUDDY_RESERVATION_ID" &gt;/dev/null 2&gt;&amp;1 || true' EXIT
+
+echo "Using $MODEL_BUDDY_HARNESS ($MODEL_BUDDY_MODEL, effort=$MODEL_BUDDY_EFFORT)"
+eval "$MODEL_BUDDY_COMMAND" -p "Audit auth middleware"</code></pre>
+          </div>
+        </div>
+        <div class="tab-panel" role="tabpanel" hidden>
+          <div class="code-block">
+            <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+            <pre><code><span class="c-cmt"># Direct shell-quoted flags for a known harness</span>
+FLAGS="$(model-buddy pick --prompt "Fix typo in README" --harness claude-code --format flags)"
+claude $FLAGS -p "Fix typo in README"</code></pre>
+          </div>
+        </div>
+      </div>
+
+      <h2 id="validating-the-skill">Validating the skill</h2>
+      <p>To test the bundled skill in an isolated sandbox that leaves your real <code>~/.config/model-buddy/</code> and state directory alone:</p>
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>claude plugin eval ./plugin --allow-tools "Bash(model-buddy:*)"</code></pre>
+      </div>
+
+      <nav class="pager" aria-label="Page navigation">
+        <a class="pager-link prev" href="quickstart.html">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">← Installation &amp; Quickstart</span>
+        </a>
+        <a class="pager-link next" href="harnesses.html">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">Harnesses &amp; Discovery →</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>model-buddy · MIT license</span>
+        <div class="docs-footer-links">
+          <a href="../index.html">Home</a>
+          <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+          <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+          <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+          <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+        </div>
+      </footer>
+    </article>
+  </main>
+
+  <aside class="docs-toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <ul class="toc-list" id="toc-list"></ul>
+  </aside>
+</div>
+
+<script src="assets/search-index.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>

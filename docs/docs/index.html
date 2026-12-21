@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview &amp; Architecture | model-buddy Docs</title>
+<meta name="description" content="What model-buddy is and how a pick works: routing lanes and live quota pacing across Claude Code, Antigravity, Codex CLI, and custom harnesses.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-icon-dark.svg">
+<script>try{if(localStorage.getItem('model-buddy-docs-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<header class="docs-header">
+  <div class="docs-header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand-link" href="../index.html">
+        <img src="../assets/logo-icon-dark.svg" data-theme-logo alt="" width="28" height="28">
+        <span>model-buddy</span>
+      </a>
+      <a class="docs-pill" href="index.html">Docs</a>
+    </div>
+    <div class="header-spacer"></div>
+    <button type="button" class="search-trigger" id="search-trigger" aria-label="Search documentation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="search-label">Search docs…</span>
+      <span class="kbd">⌘K</span>
+    </button>
+    <nav class="header-nav" aria-label="Top navigation">
+      <a href="../index.html" class="nav-hide-md">Home</a>
+      <a href="cli.html" class="nav-hide-sm">CLI</a>
+      <a href="configuration.html" class="nav-hide-md">Config</a>
+      <a href="https://github.com/crathgeb/model-buddy" class="nav-gh">GitHub</a>
+    </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+<div class="docs-layout">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-mobile-head">
+      <span>Documentation</span>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Getting Started</div>
+      <ul class="nav-list">
+        <li><a href="index.html" aria-current="page">Overview &amp; Architecture</a></li>
+        <li><a href="quickstart.html">Installation &amp; Quickstart</a></li>
+        <li><a href="agent-integration.html">Agent Plugin &amp; Skills</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Core Concepts</div>
+      <ul class="nav-list">
+        <li><a href="harnesses.html">Harnesses &amp; Discovery</a></li>
+        <li><a href="routing-lanes.html">Routing Lanes</a></li>
+        <li><a href="quota-pacing.html">Quota Pacing &amp; Reservations</a></li>
+        <li><a href="classifiers.html">Classifiers</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Reference</div>
+      <ul class="nav-list">
+        <li><a href="cli.html">CLI Reference</a></li>
+        <li><a href="configuration.html">Configuration</a></li>
+        <li><a href="web-ui.html">Web UI &amp; Local HTTP API</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting &amp; FAQ</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="docs-main" id="main-content">
+    <article class="docs-article">
+      <div class="breadcrumb">Getting Started</div>
+      <h1>Overview &amp; Architecture</h1>
+      <p class="lede"><code>model-buddy</code> is a single-binary Go CLI and local web UI. Before you launch a coding task, it returns a <code>(harness, model, effort)</code> choice based on your routing lanes and how much subscription quota you have left. It does not proxy your prompts or sit in the inference path.</p>
+
+      <h2 id="what-it-solves">What it solves</h2>
+      <p>If you use several coding tools (Claude Code, Antigravity, Codex CLI, or your own shell CLI), each has its own weekly cap, 5-hour burst window, and model list. Agents tend to spend the flagship weekly pool on trivial edits, or hit the 5-hour limit mid-session. <code>model-buddy</code> checks the pools first and tells the caller which model to use.</p>
+
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">bash</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-p">$ </span>model-buddy status
+<span class="c-p">$ </span>model-buddy pick --prompt "Debug race condition in OAuth token refresh" --reserve --json
+<span class="c-p">$ </span>model-buddy release res_01jfa9w2k8x7b3q4m5n6p7r8s9</code></pre>
+      </div>
+      <p><code>status</code> shows pool usage, <code>pick</code> returns a decision and holds a short reservation, and <code>release</code> frees it when the task ends.</p>
+
+      <h2 id="four-step-pipeline">How a pick works</h2>
+      <p>Every <code>model-buddy pick</code> runs the same four steps on your machine:</p>
+      <ol>
+        <li><strong>Classify.</strong> Use <code>--lane</code> if given. Otherwise map the prompt and <code>--tags</code> to a lane with <a href="classifiers.html">a classifier</a>.</li>
+        <li><strong>Check pools.</strong> Read the weekly and 5-hour usage for each harness, plus active reservations from other sub-agents.</li>
+        <li><strong>Pace and pick.</strong> Walk the lane's fallback list, skip anything disabled, excluded, or missing from the catalog, and apply your <a href="quota-pacing.html">quota policy</a> (<code>spread</code>, <code>smart</code>, or <code>quality</code>).</li>
+        <li><strong>Dispatch and release.</strong> Print the result as <code>json</code>, <code>text</code>, <code>env</code>, or <code>flags</code>, log it to <code>audit.jsonl</code>, and free the reservation on <code>release</code>.</li>
+      </ol>
+
+      <figure class="doc-figure diagram-frame">
+        <img src="../assets/how-it-works-dark.svg" width="960" height="400" alt="Local architecture diagram showing a coding agent calling model-buddy pick, which classifies the prompt, walks the lane, paces quota, and reads live models and usage from Claude Code, Antigravity, Codex CLI, and custom harnesses.">
+        <figcaption><code>model-buddy</code> runs locally and is not in the inference path. It reads harness discovery and usage data and returns a decision.</figcaption>
+      </figure>
+
+      <h2 id="design-guarantees">What to expect</h2>
+      <p><strong>Offline picks.</strong> <code>pick</code>, <code>status</code>, <code>record</code>, and <code>release</code> never check for updates or call out to the network. Cached data keeps a pick under about 5ms (see <a href="harnesses.html">Harnesses &amp; Discovery</a>).</p>
+      <p><strong>Live model discovery.</strong> Models are read from your installed harnesses, not from a list shipped with the tool.</p>
+      <p><strong>Fails open.</strong> If quota data is missing or stale, <code>pick</code> still answers and adds a warning. If System One or Harness LLM classification times out or returns bad output, it falls back to Fast Rules.</p>
+      <p><strong>One Go binary.</strong> Built with Go 1.25+ and two direct dependencies (<code>yaml.v3</code> and <code>x/sys</code>). The web UI is embedded in the binary.</p>
+
+      <div class="callout note">
+        <div class="callout-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7h.01"/></svg>
+        </div>
+        <div class="callout-body">
+          <div class="callout-title">No hardcoded models</div>
+          <p>The shipped source names no model IDs, aliases, effort lists, or rankings, and a test fails the build if one appears. Models come only from live discovery, observed usage, or your own <code>config.yaml</code>. If discovery fails, you see your saved models marked stale, or an empty list with a warning. That is why examples in these docs use placeholders such as <code>&lt;model-id&gt;</code> and <code>&lt;raw-model-id&gt;</code>.</p>
+        </div>
+      </div>
+
+      <h2 id="explore-the-docs">Next steps</h2>
+      <div class="card-grid">
+        <a class="nav-card" href="quickstart.html">
+          <span class="nav-card-kicker">Getting Started</span>
+          <span class="nav-card-title">Installation &amp; Quickstart</span>
+          <span class="nav-card-desc">Install the binary, open the web UI, and run a first pick and release.</span>
+        </a>
+        <a class="nav-card" href="cli.html">
+          <span class="nav-card-kicker">Reference</span>
+          <span class="nav-card-title">CLI Reference</span>
+          <span class="nav-card-desc">Subcommands, flags, output formats, and exit codes.</span>
+        </a>
+        <a class="nav-card" href="configuration.html">
+          <span class="nav-card-kicker">Reference</span>
+          <span class="nav-card-title">Configuration</span>
+          <span class="nav-card-desc">File locations and the <code>config.yaml</code> schema.</span>
+        </a>
+      </div>
+
+      <nav class="pager" aria-label="Page navigation">
+        <a class="pager-link next" href="quickstart.html">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">Installation &amp; Quickstart →</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>model-buddy · MIT license</span>
+        <div class="docs-footer-links">
+          <a href="../index.html">Home</a>
+          <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+          <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+          <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+          <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+        </div>
+      </footer>
+    </article>
+  </main>
+
+  <aside class="docs-toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <ul class="toc-list" id="toc-list"></ul>
+  </aside>
+</div>
+
+<script src="assets/search-index.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>

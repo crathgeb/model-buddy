@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuration | model-buddy Docs</title>
+<meta name="description" content="Where model-buddy keeps config.yaml and its state files, the full config.yaml schema, validation rules, and the request audit log.">
+<meta name="theme-color" content="#181a1e">
+<link rel="icon" type="image/svg+xml" href="../assets/logo-icon-dark.svg">
+<script>try{if(localStorage.getItem('model-buddy-docs-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<header class="docs-header">
+  <div class="docs-header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="docs-sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="brand-link" href="../index.html">
+        <img src="../assets/logo-icon-dark.svg" data-theme-logo alt="" width="28" height="28">
+        <span>model-buddy</span>
+      </a>
+      <a class="docs-pill" href="index.html">Docs</a>
+    </div>
+    <div class="header-spacer"></div>
+    <button type="button" class="search-trigger" id="search-trigger" aria-label="Search documentation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="search-label">Search docs…</span>
+      <span class="kbd">⌘K</span>
+    </button>
+    <nav class="header-nav" aria-label="Top navigation">
+      <a href="../index.html" class="nav-hide-md">Home</a>
+      <a href="cli.html" class="nav-hide-sm">CLI</a>
+      <a href="configuration.html" class="nav-hide-md">Config</a>
+      <a href="https://github.com/crathgeb/model-buddy" class="nav-gh">GitHub</a>
+    </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="nav-backdrop" id="nav-backdrop"></div>
+
+<div class="docs-layout">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-mobile-head">
+      <span>Documentation</span>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Getting Started</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Architecture</a></li>
+        <li><a href="quickstart.html">Installation &amp; Quickstart</a></li>
+        <li><a href="agent-integration.html">Agent Plugin &amp; Skills</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Core Concepts</div>
+      <ul class="nav-list">
+        <li><a href="harnesses.html">Harnesses &amp; Discovery</a></li>
+        <li><a href="routing-lanes.html">Routing Lanes</a></li>
+        <li><a href="quota-pacing.html">Quota Pacing &amp; Reservations</a></li>
+        <li><a href="classifiers.html">Classifiers</a></li>
+      </ul>
+    </div>
+    <div class="nav-group">
+      <div class="nav-kicker">Reference</div>
+      <ul class="nav-list">
+        <li><a href="cli.html">CLI Reference</a></li>
+        <li><a href="configuration.html" aria-current="page">Configuration</a></li>
+        <li><a href="web-ui.html">Web UI &amp; Local HTTP API</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting &amp; FAQ</a></li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="docs-main" id="main-content">
+    <article class="docs-article">
+      <div class="breadcrumb">Reference</div>
+      <h1>Configuration (<code>config.yaml</code>)</h1>
+      <p class="lede">model-buddy follows the XDG Base Directory spec and works before any config file exists.</p>
+
+      <h2 id="xdg-filesystem-layout">XDG filesystem layout</h2>
+      <p><code>XDG_CONFIG_HOME</code> and <code>XDG_STATE_HOME</code> are honored.</p>
+
+      <div class="table-wrap">
+        <table class="docs-table">
+          <thead>
+            <tr>
+              <th>Purpose</th>
+              <th>Default path</th>
+              <th>Mode (dir/file)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>User configuration</td><td><code>~/.config/model-buddy/config.yaml</code></td><td><code>0700</code>/<code>0600</code></td></tr>
+            <tr><td>Quota and model caches</td><td><code>~/.local/state/model-buddy/{usage,models}/&lt;harness&gt;.json</code></td><td><code>0700</code>/<code>0600</code></td></tr>
+            <tr><td>In-flight reservations</td><td><code>~/.local/state/model-buddy/inflight.json</code></td><td><code>0700</code>/<code>0600</code></td></tr>
+            <tr><td>Request audit log</td><td><code>~/.local/state/model-buddy/audit.jsonl</code></td><td><code>0700</code>/<code>0600</code></td></tr>
+            <tr><td>Lock files</td><td><code>~/.local/state/model-buddy/{inflight,audit,refresh-&lt;h&gt;}.lock</code></td><td><code>0600</code></td></tr>
+            <tr><td>Claude statusLine shim</td><td><code>~/.local/state/model-buddy/shims/claude-statusline.sh</code></td><td><code>0755</code></td></tr>
+            <tr><td>System One models and daemons</td><td><code>~/.local/state/model-buddy/system-one/&lt;model-id&gt;/</code></td><td><code>0700</code></td></tr>
+            <tr><td>Update check cache</td><td><code>~/.local/state/model-buddy/update-check.json</code></td><td><code>0600</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Every write (config, caches, <code>inflight.json</code>, <code>audit.jsonl</code> trims) goes to a temp file, is fsynced, then renamed, so a concurrent <code>pick</code> never reads partial data.</p>
+
+      <h2 id="annotated-config">Annotated config.yaml</h2>
+      <p>Without a <code>config.yaml</code>, defaults apply (no models). Empty <code>fallbacks</code> use <a href="routing-lanes.html">starter lanes</a>.</p>
+
+      <div class="code-block">
+        <div class="code-head"><span class="code-lang">yaml</span><button type="button" class="copy-btn">Copy</button></div>
+        <pre><code><span class="c-key">schema_version</span>: <span class="c-num">1</span>
+
+<span class="c-key">harnesses</span>:
+  <span class="c-key">claude-code</span>:
+    <span class="c-key">enabled</span>: <span class="c-bool">true</span>
+    <span class="c-key">extra_models</span>: []            <span class="c-cmt"># optional manual model IDs appended to discovered catalog</span>
+  <span class="c-key">antigravity</span>:
+    <span class="c-key">enabled</span>: <span class="c-bool">true</span>
+    <span class="c-key">extra_models</span>: []
+  <span class="c-cmt"># codex:                      # registered by default; uncomment or toggle in UI to enable</span>
+  <span class="c-cmt">#   enabled: true</span>
+  <span class="c-cmt">#   extra_models: []</span>
+  <span class="c-cmt"># my-cli:                     # custom shell adapter (type: custom)</span>
+  <span class="c-cmt">#   enabled: true</span>
+  <span class="c-cmt">#   type: custom</span>
+  <span class="c-cmt">#   display_name: My CLI</span>
+  <span class="c-cmt">#   binary: my-cli</span>
+  <span class="c-cmt">#   discover_cmd: "my-cli models --json"</span>
+  <span class="c-cmt">#   usage_cmd: "my-cli usage --json"</span>
+  <span class="c-cmt">#   timeout_ms: 10000</span>
+  <span class="c-cmt">#   model_flag: "--model"</span>
+  <span class="c-cmt">#   effort_flag: "--effort"</span>
+  <span class="c-cmt">#   default_pool: "my-cli-main"</span>
+  <span class="c-cmt">#   source_label: "my-cli usage --json"</span>
+  <span class="c-cmt">#   extra_models: []</span>
+
+<span class="c-key">quota_policy</span>: <span class="c-str">smart</span>             <span class="c-cmt"># spread | smart | quality</span>
+
+<span class="c-key">classifier</span>:
+  <span class="c-key">mode</span>: <span class="c-str">deterministic</span>           <span class="c-cmt"># deterministic | system_one | llm</span>
+  <span class="c-key">system_one</span>:
+    <span class="c-key">active_model</span>: <span class="c-str">""</span>            <span class="c-cmt"># "" | kev | openjev | jev-api</span>
+    <span class="c-key">endpoint</span>: <span class="c-str">""</span>                <span class="c-cmt"># e.g. http://127.0.0.1:8009/v1/systemone</span>
+    <span class="c-key">api_key_env</span>: <span class="c-str">"TYPESAFE_API_KEY"</span>
+    <span class="c-key">timeout_ms</span>: <span class="c-num">6000</span>
+  <span class="c-key">llm</span>:
+    <span class="c-key">harness</span>: <span class="c-str">""</span>                 <span class="c-cmt"># chosen by the user; degrades to Fast Rules if unset</span>
+    <span class="c-key">model</span>: <span class="c-str">""</span>
+    <span class="c-key">effort</span>: <span class="c-str">""</span>
+    <span class="c-key">timeout_ms</span>: <span class="c-num">4000</span>
+
+<span class="c-key">default_lane</span>: <span class="c-str">everyday</span>          <span class="c-cmt"># lane used when the prompt matches no tags</span>
+
+<span class="c-key">lanes</span>:
+  - <span class="c-key">id</span>: <span class="c-str">hard</span>
+    <span class="c-key">name</span>: <span class="c-str">Hard / Deep Work</span>
+    <span class="c-key">description</span>: <span class="c-str">"Deep reasoning required: designing syste..."</span>
+    <span class="c-key">default</span>: <span class="c-bool">true</span>
+    <span class="c-key">reserve_ttl</span>: <span class="c-str">15m</span>
+    <span class="c-key">tags</span>: [...]       <span class="c-cmt"># default tags, see Routing Lanes</span>
+    <span class="c-key">fallbacks</span>: []               <span class="c-cmt"># empty uses starter lanes until you choose models</span>
+
+  - <span class="c-key">id</span>: <span class="c-str">everyday</span>
+    <span class="c-key">name</span>: <span class="c-str">Everyday Coding</span>
+    <span class="c-key">description</span>: <span class="c-str">"Writing or changing code with a clear sc..."</span>
+    <span class="c-key">default</span>: <span class="c-bool">true</span>
+    <span class="c-key">reserve_ttl</span>: <span class="c-str">8m</span>
+    <span class="c-key">tags</span>: [...]       <span class="c-cmt"># default tags, see Routing Lanes</span>
+    <span class="c-key">fallbacks</span>: []
+
+  - <span class="c-key">id</span>: <span class="c-str">quick</span>
+    <span class="c-key">name</span>: <span class="c-str">Quick &amp; Light</span>
+    <span class="c-key">description</span>: <span class="c-str">"Trivial, low-effort requests: greetings,..."</span>
+    <span class="c-key">default</span>: <span class="c-bool">true</span>
+    <span class="c-key">reserve_ttl</span>: <span class="c-str">2m</span>
+    <span class="c-key">tags</span>: [...]       <span class="c-cmt"># default tags, see Routing Lanes</span>
+    <span class="c-key">fallbacks</span>: []</code></pre>
+      </div>
+
+      <h2 id="validation-and-defaults">Validation rules and defaults</h2>
+      <p>Invalid config: CLI exit <code>2</code>, HTTP <code>400</code>.</p>
+      <div class="table-wrap"><table class="docs-table">
+        <thead><tr><th>Key</th><th>Rule</th></tr></thead>
+        <tbody>
+          <tr><td><code>schema_version</code></td><td>Defaults to <code>1</code>; other values are invalid.</td></tr>
+          <tr><td><code>harnesses.&lt;id&gt;.type</code></td><td><code>""</code> (built-in) or <code>"custom"</code>. Custom defaults: <code>timeout_ms</code> <code>10000</code>, <code>model_flag</code> <code>--model</code>, <code>effort_flag</code> <code>--effort</code>, <code>default_pool</code> <code>&lt;id&gt;-main</code>.</td></tr>
+          <tr><td><code>quota_policy</code></td><td><code>spread</code>, <code>smart</code>, or <code>quality</code>.</td></tr>
+          <tr><td><code>classifier.mode</code></td><td><code>deterministic</code>, <code>system_one</code>, or <code>llm</code>. Defaults: <code>system_one.timeout_ms</code> <code>6000</code>, <code>system_one.api_key_env</code> <code>TYPESAFE_API_KEY</code>, <code>llm.timeout_ms</code> <code>4000</code>.</td></tr>
+          <tr><td><code>lanes</code></td><td>At least one. <code>id</code> unique kebab-case (<code>^[a-z0-9][a-z0-9-]{0,63}$</code>), non-empty <code>name</code>, optional positive <code>reserve_ttl</code>, tags lowercased and deduplicated, fallbacks need <code>harness</code> and <code>model</code>.</td></tr>
+          <tr><td><code>default_lane</code></td><td>Must match a lane. Otherwise <code>everyday</code> if present, else <code>lanes[0].id</code>.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h2 id="atomic-writes">Atomic writes</h2>
+      <p>Temp file, fsync, rename (see <a href="#xdg-filesystem-layout">layout</a>).</p>
+
+      <h2 id="audit-log">Request audit log (audit.jsonl)</h2>
+      <p>Every real <code>pick</code> (including <code>no_eligible_fallback</code>) appends one JSON line to <code>audit.jsonl</code> under a lock on <code>audit.lock</code>.</p>
+      <ul>
+        <li>Keeps the newest 1,000 entries.</li>
+        <li>Prompts are cut at 2,000 UTF-8 runes (<code>prompt_truncated: true</code>).</li>
+        <li>Entries hold <code>id</code> (<code>aud_&lt;hex&gt;</code>), UTC time, <code>duration_ms</code>, inputs, decision context (policy, lane, classifier, tags), outcome (harness, model, effort, pool, command, skipped, warnings, error), and <code>pool_snapshot</code>.</li>
+        <li>Write errors never fail <code>pick</code>. <strong>Try It Out</strong> never writes here.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Page navigation">
+        <a class="pager-link prev" href="cli.html">
+          <span class="pager-dir">Previous</span>
+          <span class="pager-title">← CLI Reference</span>
+        </a>
+        <a class="pager-link next" href="web-ui.html">
+          <span class="pager-dir">Next</span>
+          <span class="pager-title">Web UI &amp; Local HTTP API →</span>
+        </a>
+      </nav>
+
+      <footer class="docs-footer">
+        <span>model-buddy · MIT license</span>
+        <div class="docs-footer-links">
+          <a href="../index.html">Home</a>
+          <a href="https://github.com/crathgeb/model-buddy">GitHub</a>
+          <a href="https://github.com/crathgeb/model-buddy/blob/main/docs/spec.md">Engineering Spec</a>
+          <a href="https://github.com/crathgeb/model-buddy/releases">Releases</a>
+          <a href="https://github.com/crathgeb/model-buddy/issues">Issues</a>
+        </div>
+      </footer>
+    </article>
+  </main>
+
+  <aside class="docs-toc" aria-label="On this page">
+    <div class="toc-title">On this page</div>
+    <ul class="toc-list" id="toc-list"></ul>
+  </aside>
+</div>
+
+<script src="assets/search-index.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>
