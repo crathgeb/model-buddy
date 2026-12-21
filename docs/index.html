@@ -63,13 +63,13 @@ h1 .ink { background: var(--ink); -webkit-background-clip: text; background-clip
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.ghost { border-color: var(--line-2); background: var(--card); color: var(--text); }
 .btn.ghost:hover { border-color: rgba(255,255,255,.28); }
-.cmd { position: relative; display: flex; align-items: center; background: var(--term); border: 1px solid var(--line-2); border-radius: 10px; text-align: left; }
-.cmd pre { margin: 0; padding: 12px 84px 12px 14px; overflow-x: auto; font: 13.5px/1.5 var(--mono); font-variant-numeric: tabular-nums; flex: 1; min-width: 0; white-space: pre; }
+.cmd { display: flex; align-items: center; background: var(--term); border: 1px solid var(--line-2); border-radius: 10px; text-align: left; }
+.cmd pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: 13.5px/1.5 var(--mono); font-variant-numeric: tabular-nums; flex: 1; min-width: 0; white-space: pre; }
 .cmd .p { color: var(--ok); user-select: none; }
-.cmd .copy { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--card); color: var(--muted); font: 600 12.5px var(--sans); cursor: pointer; }
+.cmd .copy { flex: none; margin: 0 8px 0 0; height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--card); color: var(--muted); font: 600 12.5px var(--sans); cursor: pointer; }
 .cmd .copy:hover { color: var(--text); border-color: rgba(255,255,255,.28); }
 .cmd .copy.done { color: var(--ok); border-color: rgba(74,222,128,.5); }
-.install { max-width: 720px; margin: 22px auto 0; }
+.install { width: max-content; max-width: min(100%, 880px); margin: 22px auto 0; }
 .note { margin-top: 12px; color: var(--faint); font-size: 14px; }
 
 .showcase { margin: 52px auto 0; max-width: 1040px; text-align: left; }
@@ -126,7 +126,8 @@ h3 { margin: 0 0 6px; font-size: 18px; letter-spacing: -.01em; }
 .term .amb { color: var(--amber); } .term .vio { color: var(--violet); }
 .term .gap { display: block; height: .7em; }
 .term .jk { color: #8fb0ff; } .term .js { color: #e2a452; } .term .jb { color: var(--violet); }
-.bar { letter-spacing: -1px; }
+.mbar { display: inline-block; width: 72px; height: 7px; border-radius: 4px; background: #2b303a; vertical-align: middle; overflow: hidden; margin: 0 8px 1px 0; }
+.mbar i { display: block; height: 100%; border-radius: 4px; }
 .fine { padding: 12px 20px; border-top: 1px solid var(--line); color: var(--faint); font-size: 13.5px; }
 
 .steps { display: grid; gap: 16px; }
@@ -405,6 +406,7 @@ footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
   var POLICIES = ['spread', 'smart', 'quality'];
   var POOLS = [
     { id: 'cool', label: 'All cool (30%)', weekly: 30, days: 3.5, burst: 20 },
+    { id: 'ahead', label: 'Ahead of pace (62% · 4.5d left)', weekly: 62, days: 4.5, burst: 30 },
     { id: 'hot', label: 'Primary hot (80% · 3.5d left)', weekly: 80, days: 3.5, burst: 35 },
     { id: 'burst', label: '5h burst full (92%)', weekly: 40, days: 3.5, burst: 92 }
   ];
@@ -431,10 +433,13 @@ footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
     if (lv === 'hot') return policy === 'spread' && !crit ? 'hot' : null;
     return null;
   }
-  function bar(pct) {
-    var n = Math.round(pct / 10), s = '';
-    for (var i = 0; i < 10; i++) s += i < n ? '█' : '░';
-    return s;
+  function bar(pct, lv) {
+    var c = lv === 'cool' || lv === 'expiring' ? 'var(--ok)' : lv === 'hot' ? 'var(--warn)' : 'var(--bad)';
+    return '<span class="mbar"><i style="width:' + Math.max(0, Math.min(100, pct)) + '%;background:' + c + '"></i></span>';
+  }
+  function effortFlags(f, effort) {
+    if (f.harness === 'codex') return '--model ' + f.model + ' -c model_reasoning_effort=' + effort;
+    return '--model ' + f.model + ' --effort ' + effort;
   }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
   function pad(s, n) { s = String(s); while (s.length < n) s += ' '; return s; }
@@ -456,7 +461,7 @@ footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
     out.push('<span class="gap"></span>');
     out.push('<span class="tag">[quota]</span> policy=<span class="amb">' + state.policy + '</span>');
     rows.forEach(function (r) {
-      out.push('  ' + pad(r.fb.pool, 12) + ' <span class="bar">' + bar(r.p.weekly) + '</span> ' + pad(r.p.weekly + '%', 4) + ' wk · ' + pad(r.p.days + 'd left', 9) + ' · 5h ' + pad(r.p.burst + '%', 4) + ' <span class="dim">' + r.lv.lv + ' (' + r.lv.label + ')</span>');
+      out.push('  ' + pad(r.fb.pool, 12) + ' ' + bar(r.p.weekly, r.lv.lv) + ' ' + pad(r.p.weekly + '%', 4) + ' wk · ' + pad(r.p.days + 'd left', 9) + ' · 5h ' + pad(r.p.burst + '%', 4) + ' <span class="dim">' + r.lv.lv + ' (' + r.lv.label + ')</span>');
     });
     out.push('<span class="gap"></span>');
     out.push('<span class="tag">[classify]</span> lane=<span class="vio">' + pr.lane + '</span> tags=[' + pr.tags.join(', ') + '] <span class="dim">via fast_rules</span>');
@@ -481,7 +486,7 @@ footer .right { display: flex; flex-wrap: wrap; gap: 8px 20px; }
     if (forced) out.push('  <span class="bad">all pools under pressure: forced_fallback=true</span>');
     out.push('<span class="gap"></span>');
     var f = pick.fb;
-    out.push('<span class="tag">[dispatch]</span> <span class="ok">' + f.bin + ' --model ' + f.model + '</span> <span class="dim">(effort ' + lane.effort + ', reserved ' + lane.ttl + ')</span>');
+    out.push('<span class="tag">[dispatch]</span> <span class="ok">' + f.bin + ' ' + effortFlags(f, lane.effort) + '</span> <span class="dim">(reserved ' + lane.ttl + ')</span>');
     out.push('<span class="gap"></span>');
     var reason = pick.rank === 1 ? 'Picked #1 ' + f.harness + ' · ' + f.model + ': plenty of room.' : 'Stepped to fallback #' + pick.rank + ' because ' + rows[0].fb.harness + ' was skipped.';
     if (forced) reason = 'All pools are under pressure; using the first eligible fallback.';
