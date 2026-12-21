@@ -26,6 +26,9 @@ type ClassifyResult struct {
 	MatchedTags    []string `json:"matched_tags"`
 	ClassifierUsed string   `json:"classifier"` // "explicit" | "deterministic" | "system_one" | "llm"
 	FallbackReason string   `json:"classifier_fallback_reason,omitempty"`
+	// Warnings are non-fatal notices (e.g. soft --lane keyword match) that
+	// do not affect classifier_fallback_reason.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // Classifier maps a task prompt/tags/lane override to a configured routing lane.
@@ -50,16 +53,7 @@ func (f *FastRulesClassifier) Classify(_ context.Context, req ClassifyRequest, l
 
 	// Explicit --lane bypasses all classifiers.
 	if explicit := strings.TrimSpace(req.ExplicitLane); explicit != "" {
-		for _, lane := range lanes {
-			if lane.ID == explicit {
-				return ClassifyResult{
-					LaneID:         lane.ID,
-					MatchedTags:    []string{},
-					ClassifierUsed: "explicit",
-				}, nil
-			}
-		}
-		return ClassifyResult{}, fmt.Errorf("%w: %q", ErrUnknownLane, explicit)
+		return resolveExplicitLane(explicit, lanes)
 	}
 
 	promptLower := strings.ToLower(req.Prompt)
@@ -251,4 +245,52 @@ func matchASCIIWordBoundary(text, word string) bool {
 		offset = start + 1
 	}
 	return false
+}
+
+// resolveExplicitLane resolves an explicit --lane value: exact case-insensitive
+// ID match first, then a soft keyword match against lane name (weight 3), tags
+// (weight 2) and description (weight 1), ties broken by config order.
+func resolveExplicitLane(explicit string, lanes []config.Lane) (ClassifyResult, error) {
+	for _, lane := range lanes {
+		if strings.EqualFold(lane.ID, explicit) {
+			return ClassifyResult{LaneID: lane.ID, MatchedTags: []string{}, ClassifierUsed: "explicit"}, nil
+		}
+	}
+	query := strings.ToLower(strings.Join(strings.Fields(explicit), " "))
+	bestScore := 0
+	bestID := ""
+	for _, lane := range lanes {
+		score := 0
+		if matchesPromptTag(strings.ToLower(lane.Name), query) {
+			score += 3
+		}
+		for _, tag := range lane.Tags {
+			if matchesPromptTag(strings.ToLower(tag), query) {
+				score += 2
+				break
+			}
+		}
+		if matchesPromptTag(strings.ToLower(lane.EffectiveDescription()), query) {
+			score += 1
+		}
+		if score > bestScore {
+			bestScore = score
+			bestID = lane.ID
+		}
+	}
+	ids := make([]string, 0, len(lanes))
+	for _, lane := range lanes {
+		ids = append(ids, lane.ID)
+	}
+	available := strings.Join(ids, ", ")
+	if bestScore == 0 {
+		return ClassifyResult{}, fmt.Errorf("%w: %q (available: %s)", ErrUnknownLane, explicit, available)
+	}
+	return ClassifyResult{
+		LaneID:         bestID,
+		MatchedTags:    []string{},
+		ClassifierUsed: "explicit",
+		Warnings: []string{fmt.Sprintf("unknown lane %q; matched lane %q by keyword (available: %s)",
+			explicit, bestID, available)},
+	}, nil
 }

@@ -45,8 +45,10 @@ model-buddy pick --prompt "Debug race condition in OAuth token refresh" --reserv
 # Advisory / dry-run query (no sub-agent launched): omit --reserve
 model-buddy pick --prompt "Refactor auth handler" --json
 
-# Override the lane, mark a task critical, or pass explicit tags
-model-buddy pick --lane hard --critical --reserve --json
+# Omit --lane by default so the classifier routes the task.
+# To override, use a lane ID from `model-buddy status --json` (`lanes[].id`);
+# lanes are user-customizable, so never assume specific IDs exist.
+model-buddy pick --lane <lane-id> --critical --reserve --json
 model-buddy pick --prompt "Write unit tests" --tags tests,api --reserve --json
 
 # Restrict to allowed harnesses or exclude specific harnesses / harness:model pairs

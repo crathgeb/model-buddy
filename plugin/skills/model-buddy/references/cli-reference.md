@@ -67,7 +67,7 @@ Pick a `(harness, model, effort)` for a task.
 | Flag | Default | Description |
 | :--- | :--- | :--- |
 | `--prompt <text\|->` | `""` | Task description; `-` reads stdin (capped at 64 KiB) |
-| `--lane <id>` | `""` | Explicit routing lane ID (bypasses classifier) |
+| `--lane <id>` | `""` | Explicit routing lane ID (bypasses classifier). Exact ID match is case-insensitive; otherwise a soft keyword match against lane name, tags and description is tried and a warning is emitted. No match exits `2` and lists available lane IDs |
 | `--tags <t1,t2>` | `""` | Comma-separated task tags (repeatable) |
 | `--harness <id>` | `""` | Allowlist harness ID (repeatable) |
 | `--exclude <id\|id:model>` | `""` | Exclude a harness or specific `harness:model` (repeatable) |
@@ -100,7 +100,7 @@ Default reservation TTLs by lane: `hard` (`15m`), `everyday` (`8m`), `quick` (`2
 
 Shows configured quota policy, classifier mode, active in-flight count, per-harness pool usage/pace, and warnings.
 
-JSON output fields include `config_path`, `quota_policy`, `classifier_mode`, `inflight_count`, `harnesses[]` (`id`, `name`, `enabled`, `source_label`, `discovery_cmd`, `model_count`, `pools[]`, `warnings[]`), and top-level `warnings[]`.
+JSON output fields include `config_path`, `quota_policy`, `classifier_mode`, `inflight_count`, `lanes[]` (`id`, `name`; configured routing lanes in config order — use these IDs with `pick --lane`), `harnesses[]` (`id`, `name`, `enabled`, `source_label`, `discovery_cmd`, `model_count`, `pools[]`, `warnings[]`), and top-level `warnings[]`.
 
 Each pool in `pools[]` includes:
 - `harness_id`, `pool_id`, `pool_label`

@@ -413,8 +413,14 @@ type statusOutput struct {
 	QuotaPolicy    string              `json:"quota_policy"`
 	ClassifierMode string              `json:"classifier_mode"`
 	InflightCount  int                 `json:"inflight_count"`
+	Lanes          []statusLaneView    `json:"lanes"`
 	Harnesses      []statusHarnessView `json:"harnesses"`
 	Warnings       []string            `json:"warnings"`
+}
+
+type statusLaneView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type statusHarnessView struct {
@@ -477,8 +483,12 @@ func runStatus(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 		QuotaPolicy:    cfg.QuotaPolicy,
 		ClassifierMode: cfg.Classifier.Mode,
 		InflightCount:  len(activeRes),
+		Lanes:          make([]statusLaneView, 0, len(cfg.Lanes)),
 		Harnesses:      make([]statusHarnessView, 0),
 		Warnings:       make([]string, 0),
+	}
+	for _, l := range cfg.Lanes {
+		out.Lanes = append(out.Lanes, statusLaneView{ID: l.ID, Name: l.Name})
 	}
 
 	catalogs := make(map[string][]harness.ModelSpec)
@@ -572,6 +582,13 @@ func runStatus(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 
 	// Human-readable output.
 	fmt.Fprintf(stdout, "Policy: %s | Classifier: %s | Active in-flight: %d\n", out.QuotaPolicy, out.ClassifierMode, out.InflightCount)
+	if len(out.Lanes) > 0 {
+		parts := make([]string, 0, len(out.Lanes))
+		for _, l := range out.Lanes {
+			parts = append(parts, fmt.Sprintf("%s (%s)", l.ID, l.Name))
+		}
+		fmt.Fprintf(stdout, "Lanes: %s\n", strings.Join(parts, ", "))
+	}
 	for _, hv := range out.Harnesses {
 		state := "enabled"
 		if !hv.Enabled {
