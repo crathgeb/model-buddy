@@ -209,14 +209,14 @@ func TestEngineOptionCAllEndToEndCases(t *testing.T) {
 	t.Run("9 expired reset timestamp treated as fresh 0%", func(t *testing.T) {
 		past := now.Add(-1 * time.Hour)
 		expiredCC := harness.PoolSnapshot{
-			HarnessID:     "claude-code",
-			PoolID:        "claude-main",
-			WeeklyUsedPct: 99,
-			WeeklyResetAt: &past,
-			Burst5hPct:    99,
+			HarnessID:      "claude-code",
+			PoolID:         "claude-main",
+			WeeklyUsedPct:  99,
+			WeeklyResetAt:  &past,
+			Burst5hPct:     99,
 			Burst5hResetAt: &past,
-			FetchedAt:     now.Add(-2 * time.Hour),
-			Source:        "claude-statusline",
+			FetchedAt:      now.Add(-2 * time.Hour),
+			Source:         "claude-statusline",
 		}
 		eng, _ := newTestEnv(t, now, expiredCC, coolGemini, coolAgyClaude)
 		res, err := eng.Pick(context.Background(), PickRequest{ExplicitLane: "hard"})
@@ -809,4 +809,48 @@ func TestEnginePickWritesAuditLogAndFailOpen(t *testing.T) {
 			t.Fatalf("unexpected Pick result on fail-open: %+v", res)
 		}
 	})
+}
+
+func TestPickExplicitLaneKeywordWarningAndUnknownLane(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	coolGemini := makeSnap(harness.AgyHarnessID, harness.AgyGeminiPoolID, 20, 10, 3.5, now)
+	coolAgyClaude := makeSnap(harness.AgyHarnessID, harness.AgyClaudePoolID, 10, 5, 3.5, now)
+	eng, _ := newTestEnv(t, now, makeSnap("claude-code", "claude-main", 30, 10, 3.5, now), coolGemini, coolAgyClaude)
+
+	res, err := eng.Pick(context.Background(), PickRequest{ExplicitLane: "deep"})
+	if err != nil {
+		t.Fatalf("Pick: %v", err)
+	}
+	if res.Lane != "hard" || res.Classifier != "explicit" || res.ClassifierFallbackReason != "" {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	found := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, `unknown lane "deep"; matched lane "hard" by keyword`) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing keyword warning: %v", res.Warnings)
+	}
+	entries, err := store.NewAuditStore(eng.Paths).List(store.AuditFilter{})
+	if err != nil {
+		t.Fatalf("audit list: %v", err)
+	}
+	auditHas := false
+	for _, e := range entries.Entries {
+		for _, w := range e.Warnings {
+			if strings.Contains(w, "matched lane") {
+				auditHas = true
+			}
+		}
+	}
+	if !auditHas {
+		t.Fatalf("audit entry missing warning: %+v", entries)
+	}
+
+	_, err = eng.Pick(context.Background(), PickRequest{ExplicitLane: "nonexistent"})
+	if !errors.Is(err, classifier.ErrUnknownLane) || !strings.Contains(err.Error(), "available:") {
+		t.Fatalf("expected ErrUnknownLane with available, got %v", err)
+	}
 }

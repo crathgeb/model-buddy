@@ -2324,6 +2324,31 @@
     return flags;
   }
 
+  function auditErrorKind(err) {
+    const s = String(err || '').toLowerCase();
+    if (!s || s.includes('no_eligible_fallback')) return 'no_fallback';
+    if (s.includes('unknown lane')) return 'lane';
+    if (s.includes('unknown harness')) return 'harness';
+    return 'other';
+  }
+
+  function auditErrorLabel(err, inspector) {
+    switch (auditErrorKind(err)) {
+      case 'no_fallback': return inspector ? 'Blocked · No fallback' : 'No fallback';
+      case 'lane': return 'Invalid lane';
+      default: return 'Request error';
+    }
+  }
+
+  function auditErrorSubtitle(err) {
+    switch (auditErrorKind(err)) {
+      case 'no_fallback': return 'All pools busy';
+      case 'lane': return 'Lane not found';
+      case 'harness': return 'Harness not found';
+      default: return 'Request failed';
+    }
+  }
+
   function renderAuditInspector(entry) {
     const ws = document.getElementById('auditWorkspace');
     const panel = document.getElementById('auditInspector');
@@ -2400,8 +2425,8 @@
             <div class="model-cell">
               ${harnessIconHtml(entry.harness, isErr)}
               <div style="min-width:0;">
-                <div style="font-size:14.5px; font-weight:600; ${isErr ? 'color:var(--danger);' : ''}">${isErr ? 'Blocked · No fallback' : esc(modelLabel)}</div>
-                <div style="font-size:12px; color:var(--text-3);">${isErr ? esc(entry.error || 'no_eligible_fallback') : `${esc(harnessName)} · ${esc(effText)}`}</div>
+                <div style="font-size:14.5px; font-weight:600; ${isErr ? 'color:var(--danger);' : ''}">${isErr ? esc(auditErrorLabel(entry.error, true)) : esc(modelLabel)}</div>
+                <div style="font-size:12px; color:var(--text-3);">${isErr ? esc(entry.error || auditErrorSubtitle(entry.error)) : `${esc(harnessName)} · ${esc(effText)}`}</div>
               </div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -2607,10 +2632,10 @@
             <div class="model-cell">
               ${harnessIconHtml(e.harness, isErr)}
               <div style="min-width:0;">
-                <div class="model-name" style="${isErr ? 'color:var(--danger);' : ''}">${isErr ? 'No fallback' : esc(modelLabel)}</div>
+                <div class="model-name" style="${isErr ? 'color:var(--danger);' : ''}">${isErr ? esc(auditErrorLabel(e.error, false)) : esc(modelLabel)}</div>
                 <div class="model-sub">
                   ${isErr
-                    ? `<span>All pools busy</span>`
+                    ? `<span>${esc(auditErrorSubtitle(e.error))}</span>`
                     : `<span class="effort-dot ${esc(effKey)}"></span><span>${esc(effText)}</span>`}
                 </div>
               </div>

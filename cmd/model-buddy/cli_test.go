@@ -824,3 +824,63 @@ func TestCLIVersionCommandAndFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIStatusLanesAndPickSoftLane(t *testing.T) {
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	deps := newTestCLIDeps(t, now, sampleAgyUsage, nil)
+
+	var stdout, stderr bytes.Buffer
+	if code := runCLI([]string{"status", "--json"}, strings.NewReader(""), &stdout, &stderr, deps); code != exitOK {
+		t.Fatalf("status exit=%d stderr=%s", code, stderr.String())
+	}
+	var st statusOutput
+	if err := json.Unmarshal(stdout.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	wantIDs := []string{"hard", "everyday", "quick"}
+	if len(st.Lanes) != len(wantIDs) {
+		t.Fatalf("lanes = %+v", st.Lanes)
+	}
+	for i, id := range wantIDs {
+		if st.Lanes[i].ID != id || st.Lanes[i].Name == "" {
+			t.Fatalf("lane %d = %+v, want id %s", i, st.Lanes[i], id)
+		}
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCLI([]string{"status"}, strings.NewReader(""), &stdout, &stderr, deps); code != exitOK {
+		t.Fatalf("status text exit=%d", code)
+	}
+	if !strings.Contains(stdout.String(), "Lanes: hard (") {
+		t.Fatalf("text status missing lanes: %s", stdout.String())
+	}
+
+	// Soft keyword match succeeds with a warning.
+	stdout.Reset()
+	stderr.Reset()
+	code := runCLI([]string{"pick", "--lane", "light", "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("pick --lane light exit=%d stderr=%s", code, stderr.String())
+	}
+	var res engine.PickResult
+	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if res.Lane != "quick" || res.Classifier != "explicit" || res.ClassifierFallbackReason != "" {
+		t.Fatalf("unexpected: %+v", res)
+	}
+	if len(res.Warnings) == 0 || !strings.Contains(strings.Join(res.Warnings, "|"), `matched lane "quick" by keyword`) {
+		t.Fatalf("missing warning: %v", res.Warnings)
+	}
+
+	// No match still exits 2.
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI([]string{"pick", "--lane", "nonexistent", "--json"}, strings.NewReader(""), &stdout, &stderr, deps)
+	if code != exitUsage {
+		t.Fatalf("expected exitUsage, got %d", code)
+	}
+	if !strings.Contains(stdout.String()+stderr.String(), "available: hard, everyday, quick") {
+		t.Fatalf("error should list lanes: %s %s", stdout.String(), stderr.String())
+	}
+}

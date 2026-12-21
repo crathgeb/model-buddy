@@ -458,6 +458,7 @@ func (e *Engine) selectCandidateInternal(
 	skipped := make([]SkippedCandidate, 0)
 	warnings := make([]string, 0, len(baseWarnings)+1)
 	warnings = append(warnings, baseWarnings...)
+	warnings = append(warnings, clsRes.Warnings...)
 	if strings.TrimSpace(clsRes.FallbackReason) != "" {
 		warnings = append(warnings, formatClassifierFallbackWarning(cfg.Classifier, clsRes.FallbackReason))
 	}

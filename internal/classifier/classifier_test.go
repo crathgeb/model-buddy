@@ -3,6 +3,7 @@ package classifier
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/crathgeb/model-buddy/internal/config"
@@ -149,5 +150,67 @@ func TestFastRulesClassifierWeightsTieBreakAndExplicitLane(t *testing.T) {
 	}
 	if res.LaneID != "hard" || res.ClassifierUsed != "deterministic" || res.FallbackReason == "" {
 		t.Fatalf("unexpected degrading result: %+v", res)
+	}
+}
+
+func TestExplicitLaneTieredResolution(t *testing.T) {
+	cfg := config.Default()
+	ctx := context.Background()
+	fast := NewFastRulesClassifier()
+	classifiers := map[string]Classifier{
+		"fast":       fast,
+		"system_one": NewForConfig(config.ClassifierConfig{Mode: "system_one"}),
+		"llm":        NewForConfig(config.ClassifierConfig{Mode: "llm"}),
+		"degrading":  NewForConfig(config.ClassifierConfig{Mode: "bogus"}),
+	}
+	for name, cls := range classifiers {
+		t.Run(name, func(t *testing.T) {
+			// Exact ID, case-insensitive: no warning.
+			res, err := cls.Classify(ctx, ClassifyRequest{ExplicitLane: " QUICK "}, cfg.Lanes, cfg.DefaultLane)
+			if err != nil || res.LaneID != "quick" || res.ClassifierUsed != "explicit" || len(res.Warnings) != 0 {
+				t.Fatalf("exact: %+v err=%v", res, err)
+			}
+			for kw, want := range map[string]string{"light": "quick", "trivial": "quick", "deep": "hard"} {
+				res, err := cls.Classify(ctx, ClassifyRequest{ExplicitLane: kw}, cfg.Lanes, cfg.DefaultLane)
+				if err != nil {
+					t.Fatalf("%s: %v", kw, err)
+				}
+				if res.LaneID != want || res.ClassifierUsed != "explicit" || res.FallbackReason != "" {
+					t.Fatalf("%s: got %+v want %s", kw, res, want)
+				}
+				if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "matched lane \""+want+"\" by keyword") ||
+					!strings.Contains(res.Warnings[0], "(available: hard, everyday, quick)") {
+					t.Fatalf("%s: bad warning %v", kw, res.Warnings)
+				}
+			}
+			_, err = cls.Classify(ctx, ClassifyRequest{ExplicitLane: "nonexistent"}, cfg.Lanes, cfg.DefaultLane)
+			if !errors.Is(err, ErrUnknownLane) || !strings.Contains(err.Error(), "available: hard, everyday, quick") {
+				t.Fatalf("expected ErrUnknownLane with lanes, got %v", err)
+			}
+		})
+	}
+}
+
+func TestExplicitLaneKeywordWeightsAndTies(t *testing.T) {
+	lanes := []config.Lane{
+		{ID: "a", Name: "Alpha", Tags: []string{"zeta"}, Description: "mentions omega"},
+		{ID: "b", Name: "Omega Lane", Tags: []string{"zeta"}},
+		{ID: "c", Name: "Gamma", Tags: []string{"omega"}},
+	}
+	cls := NewFastRulesClassifier()
+	ctx := context.Background()
+	// name (3) beats tag (2) and description (1).
+	res, err := cls.Classify(ctx, ClassifyRequest{ExplicitLane: "omega"}, lanes, "a")
+	if err != nil || res.LaneID != "b" {
+		t.Fatalf("name weight: %+v %v", res, err)
+	}
+	// tag tie (a and b both 2) -> earliest in config order.
+	res, err = cls.Classify(ctx, ClassifyRequest{ExplicitLane: "zeta"}, lanes, "a")
+	if err != nil || res.LaneID != "a" {
+		t.Fatalf("tie: %+v %v", res, err)
+	}
+	// word boundary: "ome" must not match.
+	if _, err = cls.Classify(ctx, ClassifyRequest{ExplicitLane: "ome"}, lanes, "a"); !errors.Is(err, ErrUnknownLane) {
+		t.Fatalf("expected no partial-word match, got %v", err)
 	}
 }
