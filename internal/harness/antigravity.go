@@ -15,14 +15,13 @@ import (
 )
 
 const (
-	AgyHarnessID     = "antigravity"
-	AgyGeminiPoolID  = "agy-gemini"
-	AgyClaudePoolID  = "agy-claude"
-	AgyFreshTTL      = 60 * time.Second
-	AgySWRWindow     = 30 * time.Minute
-	AgyModelsTTL     = 15 * time.Minute
-	AgyCmdTimeout    = 10 * time.Second
-	AgyUsageSource   = "agy-usage-json"
+	AgyHarnessID    = "antigravity"
+	AgyGeminiPoolID = "agy-gemini"
+	AgyClaudePoolID = "agy-claude"
+	AgyFreshTTL     = 60 * time.Second
+	AgySWRWindow    = 30 * time.Minute
+	AgyCmdTimeout   = 10 * time.Second
+	AgyUsageSource  = "agy-usage-json"
 )
 
 var (
@@ -137,6 +136,9 @@ func (a *AntigravityAdapter) DiscoverModels(ctx context.Context) ([]ModelSpec, [
 	}
 
 	models := ParseAgyModels(out)
+	if len(models) == 0 {
+		return nil, nil, fmt.Errorf("agy models: %w", errNoModels)
+	}
 
 	// Load group descriptions from usage cache when available; if absent, try live usage.
 	var groupDescs map[string]string
@@ -165,7 +167,18 @@ func (a *AntigravityAdapter) DiscoverModels(ctx context.Context) ([]ModelSpec, [
 	}
 
 	_ = SaveModelCatalog(a.Paths, a.ID(), a.now(), models, pools)
-	return models, pools, nil
+	return a.withExtraModels(models), pools, nil
+}
+
+func (a *AntigravityAdapter) withExtraModels(models []ModelSpec) []ModelSpec {
+	return appendUnknownModels(models, a.ExtraModels, fallbackAgyPoolForModel)
+}
+
+func (a *AntigravityAdapter) spawnBackgroundRefresh() error {
+	if a.SpawnRefresh != nil {
+		return a.SpawnRefresh(a.ID())
+	}
+	return SpawnDetachedRefresh(a.ID())
 }
 
 // FetchQuota performs a live `agy usage --json` fetch and atomically updates the

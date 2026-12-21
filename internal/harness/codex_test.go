@@ -222,9 +222,9 @@ func TestCodexAdapterDiscoverModelsPaginationHiddenOrderAndDegradation(t *testin
 		t.Fatalf("models[0].Efforts = %v, want %v", models[0].Efforts, wantEfforts)
 	}
 
-	// Verify catalog was persisted to models/codex.json.
+	// Discovered models (not extra_models) were persisted to models/codex.json.
 	cached, err := LoadModelCatalog(paths, CodexHarnessID)
-	if err != nil || cached == nil || len(cached.Models) != 3 {
+	if err != nil || cached == nil || len(cached.Models) != 2 {
 		t.Fatalf("unexpected persisted catalog: cached=%+v err=%v", cached, err)
 	}
 
@@ -236,29 +236,30 @@ func TestCodexAdapterDiscoverModelsPaginationHiddenOrderAndDegradation(t *testin
 		t.Errorf("FormatCLIArgs without effort = %v", got)
 	}
 
-	// Degradation (1): when live RPC fails and models/codex.json exists, return cached catalog + new extra_models.
-	adapter.ExtraModels = []string{"codex-custom-model", "codex-offline-extra"}
+	// Degradation (1): live RPC fails with a saved catalog -> saved models marked stale, plus current extra_models.
+	resolve := func(a *CodexAdapter) Catalog {
+		return ResolveCatalog(context.Background(), a.Paths, a, CatalogRefresh, now)
+	}
+	ids := func(models []ModelSpec) []string {
+		out := []string{}
+		for _, m := range models {
+			out = append(out, m.ID)
+		}
+		return out
+	}
+	adapter.ExtraModels = []string{"codex-offline-extra"}
 	adapter.RPCCall = func(_ context.Context, _ string, _ any) (json.RawMessage, error) {
 		return nil, errors.New("codex binary missing")
 	}
-	degradedModels, degradedPools, err := adapter.DiscoverModels(context.Background())
-	if err != nil {
-		t.Fatalf("DiscoverModels cached degradation: %v", err)
+	degraded := resolve(adapter)
+	if got, want := ids(degraded.Models), []string{"gpt-6.3-astra", "gpt-6-luna", "codex-offline-extra"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("cached degradation IDs = %v, want %v", got, want)
 	}
-	if len(degradedPools) != 1 || degradedPools[0].ID != CodexPoolID {
-		t.Fatalf("unexpected degraded pools: %+v", degradedPools)
-	}
-	var degradedIDs []string
-	for _, m := range degradedModels {
-		degradedIDs = append(degradedIDs, m.ID)
-	}
-	if !reflect.DeepEqual(degradedIDs, []string{"gpt-6.3-astra", "gpt-6-luna", "codex-custom-model", "codex-offline-extra"}) {
-		t.Fatalf("cached degradation IDs = %v", degradedIDs)
+	if !degraded.Stale || len(degraded.Warnings) != 1 {
+		t.Fatalf("cached degradation must be stale with a warning: %+v", degraded)
 	}
 
-	// Degradation (2): when live RPC fails and no cached models/codex.json exists,
-	// return baseline + observed ~/.codex/sessions models + extra_models.
-	freshPaths := testPaths(t)
+	// Degradation (2): no saved catalog -> only models seen in sessions + extra_models, efforts unknown.
 	if err := os.MkdirAll(sessionsDir, 0700); err != nil {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
@@ -267,24 +268,21 @@ func TestCodexAdapterDiscoverModelsPaginationHiddenOrderAndDegradation(t *testin
 	), 0600); err != nil {
 		t.Fatalf("write session file: %v", err)
 	}
-	offlineAdapter := NewCodexAdapter(freshPaths, nil)
+	offlineAdapter := NewCodexAdapter(testPaths(t), nil)
 	offlineAdapter.SessionsDir = sessionsDir
 	offlineAdapter.ExtraModels = []string{"codex-extra-only"}
-	offlineAdapter.RPCCall = func(_ context.Context, _ string, _ any) (json.RawMessage, error) {
-		return nil, errors.New("offline")
+	offlineAdapter.RPCCall = adapter.RPCCall
+	offline := resolve(offlineAdapter)
+	if got, want := ids(offline.Models), []string{"gpt-5.4-codex", "codex-extra-only"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("offline IDs = %v, want exactly %v", got, want)
 	}
-	offlineModels, _, err := offlineAdapter.DiscoverModels(context.Background())
-	if err != nil {
-		t.Fatalf("DiscoverModels baseline degradation: %v", err)
-	}
-	has := map[string]bool{}
-	for _, m := range offlineModels {
-		has[m.ID] = true
-	}
-	for _, want := range []string{"gpt-5.3-codex", "o3", "gpt-5.4-codex", "codex-extra-only"} {
-		if !has[want] {
-			t.Errorf("baseline degradation missing %q", want)
+	for _, m := range offline.Models {
+		if len(m.Efforts) != 0 || !m.EffortsUnknown {
+			t.Errorf("%s: efforts must be unknown, got %+v", m.ID, m)
 		}
+	}
+	if offline.Complete || len(offline.Warnings) != 1 {
+		t.Fatalf("offline catalog must be incomplete with a warning: %+v", offline)
 	}
 }
 

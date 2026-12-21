@@ -67,6 +67,32 @@ func newTestCLIDeps(t *testing.T, now time.Time, agyUsageJSON string, fetchCount
 	}
 }
 
+// fixtureConfig is the default config with saved lane models, as an existing
+// user would have. Model names belong in test fixtures only.
+func fixtureConfig() *config.Config {
+	cfg := config.Default()
+	lanes := map[string][]config.Fallback{
+		"hard": {
+			{Harness: "claude-code", Model: "opus", Effort: "high"},
+			{Harness: "antigravity", Model: "gemini-4-neon", Effort: "high"},
+			{Harness: "antigravity", Model: "claude-opus-5-5", Effort: "high"},
+		},
+		"everyday": {
+			{Harness: "claude-code", Model: "sonnet", Effort: "medium"},
+			{Harness: "antigravity", Model: "gemini-4-carbon", Effort: "medium"},
+			{Harness: "antigravity", Model: "claude-sonnet-5-5", Effort: "medium"},
+		},
+		"quick": {
+			{Harness: "antigravity", Model: "gemini-4-hydrogen", Effort: "low"},
+			{Harness: "claude-code", Model: "haiku", Effort: ""},
+		},
+	}
+	for i := range cfg.Lanes {
+		cfg.Lanes[i].Fallbacks = lanes[cfg.Lanes[i].ID]
+	}
+	return cfg
+}
+
 const sampleAgyUsage = `{
   "status": "SUCCESS",
   "command": {
@@ -97,6 +123,9 @@ const sampleAgyUsage = `{
 func TestCLIPickFormatsConflictsStdinCapAndExitCodes(t *testing.T) {
 	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
 	deps := newTestCLIDeps(t, now, sampleAgyUsage, nil)
+	if err := config.Save(deps.paths.ConfigFile(), fixtureConfig()); err != nil {
+		t.Fatalf("save config: %v", err)
+	}
 
 	// Seed Claude usage as hot (80%, 3.5d left) so pick steps to antigravity gemini-4-neon-high.
 	reset := now.Add(84 * time.Hour)
@@ -337,6 +366,9 @@ func TestCLIRecordReleaseRefreshDedupShimAndStatusDrift(t *testing.T) {
 	}
 
 	// 4. status --json flags live-catalog model drift warnings.
+	if err := config.Save(deps.paths.ConfigFile(), fixtureConfig()); err != nil {
+		t.Fatalf("save config: %v", err)
+	}
 	_ = harness.SaveModelCatalog(deps.paths, harness.AgyHarnessID, now, []harness.ModelSpec{
 		{ID: "gemini-4-hydrogen", Label: "Gemini Hydrogen", PoolID: harness.AgyGeminiPoolID},
 	}, nil)

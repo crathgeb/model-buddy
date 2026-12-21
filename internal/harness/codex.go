@@ -114,37 +114,15 @@ func (c *CodexAdapter) withAppServer(ctx context.Context, fn func(ctx context.Co
 
 // DiscoverModels queries `model/list` (including cursor pagination) over
 // `codex app-server --stdio`, skips hidden models, preserves advertised
-// reasoning effort ordering, merges extra_models, and persists models/codex.json.
-// If live discovery fails, degrades gracefully to cached models/codex.json or
-// baseline + observed ~/.codex/sessions models + extra_models.
+// reasoning effort ordering, persists models/codex.json, and adds extra_models.
 func (c *CodexAdapter) DiscoverModels(ctx context.Context) ([]ModelSpec, []PoolMeta, error) {
-	pools := []PoolMeta{
-		{ID: CodexPoolID, Label: CodexPoolLabel},
-	}
-
 	models, err := c.discoverModelsLive(ctx)
-	if err == nil && len(models) > 0 {
-		models = c.appendExtraModels(models)
-		_ = SaveModelCatalog(c.Paths, c.ID(), c.now(), models, pools)
-		return models, pools, nil
+	if err != nil {
+		return nil, nil, err
 	}
-
-	// Degrade gracefully when live codex app-server is unavailable:
-	// 1. Prefer previously cached models/codex.json if non-empty.
-	if cached, cErr := LoadModelCatalog(c.Paths, c.ID()); cErr == nil && cached != nil && len(cached.Models) > 0 {
-		out := make([]ModelSpec, len(cached.Models))
-		copy(out, cached.Models)
-		out = c.appendExtraModels(out)
-		cachedPools := cached.Pools
-		if len(cachedPools) == 0 {
-			cachedPools = pools
-		}
-		return out, cachedPools, nil
-	}
-
-	// 2. Fall back to baseline + observed ~/.codex/sessions models + extra_models.
-	fallback := c.fallbackBaselineModels()
-	return fallback, pools, nil
+	pools := []PoolMeta{{ID: CodexPoolID, Label: CodexPoolLabel}}
+	_ = SaveModelCatalog(c.Paths, c.ID(), c.now(), models, pools)
+	return c.withExtraModels(models), pools, nil
 }
 
 func (c *CodexAdapter) discoverModelsLive(ctx context.Context) ([]ModelSpec, error) {
@@ -186,25 +164,21 @@ func (c *CodexAdapter) discoverModelsLive(ctx context.Context) ([]ModelSpec, err
 
 				label := strings.TrimSpace(item.DisplayName)
 				if label == "" {
-					label = codexModelLabel(id)
+					label = id
 				}
 
-				efforts := make([]string, 0, len(item.SupportedReasoningEfforts))
-				seenEff := make(map[string]bool, len(item.SupportedReasoningEfforts))
+				levels := make([]string, 0, len(item.SupportedReasoningEfforts))
 				for _, e := range item.SupportedReasoningEfforts {
-					eff := strings.TrimSpace(e.ReasoningEffort)
-					if eff == "" || seenEff[eff] {
-						continue
-					}
-					seenEff[eff] = true
-					efforts = append(efforts, eff)
+					levels = append(levels, e.ReasoningEffort)
 				}
 
 				models = append(models, ModelSpec{
-					ID:      id,
-					Label:   label,
-					PoolID:  CodexPoolID,
-					Efforts: efforts,
+					ID:             id,
+					Label:          label,
+					PoolID:         CodexPoolID,
+					Efforts:        cleanEfforts(levels),
+					EffortsUnknown: item.SupportedReasoningEfforts == nil,
+					Default:        item.IsDefault,
 				})
 			}
 
@@ -226,96 +200,23 @@ func (c *CodexAdapter) discoverModelsLive(ctx context.Context) ([]ModelSpec, err
 	return models, nil
 }
 
-func (c *CodexAdapter) appendExtraModels(models []ModelSpec) []ModelSpec {
-	seen := make(map[string]bool, len(models))
-	for _, m := range models {
-		seen[m.ID] = true
-	}
-	for _, extra := range c.ExtraModels {
-		extra = strings.TrimSpace(extra)
-		if extra == "" || seen[extra] {
-			continue
-		}
-		seen[extra] = true
-		models = append(models, ModelSpec{
-			ID:      extra,
-			Label:   codexModelLabel(extra),
-			PoolID:  CodexPoolID,
-			Efforts: codexEffortsForModel(extra),
-		})
-	}
-	return models
+func (c *CodexAdapter) withExtraModels(models []ModelSpec) []ModelSpec {
+	return appendUnknownModels(models, c.ExtraModels, codexPool)
 }
 
-func (c *CodexAdapter) fallbackBaselineModels() []ModelSpec {
-	models := []ModelSpec{
-		{
-			ID:      "gpt-5.3-codex",
-			Label:   "GPT-5.3 Codex",
-			PoolID:  CodexPoolID,
-			Efforts: []string{"low", "medium", "high", "xhigh"},
-		},
-		{
-			ID:      "gpt-5.2-codex",
-			Label:   "GPT-5.2 Codex",
-			PoolID:  CodexPoolID,
-			Efforts: []string{"low", "medium", "high", "xhigh"},
-		},
-		{
-			ID:      "gpt-5.1-codex",
-			Label:   "GPT-5.1 Codex",
-			PoolID:  CodexPoolID,
-			Efforts: []string{"low", "medium", "high"},
-		},
-		{
-			ID:      "gpt-5.1-codex-mini",
-			Label:   "GPT-5.1 Codex Mini",
-			PoolID:  CodexPoolID,
-			Efforts: []string{"low", "medium", "high"},
-		},
-		{
-			ID:      "o3",
-			Label:   "o3",
-			PoolID:  CodexPoolID,
-			Efforts: []string{"low", "medium", "high"},
-		},
-		{
-			ID:      "o4-mini",
-			Label:   "o4-mini",
-			PoolID:  CodexPoolID,
-			Efforts: []string{"low", "medium", "high"},
-		},
-	}
-
-	seen := make(map[string]bool, len(models))
-	for _, m := range models {
-		seen[m.ID] = true
-	}
-
-	observed := c.scanObservedSessionModels()
-	if usage, err := LoadUsageCache(c.Paths, c.ID()); err == nil && usage != nil {
-		if obs := strings.TrimSpace(usage.ObservedModelID); obs != "" {
-			observed = append(observed, obs)
-		}
-	}
-
-	sort.Strings(observed)
-	for _, id := range observed {
-		id = strings.TrimSpace(id)
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		models = append(models, ModelSpec{
-			ID:      id,
-			Label:   codexModelLabel(id),
-			PoolID:  CodexPoolID,
-			Efforts: codexEffortsForModel(id),
-		})
-	}
-
-	return c.appendExtraModels(models)
+// observedModels returns models seen in recent Codex sessions, newest first.
+func (c *CodexAdapter) observedModels() []ModelSpec {
+	return appendUnknownModels(nil, c.scanObservedSessionModels(), codexPool)
 }
+
+func (c *CodexAdapter) spawnBackgroundRefresh() error {
+	if c.SpawnRefresh != nil {
+		return c.SpawnRefresh(c.ID())
+	}
+	return SpawnDetachedRefresh(c.ID())
+}
+
+func codexPool(string) string { return CodexPoolID }
 
 // FetchQuota performs a live `account/rateLimits/read` RPC against
 // `codex app-server --stdio`, rolls over expired reset timestamps, sets
@@ -801,11 +702,11 @@ type codexAppServerRateLimitsResult struct {
 }
 
 type codexAppServerRateLimitBucket struct {
-	LimitID   string                      `json:"limitId"`
-	LimitName string                      `json:"limitName"`
-	PlanType  string                      `json:"planType"`
-	Primary   *codexAppServerWindow       `json:"primary"`
-	Secondary *codexAppServerWindow       `json:"secondary"`
+	LimitID   string                `json:"limitId"`
+	LimitName string                `json:"limitName"`
+	PlanType  string                `json:"planType"`
+	Primary   *codexAppServerWindow `json:"primary"`
+	Secondary *codexAppServerWindow `json:"secondary"`
 }
 
 type codexAppServerWindow struct {
@@ -1290,22 +1191,4 @@ func bytesTrimSpace(b []byte) []byte {
 		end--
 	}
 	return b[start:end]
-}
-
-func codexModelLabel(id string) string {
-	lower := strings.ToLower(id)
-	switch {
-	case strings.HasPrefix(lower, "gpt-"):
-		return "GPT-" + strings.TrimPrefix(id, id[:4])
-	default:
-		return id
-	}
-}
-
-func codexEffortsForModel(id string) []string {
-	lower := strings.ToLower(id)
-	if strings.Contains(lower, "5.3") || strings.Contains(lower, "5.2") || strings.Contains(lower, "pro") {
-		return []string{"low", "medium", "high", "xhigh"}
-	}
-	return []string{"low", "medium", "high"}
 }

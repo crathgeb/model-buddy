@@ -55,7 +55,7 @@ func newTestEnv(t *testing.T, now time.Time, ccSnap, agyGeminiSnap, agyClaudeSna
 		ConfigDir: filepath.Join(base, "cfg"),
 		StateDir:  filepath.Join(base, "state"),
 	}
-	cfg := config.Default()
+	cfg := fixtureConfig()
 	inflight := store.NewInflightStore(paths)
 	inflight.Now = func() time.Time { return now }
 
@@ -77,6 +77,32 @@ func newTestEnv(t *testing.T, now time.Time, ccSnap, agyGeminiSnap, agyClaudeSna
 	eng := New(cfg, paths, reg, inflight)
 	eng.Now = func() time.Time { return now }
 	return eng, paths
+}
+
+// fixtureConfig is the default config with saved lane models, as an existing
+// user would have. Model names belong in test fixtures only.
+func fixtureConfig() *config.Config {
+	cfg := config.Default()
+	lanes := map[string][]config.Fallback{
+		"hard": {
+			{Harness: "claude-code", Model: "opus", Effort: "high"},
+			{Harness: "antigravity", Model: "gemini-4-neon", Effort: "high"},
+			{Harness: "antigravity", Model: "claude-opus-5-5", Effort: "high"},
+		},
+		"everyday": {
+			{Harness: "claude-code", Model: "sonnet", Effort: "medium"},
+			{Harness: "antigravity", Model: "gemini-4-carbon", Effort: "medium"},
+			{Harness: "antigravity", Model: "claude-sonnet-5-5", Effort: "medium"},
+		},
+		"quick": {
+			{Harness: "antigravity", Model: "gemini-4-hydrogen", Effort: "low"},
+			{Harness: "claude-code", Model: "haiku", Effort: ""},
+		},
+	}
+	for i := range cfg.Lanes {
+		cfg.Lanes[i].Fallbacks = lanes[cfg.Lanes[i].ID]
+	}
+	return cfg
 }
 
 func makeSnap(hID, pID string, weekly, burst, daysLeft float64, now time.Time) harness.PoolSnapshot {
@@ -209,14 +235,14 @@ func TestEngineOptionCAllEndToEndCases(t *testing.T) {
 	t.Run("9 expired reset timestamp treated as fresh 0%", func(t *testing.T) {
 		past := now.Add(-1 * time.Hour)
 		expiredCC := harness.PoolSnapshot{
-			HarnessID:     "claude-code",
-			PoolID:        "claude-main",
-			WeeklyUsedPct: 99,
-			WeeklyResetAt: &past,
-			Burst5hPct:    99,
+			HarnessID:      "claude-code",
+			PoolID:         "claude-main",
+			WeeklyUsedPct:  99,
+			WeeklyResetAt:  &past,
+			Burst5hPct:     99,
 			Burst5hResetAt: &past,
-			FetchedAt:     now.Add(-2 * time.Hour),
-			Source:        "claude-statusline",
+			FetchedAt:      now.Add(-2 * time.Hour),
+			Source:         "claude-statusline",
 		}
 		eng, _ := newTestEnv(t, now, expiredCC, coolGemini, coolAgyClaude)
 		res, err := eng.Pick(context.Background(), PickRequest{ExplicitLane: "hard"})
@@ -306,7 +332,7 @@ func TestEngineReservationPersistsAcrossNewerTelemetrySnapshot(t *testing.T) {
 		ConfigDir: filepath.Join(base, "cfg"),
 		StateDir:  filepath.Join(base, "state"),
 	}
-	cfg := config.Default()
+	cfg := fixtureConfig()
 
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	inflight := store.NewInflightStore(paths)

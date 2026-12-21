@@ -105,7 +105,8 @@ func RegistryForConfig(paths store.Paths, inflight *store.InflightStore, cfg *co
 }
 
 // LoadModelCatalog reads ~/.local/state/model-buddy/models/<harness>.json.
-// Returns (nil, nil) if the cache file does not exist.
+// Returns (nil, nil) if the file does not exist or was written by a version
+// whose catalogs are not trusted (see CatalogFormatVersion).
 func LoadModelCatalog(paths store.Paths, harnessID string) (*ModelCatalogCache, error) {
 	var cache ModelCatalogCache
 	err := store.ReadJSON(paths.ModelsFile(harnessID), &cache)
@@ -115,16 +116,20 @@ func LoadModelCatalog(paths store.Paths, harnessID string) (*ModelCatalogCache, 
 	if err != nil {
 		return nil, err
 	}
+	if cache.FormatVersion != CatalogFormatVersion {
+		return nil, nil
+	}
 	return &cache, nil
 }
 
 // SaveModelCatalog atomically writes ~/.local/state/model-buddy/models/<harness>.json.
 func SaveModelCatalog(paths store.Paths, harnessID string, fetchedAt time.Time, models []ModelSpec, pools []PoolMeta) error {
 	cache := ModelCatalogCache{
-		HarnessID: harnessID,
-		FetchedAt: fetchedAt.UTC(),
-		Models:    models,
-		Pools:     pools,
+		FormatVersion: CatalogFormatVersion,
+		HarnessID:     harnessID,
+		FetchedAt:     fetchedAt.UTC(),
+		Models:        models,
+		Pools:         pools,
 	}
 	if cache.Models == nil {
 		cache.Models = []ModelSpec{}

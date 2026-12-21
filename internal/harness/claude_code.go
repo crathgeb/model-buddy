@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -22,8 +21,8 @@ const (
 	ClaudeSourceShim = "claude-statusline"
 )
 
-// ClaudeCodeAdapter integrates Claude Code via stable aliases, ~/.claude/settings.json,
-// and a non-destructive statusLine telemetry shim.
+// ClaudeCodeAdapter integrates Claude Code via its saved model catalog,
+// ~/.claude/settings.json, and a non-destructive statusLine telemetry shim.
 type ClaudeCodeAdapter struct {
 	Paths              store.Paths
 	Inflight           *store.InflightStore
@@ -52,7 +51,7 @@ func (c *ClaudeCodeAdapter) ID() string           { return ClaudeHarnessID }
 func (c *ClaudeCodeAdapter) DisplayName() string  { return "Claude Code" }
 func (c *ClaudeCodeAdapter) Binary() string       { return "claude" }
 func (c *ClaudeCodeAdapter) SourceLabel() string  { return "Claude statusLine shim" }
-func (c *ClaudeCodeAdapter) DiscoveryCmd() string { return "~/.claude/settings.json" }
+func (c *ClaudeCodeAdapter) DiscoveryCmd() string { return "~/.claude/cache/model-catalog" }
 
 func (c *ClaudeCodeAdapter) now() time.Time {
 	if c.Now != nil {
@@ -71,125 +70,86 @@ func (c *ClaudeCodeAdapter) selfBinary() string {
 	return "model-buddy"
 }
 
-// DiscoverModels builds the Claude Code catalog from stable aliases (opus, sonnet, haiku),
-// ~/.claude/settings.json modelSettings, observed_model_id in usage cache, fable detection,
-// and configured extra_models.
+// claudeDir is the Claude Code directory that holds settings.json.
+func (c *ClaudeCodeAdapter) claudeDir() string {
+	return filepath.Dir(c.ClaudeSettingsPath)
+}
+
+func (c *ClaudeCodeAdapter) localDiscovery() bool { return true }
+
+// DiscoverModels reads aliases, models and effort levels from the model catalog
+// that Claude Code keeps for the signed-in account, then adds observed models
+// and extra_models. It fails when that catalog is missing or unrecognized.
 func (c *ClaudeCodeAdapter) DiscoverModels(_ context.Context) ([]ModelSpec, []PoolMeta, error) {
-	models := []ModelSpec{
-		{
-			ID:      "opus",
-			Label:   "Claude Opus (alias)",
-			PoolID:  ClaudePoolID,
-			Efforts: []string{"low", "medium", "high", "xhigh", "max"},
-		},
-		{
-			ID:      "sonnet",
-			Label:   "Claude Sonnet (alias)",
-			PoolID:  ClaudePoolID,
-			Efforts: []string{"low", "medium", "high"},
-		},
-		{
-			ID:      "haiku",
-			Label:   "Claude Haiku (alias)",
-			PoolID:  ClaudePoolID,
-			Efforts: []string{},
-		},
+	if c.ClaudeSettingsPath == "" {
+		return nil, nil, errors.New("cannot resolve the Claude Code directory")
+	}
+	cat, err := loadClaudeCatalog(c.claudeDir())
+	if err != nil {
+		return nil, nil, err
 	}
 
-	seen := map[string]bool{
-		"opus":   true,
-		"sonnet": true,
-		"haiku":  true,
+	ids, configured := c.observedModelIDs()
+	models := appendUnknownModels(cat.models, ids, claudePool)
+	if configured == "" {
+		configured = cat.defaultModel
 	}
+	markDefaultModel(models, configured)
 
-	observed := make([]string, 0)
-	fableDetected := false
+	pools := []PoolMeta{{ID: ClaudePoolID, Label: ClaudePoolLabel}}
+	fetchedAt := cat.fetchedAt
+	if now := c.now(); fetchedAt.After(now) {
+		fetchedAt = now
+	}
+	_ = SaveModelCatalog(c.Paths, c.ID(), fetchedAt, models, pools)
+	return c.withExtraModels(models), pools, nil
+}
 
-	// 1. Read ~/.claude/settings.json modelSettings keys.
-	if c.ClaudeSettingsPath != "" {
-		if data, err := os.ReadFile(c.ClaudeSettingsPath); err == nil {
-			var settings struct {
-				ModelSettings map[string]any `json:"modelSettings"`
-			}
-			if json.Unmarshal(data, &settings) == nil && len(settings.ModelSettings) > 0 {
-				keys := sortedMapKeys(settings.ModelSettings)
-				for _, k := range keys {
-					k = strings.TrimSpace(k)
-					if k == "" {
-						continue
-					}
-					if strings.Contains(strings.ToLower(k), "fable") {
-						fableDetected = true
-					}
-					observed = append(observed, k)
-				}
-			}
+func (c *ClaudeCodeAdapter) withExtraModels(models []ModelSpec) []ModelSpec {
+	return appendUnknownModels(models, c.ExtraModels, claudePool)
+}
+
+func (c *ClaudeCodeAdapter) observedModels() []ModelSpec {
+	ids, configured := c.observedModelIDs()
+	models := appendUnknownModels(nil, ids, claudePool)
+	if configured == "" && len(models) > 0 {
+		if usage, err := LoadUsageCache(c.Paths, c.ID()); err == nil && usage != nil {
+			configured = strings.TrimSpace(usage.ObservedModelID)
 		}
 	}
+	markDefaultModel(models, configured)
+	return models
+}
 
-	// 2. Inspect usage/claude-code.json observed_model_id.
+// observedModelIDs returns models seen in the user's Claude settings and in
+// recorded usage, plus the model the user configured as their default (if any).
+func (c *ClaudeCodeAdapter) observedModelIDs() (ids []string, configured string) {
+	var settings struct {
+		Model         json.RawMessage            `json:"model"`
+		ModelSettings map[string]json.RawMessage `json:"modelSettings"`
+	}
+	if data, err := os.ReadFile(c.ClaudeSettingsPath); err == nil && json.Unmarshal(data, &settings) == nil {
+		// "default" means "no choice", not a model.
+		if m := rawString(settings.Model); m != "" && !strings.EqualFold(m, "default") {
+			configured = m
+			ids = append(ids, m)
+		}
+	}
 	if usage, err := LoadUsageCache(c.Paths, c.ID()); err == nil && usage != nil {
-		if obs := strings.TrimSpace(usage.ObservedModelID); obs != "" {
-			if strings.Contains(strings.ToLower(obs), "fable") {
-				fableDetected = true
-			}
-			observed = append(observed, obs)
+		ids = append(ids, usage.ObservedModelID)
+	}
+	return append(ids, sortedMapKeys(settings.ModelSettings)...), configured
+}
+
+func claudePool(string) string { return ClaudePoolID }
+
+func markDefaultModel(models []ModelSpec, id string) {
+	for i := range models {
+		if id != "" && models[i].ID == id {
+			models[i].Default = true
+			return
 		}
 	}
-
-	// 3. Also check ExtraModels for fable detection.
-	for _, em := range c.ExtraModels {
-		if strings.Contains(strings.ToLower(em), "fable") {
-			fableDetected = true
-		}
-	}
-
-	if fableDetected && !seen["fable"] {
-		seen["fable"] = true
-		models = append(models, ModelSpec{
-			ID:      "fable",
-			Label:   "Claude Fable (alias)",
-			PoolID:  ClaudePoolID,
-			Efforts: []string{"low", "medium", "high", "xhigh", "max"},
-		})
-	}
-
-	// Append concrete observed model IDs (sorted, deduplicated).
-	sort.Strings(observed)
-	for _, id := range observed {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		models = append(models, ModelSpec{
-			ID:      id,
-			Label:   claudeConcreteLabel(id),
-			PoolID:  ClaudePoolID,
-			Efforts: claudeEffortsForModel(id),
-		})
-	}
-
-	// Append configured extra_models (deduplicated).
-	for _, extra := range c.ExtraModels {
-		extra = strings.TrimSpace(extra)
-		if extra == "" || seen[extra] {
-			continue
-		}
-		seen[extra] = true
-		models = append(models, ModelSpec{
-			ID:      extra,
-			Label:   claudeConcreteLabel(extra),
-			PoolID:  ClaudePoolID,
-			Efforts: claudeEffortsForModel(extra),
-		})
-	}
-
-	pools := []PoolMeta{
-		{ID: ClaudePoolID, Label: ClaudePoolLabel},
-	}
-
-	_ = SaveModelCatalog(c.Paths, c.ID(), c.now(), models, pools)
-	return models, pools, nil
 }
 
 // FetchQuota reads ~/.local/state/model-buddy/usage/claude-code.json, rolls over
@@ -587,32 +547,4 @@ printf '\n'
 
 func posixShellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-func claudeConcreteLabel(id string) string {
-	lower := strings.ToLower(id)
-	switch {
-	case strings.Contains(lower, "opus"):
-		return fmt.Sprintf("Claude Opus (%s)", id)
-	case strings.Contains(lower, "sonnet"):
-		return fmt.Sprintf("Claude Sonnet (%s)", id)
-	case strings.Contains(lower, "fable"):
-		return fmt.Sprintf("Claude Fable (%s)", id)
-	case strings.Contains(lower, "haiku"):
-		return fmt.Sprintf("Claude Haiku (%s)", id)
-	default:
-		return id
-	}
-}
-
-func claudeEffortsForModel(id string) []string {
-	lower := strings.ToLower(id)
-	switch {
-	case strings.Contains(lower, "opus"), strings.Contains(lower, "fable"):
-		return []string{"low", "medium", "high", "xhigh", "max"}
-	case strings.Contains(lower, "haiku"):
-		return []string{}
-	default:
-		return []string{"low", "medium", "high"}
-	}
 }

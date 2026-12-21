@@ -158,7 +158,7 @@ func TestGetVersion(t *testing.T) {
 		t.Fatalf("code=%d cc=%q", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 	got := decode[VersionResponse](t, rec)
-	if got != (VersionResponse{Version: "0.1.1", Commit: "abc1234", BuildDate: "2026-12-01"}) {
+	if got != (VersionResponse{Version: "0.1.1", Commit: "abc1234", BuildDate: "2026-12-01", InstalledVersion: "0.1.1"}) {
 		t.Errorf("%+v", got)
 	}
 }

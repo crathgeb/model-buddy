@@ -118,9 +118,9 @@ classifier:
     api_key_env: "TYPESAFE_API_KEY"
     timeout_ms: 6000
   llm:
-    harness: "antigravity"    # harness ID for fast LLM classification
-    model: "gemini-4-hydrogen"
-    effort: "low"
+    harness: ""               # harness ID for fast LLM classification; chosen by the user
+    model: ""                 # until a model is chosen, mode "llm" degrades to Fast Rules with a warning
+    effort: ""
     timeout_ms: 4000
 
 default_lane: everyday        # fallback lane ID when prompt matches zero tags
@@ -132,16 +132,7 @@ lanes:
     default: true
     reserve_ttl: 15m          # optional per-lane reservation TTL (default: hard=15m, everyday=8m, quick=2m, custom=10m)
     tags: [architecture, debug, "race condition", planning, security, root-cause, deadlock, concurrency, "system design", migration, performance, profiling, "memory leak", distributed, rfc, "breaking change", incident]
-    fallbacks:
-      - harness: claude-code
-        model: opus
-        effort: high
-      - harness: antigravity
-        model: gemini-4-neon
-        effort: high
-      - harness: antigravity
-        model: claude-opus-5-5
-        effort: high
+    fallbacks: []             # no models chosen yet; see §3.3
 
   - id: everyday
     name: Everyday Coding
@@ -149,16 +140,7 @@ lanes:
     default: true
     reserve_ttl: 8m
     tags: [feature, tests, refactor, "code review", bugfix, "bug fix", api, implement, endpoint, component, "unit test", "integration test", schema, cli, middleware, cleanup]
-    fallbacks:
-      - harness: claude-code
-        model: sonnet
-        effort: medium
-      - harness: antigravity
-        model: gemini-4-carbon
-        effort: medium
-      - harness: antigravity
-        model: claude-sonnet-5-5
-        effort: medium
+    fallbacks: []             # no models chosen yet; see §3.3
 
   - id: quick
     name: Quick & Light
@@ -166,18 +148,12 @@ lanes:
     default: true
     reserve_ttl: 2m
     tags: [search, summarize, docs, rename, quick, "small edit", typo, comment, readme, format, explain, lookup, changelog, docstring, tldr, grep]
-    fallbacks:
-      - harness: antigravity
-        model: gemini-4-hydrogen
-        effort: low
-      - harness: claude-code
-        model: haiku
-        effort: ""
+    fallbacks: []             # no models chosen yet; see §3.3
 ```
 
 ### 3.2 Validation & Defaults
 
-- If `config.yaml` does not exist on read, `config.Load()` returns `config.Default()` (matching the defaults above) without failing; `config.Save()` creates parent directories and writes atomically.
+- If `config.yaml` does not exist on read, `config.Load()` returns `config.Default()` (matching the defaults above, which name no models) without failing; `config.Save()` creates parent directories and writes atomically.
 - `schema_version`: must be `1` (missing defaults to `1`).
 - `harnesses`:
   - Built-in harnesses (`claude-code`, `antigravity`, `codex`) use `type: ""` (omitted). `config.Default()` enables `claude-code` and `antigravity`; `codex` is registered in `DefaultRegistry` and can be enabled by adding `codex: { enabled: true }` in `config.yaml` (or toggling it in the Web UI).
@@ -194,8 +170,21 @@ lanes:
   - Lane `description`: optional string (trimmed) telling the `system_one` and `llm` classifiers what complexity of task belongs in the lane. When omitted, the built-in lane IDs `hard`, `everyday` and `quick` use the defaults shown in §3.1 (applied at classification time, not written back to the file); custom lanes have none. Editable in the Web UI's Routing Lanes detail pane and persisted via `PUT /api/config`.
   - Lane `reserve_ttl`: optional positive Go duration string (e.g. `"15m"`, `"8m"`, `"2m"`). When omitted, defaults by built-in lane ID (`hard`: `15m`, `everyday`: `8m`, `quick`: `2m`) and `10m` for all custom lanes.
   - Lane `tags`: trimmed, lowercased, deduplicated; empty tags stripped.
-  - Lane `fallbacks`: at least 1 fallback required; each entry requires non-empty `harness` and `model`; `effort` may be `""` for fixed-effort models.
+  - Lane `fallbacks`: may be empty, which means no models have been chosen yet (§3.3); each entry requires non-empty `harness` and `model`; `effort` may be `""` for models without an effort setting, or to use the harness's default.
 - `default_lane`: must reference an existing lane ID; if unset or orphaned, defaults to `everyday` if present, otherwise `lanes[0].id`.
+
+### 3.3 No Hardcoded Models & Starting Lanes
+
+**Rule: model-buddy never ships model names or effort levels.** Models change regularly. Every model that is shown, defaulted to or routed to comes from live discovery, observed usage, or the user's own config. This includes harness aliases. Effort levels guessed from a model's name, and rankings hidden in name matching, count as hardcoding. `internal/guard` fails the build when a model name, or a literal model or effort list, appears in shipped source. Model names in this document's examples are illustrations only.
+
+The System One classifier registry (§6) is separate: its entries are installable classifier integrations, not models that tasks are routed to.
+
+**Starting lanes.** A lane with empty `fallbacks` is filled when it is used (`engine.FillStarterLanes`):
+- One fallback per enabled harness, in registry order, using the model that harness marks as its own default (`ModelSpec.default`). If a complete catalog marks none, the first model the harness lists is used. An observed-only list contributes only a marked default.
+- All lanes get the same model per harness. They differ only in effort (`hard`: `high`, `quick`: `low`, others: `medium`), and only when the model advertises that level; otherwise `effort` is `""`.
+- `pick`, `status` and viewing the UI never write these to `config.yaml`. The UI lists them in `starter_lanes` and shows a notice; saving stores what is shown. `pick` adds a warning.
+- If no model is available, the lane stays empty: `pick` returns `no_eligible_fallback` (exit `3`) and the UI shows an empty state.
+- Lanes with saved fallbacks are never changed, even when a saved model is missing from the catalog (§4.6).
 
 ---
 
@@ -205,11 +194,13 @@ lanes:
 
 ```go
 type ModelSpec struct {
-    ID          string            `json:"id"`                     // Grouped base ID (e.g. "gemini-4-neon", "opus")
-    Label       string            `json:"label"`                  // Display label (e.g. "Gemini Neon", "Claude Opus (alias)")
+    ID          string            `json:"id"`                     // Grouped base ID or alias, as reported by the harness
+    Label       string            `json:"label"`                  // Display label reported by the harness (falls back to ID)
     PoolID      string            `json:"pool_id"`                // e.g. "claude-main", "agy-gemini", "agy-claude"
-    Efforts     []string          `json:"efforts"`                // Supported effort levels in ascending order; empty = fixed
+    Efforts     []string          `json:"efforts"`                // Advertised effort levels; empty = no effort setting, unless EffortsUnknown
     RawModelIDs map[string]string `json:"raw_model_ids,omitempty"`// Optional effort -> raw CLI model ID map (e.g. "high" -> "gemini-4-neon-high")
+    EffortsUnknown bool           `json:"efforts_unknown,omitempty"` // Effort levels were not reported; never guess them
+    Default     bool              `json:"default,omitempty"`      // The harness's own default model
 }
 
 type PoolMeta struct {
@@ -260,7 +251,7 @@ Grounded in live `agy` CLI output (`agy models`, `agy usage --json`, `agy --help
      - Recognize effort suffixes on `rawID`: `-low`, `-medium`, `-high`, `-xhigh`, `-max` when `rawLabel` ends with matching `(Low)`, `(Medium)`, `(High)`, `(XHigh)`, `(Max)`.
      - Group effort-suffixed entries under their base `ID` (e.g., `gemini-4-neon` with label `Gemini Neon`, `Efforts` sorted in canonical order `["low", "medium", "high", "xhigh", "max"]`, and `RawModelIDs[effort] = rawID`).
      - Models without a recognized effort suffix (e.g., `gemini-pro-orchestrator-neon` → `Orchestrator (Neon)`) remain distinct entries with `Efforts: []`.
-   - Cache discovered models in `~/.local/state/model-buddy/models/antigravity.json` (TTL `15m`; bypassed on explicit refresh).
+   - Cache discovered models in `~/.local/state/model-buddy/models/antigravity.json` (see §4.6).
 
 2. **Quota Fetch (`agy usage --json`, timeout `10s`):**
    - Actual JSON structure:
@@ -315,13 +306,13 @@ Grounded in live `agy` CLI output (`agy models`, `agy usage --json`, `agy --help
 Grounded in live `claude --help`, `~/.claude/settings.json`, and Claude Code `statusLine` JSON stdin:
 
 1. **Model Discovery:**
-   - Stable baseline aliases always included (`pool_id: "claude-main"`):
-     - `opus` — `Claude Opus (alias)` — efforts: `["low", "medium", "high", "xhigh", "max"]`
-     - `sonnet` — `Claude Sonnet (alias)` — efforts: `["low", "medium", "high"]`
-     - `haiku` — `Claude Haiku (alias)` — efforts: `[]`
-   - Dynamic augmentation:
-     - Read `~/.claude/settings.json` (`modelSettings` keys, e.g., `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-fable-5-2`, `claude-haiku-5-5`): if any `fable` model is observed, also expose alias `fable` (`Claude Fable (alias)`, efforts `["low", "medium", "high", "xhigh", "max"]`), and append concrete observed model IDs (deduplicated) plus any `config.harnesses["claude-code"].extra_models`.
-     - Also inspect `~/.local/state/model-buddy/usage/claude-code.json` (`observed_model_id`) if present.
+   - Source: the model catalog Claude Code saves per account at `~/.claude/cache/model-catalog/<organizationUuid>-<first 12 hex of sha256(accountUuid)>-cc.json`. It is internal and undocumented, so it is only read, never written, and every field is optional:
+     - `catalog.config.models[]`: `id`, `name` (label), `runtime.effort_levels`. A model is recorded as having no effort setting only when `thinking.type` is `"none"`; otherwise missing levels are unknown.
+     - `catalog.config.provider_alias_targets`: alias name → target model ID (a string or `{"default": "<id>"}`). An alias takes its target's effort levels.
+     - `fetchedAt` (ms) becomes the catalog's age. `catalog.state.model` is the default model, unless the user set `model` in `~/.claude/settings.json`.
+   - Account choice: the signed-in account's identifiers are read from `~/.claude.json` (`oauthAccount`). An exact file name wins, then a single file that names the account or organization. If the account is unknown, a single file is used. Any other case is an error; another account's catalog is never used, including one model-buddy saved before the account changed.
+   - Observed models are appended with unknown efforts: `model` and `modelSettings` keys in `~/.claude/settings.json`, and `observed_model_id` in `usage/claude-code.json`. `extra_models` follow.
+   - If the catalog is missing, unrecognized or ambiguous, discovery fails and degrades as in §4.6.
 
 2. **Non-Destructive Statusline Cache Shim (`model-buddy setup claude-code`):**
    - Claude Code passes JSON on `stdin` to `statusLine.command` containing:
@@ -370,8 +361,8 @@ Grounded in live `codex app-server --stdio` JSON-RPC 2.0 queries (zero tokens, n
    - Spawns `codex app-server --stdio` with a default `10s` context timeout (`CodexCmdTimeout`), sends newline-delimited JSON-RPC 2.0 `initialize` (`clientInfo: { name: "model-buddy", version: ... }`), waits for its response, sends the `initialized` notification, runs the requested RPC(s), and cleanly closes `stdin` so the subprocess exits (terminating cleanly on timeout or error with zero leaked processes).
 
 3. **Model Discovery (`DiscoverModels`):**
-   - Queries `model/list` (paginating through `result.nextCursor` when present), skips `hidden: true` models, preserves advertised `supportedReasoningEfforts` order, maps each model to `pool_id: "codex-main"`, merges configured `config.harnesses["codex"].extra_models` (deduplicated), and persists `~/.local/state/model-buddy/models/codex.json`.
-   - If live `codex app-server` discovery fails (binary missing, offline, unauthenticated, timeout), degrades gracefully to cached `models/codex.json` (with `extra_models` merged) or baseline models (`gpt-5.3-codex`, `gpt-5.2-codex`, `gpt-5.1-codex`, `gpt-5.1-codex-mini`, `o3`, `o4-mini`) + models observed in `~/.codex/sessions/**/*.jsonl` + `extra_models`.
+   - Queries `model/list` (paginating through `result.nextCursor` when present), skips `hidden: true` models, preserves advertised `supportedReasoningEfforts` order, maps each model to `pool_id: "codex-main"`, marks the `isDefault` model, persists `~/.local/state/model-buddy/models/codex.json`, and appends configured `config.harnesses["codex"].extra_models` (deduplicated). A model that reports no `supportedReasoningEfforts` has unknown efforts.
+   - If live `codex app-server` discovery fails (binary missing, offline, unauthenticated, timeout), it degrades as in §4.6. Observed models are those seen in `~/.codex/sessions/**/*.jsonl`.
 
 4. **Quota Fetch, SWR Caching & Fallback Chain (`FetchQuota` & `FetchQuotaWithMode`):**
    - `FetchQuota(ctx)` queries `account/rateLimits/read` (`params: null`), reads `result.rateLimits` (or `result.rateLimitsByLimitId["codex"]`), maps `primary`/`secondary` by `windowDurationMins` (`< 1440` → `Burst5hPct`/`Burst5hResetAt`, `>= 1440` → `WeeklyUsedPct`/`WeeklyResetAt`), rolls over expired reset timestamps to `0%`, sets `Source: "codex-app-server"`, and atomically writes `~/.local/state/model-buddy/usage/codex.json` without deleting active in-flight reservations.
@@ -409,12 +400,15 @@ Registered automatically by `harness.RegistryForConfig()` in sorted ID order for
 
 ### 4.6 Cached Catalog & Live-Catalog Model Drift Validation
 
-- Each harness caches its latest discovered `[]ModelSpec` in `~/.local/state/model-buddy/models/<harness>.json`.
-- Whenever a **non-empty** cached discovered catalog exists for a harness, `engine.Pick()` validates each candidate fallback's `model` against:
+- `harness.ResolveCatalog` is the only way the CLI, engine and UI obtain models. Adapters' `DiscoverModels` does live discovery only and returns an error on failure.
+- Each harness caches its latest discovered `[]ModelSpec` (without `extra_models`) in `~/.local/state/model-buddy/models/<harness>.json`, with a `format_version`. A file without the current version is ignored and rediscovered: v0.3.0 and older could save compiled-in models there. Bump `CatalogFormatVersion` whenever older files must not be trusted.
+- A catalog is used for `1h`, then refreshed: `status` and the UI rediscover (within `5s`); `pick` uses the saved one and refreshes it in the background through `_refresh`. Claude Code's catalog is a local file and is read every time. `Simulate()` only reads saved catalogs. The UI server waits `1m` before repeating a failed discovery, unless the user presses Refresh.
+- When discovery fails, the result is, in order: the saved catalog marked stale; observed models plus `extra_models`; nothing. Each comes with a warning. A list is never guessed. Catalogs older than 7 days are also marked stale.
+- Whenever a **complete** catalog exists (from discovery, live or saved; not an observed-only list), `engine.Pick()` validates each candidate fallback's `model` against:
   1. Any `ModelSpec.ID` in the discovered catalog (or any value in `ModelSpec.RawModelIDs`), **OR**
   2. Any manual ID configured in `config.harnesses[<harness>].extra_models`.
 - If the candidate `model` is missing (e.g., deprecated or renamed upstream), `Pick()` skips that candidate, appends a descriptive entry to `skipped[]`, and emits a non-fatal warning in `PickResult.Warnings` (e.g., `"lane \"hard\" fallback #2 references missing antigravity model \"gemini-4-old\" (not in discovered catalog or extra_models)"`).
-- If no cached discovered catalog exists yet for a harness (or the cached model list is empty), validation **fails open** so dispatch is never blocked before initial discovery.
+- Without a complete catalog, validation **fails open**, so a failed discovery never blocks a saved pick.
 - `model-buddy status` (and `GET /api/harnesses`) runs the same drift check across all configured lane fallbacks and surfaces any missing/renamed models in `warnings`.
 
 ---
@@ -703,13 +697,13 @@ type ClassifyResult struct {
 |---|---|---|
 | `GET /` | — | Embedded Quiet Utility `index.html` |
 | `GET /assets/*` | — | Embedded static assets (`app.css`, `app.js`) |
-| `GET /api/config` | — | `{ "config": <Config>, "config_path": "...", "yaml": "..." }` |
-| `PUT /api/config` | `<Config>` JSON | Validates & atomically writes `config.yaml`; returns `{ "ok": true, "config": <Config>, "yaml": "..." }` (`400` on validation error with `{"error":"..."}`) |
-| `GET /api/harnesses` | — | `{ "harnesses": [ { "id", "name", "enabled", "source_label", "discovery_cmd", "last_synced", "pools": [<PoolState>], "models": [<ModelSpec>], "warnings": [...], "setup"?: { "supported", "installed", "action_label"?, "description"? } } ] }` |
+| `GET /api/config` | — | `{ "config": <Config>, "config_path": "...", "yaml": "...", "starter_lanes": [<lane id>] }`. `starter_lanes` had no saved models and were filled from discovery for display (§3.3) |
+| `PUT /api/config` | `<Config>` JSON | Validates & atomically writes `config.yaml`; returns `{ "ok": true, "config": <Config>, "yaml": "...", "starter_lanes": [...] }` (`400` on validation error with `{"error":"..."}`) |
+| `GET /api/harnesses` | — | `{ "harnesses": [ { "id", "name", "enabled", "source_label", "discovery_cmd", "last_synced", "pools": [<PoolState>], "models": [<ModelSpec>], "models_stale", "warnings": [...], "setup"?: { "supported", "installed", "action_label"?, "description"? } } ] }` |
 | `POST /api/harnesses/{id}/refresh` | — | Forces live `DiscoverModels()` + `FetchQuota()` bypassing cache; returns updated `<HarnessView>` (`404` unknown ID) |
 | `POST /api/harnesses/{id}/setup` | — | Installs/updates interactive telemetry shim (`claude-code`); returns `{ "ok": true, "setup": <ClaudeSetupResult>, "harness": <HarnessView> }` (`400` unsupported harness, `404` unknown ID) |
 | `DELETE /api/harnesses/{id}/setup` | — | Uninstalls interactive telemetry shim (`claude-code`) and restores upstream `statusLine`; returns `{ "ok": true, "setup": <ClaudeSetupResult>, "harness": <HarnessView> }` (`400` unsupported harness, `404` unknown ID) |
-| `GET /api/version` | — | `{ "version", "commit", "build_date" }` (`Cache-Control: no-store`) |
+| `GET /api/version` | — | `{ "version", "commit", "build_date", "installed_version", "restart_required" }` (`Cache-Control: no-store`). `installed_version` is the binary now on disk; `restart_required` is true when it is newer than the running server, and the UI then shows a Restart card |
 | `GET /api/update` | Query: `refresh=1` forces a live check | `{ "current_version", "latest_version", "update_available", "release_url", "checked_at", "cached" }` using the 6h `update-check.json` cache; `502` JSON on lookup failure |
 | `POST /api/update` | `{ "version": "X.Y.Z" }` *(strict JSON; Origin-guarded and loopback TCP peer only, `403` otherwise)* | `200 {"status":"up_to_date"}` if already on that version; `202 {"status":"restarting","version"}` after a verified install, then the server shuts down and `syscall.Exec`s the new binary (install lock held until exec); `400` bad body, `409` downgrade or update in progress, `502` release/checksum error, `500` install error |
 | `GET /api/quota` | — | `{ "pools": [<PoolState>], "inflight_count": N }` |

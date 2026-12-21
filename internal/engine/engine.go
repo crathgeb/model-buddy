@@ -195,6 +195,11 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (result *PickResult,
 	snapshots := make(map[poolKey]harness.PoolSnapshot)
 
 	neededHarnesses := uniqueHarnessesInLane(lane)
+	starter := len(lane.Fallbacks) == 0
+	if starter {
+		neededHarnesses = EnabledHarnesses(e.Config, e.Registry)
+	}
+	starterCatalogs := make(map[string]harness.Catalog)
 	fetchMode := harness.QuotaModeSWR
 	if req.Fresh {
 		fetchMode = harness.QuotaModeFresh
@@ -211,13 +216,16 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (result *PickResult,
 			continue
 		}
 
-		if catCache, cErr := harness.LoadModelCatalog(e.Paths, hID); cErr == nil && catCache != nil && len(catCache.Models) > 0 {
-			catalogs[hID] = catCache.Models
-		}
-
 		adapter, hasAdapter := e.getAdapter(hID)
 		if !hasAdapter {
 			continue
+		}
+		cat := harness.ResolveCatalog(ctx, e.Paths, adapter, harness.CatalogSWR, e.now())
+		warnings = append(warnings, cat.Warnings...)
+		starterCatalogs[hID] = cat
+		// Only a complete catalog can prove that a configured model is missing.
+		if cat.Complete {
+			catalogs[hID] = cat.Models
 		}
 		if swrAdapter, ok := adapter.(harness.SWRQuotaAdapter); ok {
 			qRes, qErr := swrAdapter.FetchQuotaWithMode(ctx, fetchMode)
@@ -238,6 +246,13 @@ func (e *Engine) Pick(ctx context.Context, req PickRequest) (result *PickResult,
 					snapshots[poolKey{harness: hID, pool: snap.PoolID}] = snap
 				}
 			}
+		}
+	}
+
+	if starter {
+		lane.Fallbacks = StarterFallbacks(lane.ID, neededHarnesses, starterCatalogs)
+		if len(lane.Fallbacks) > 0 {
+			warnings = append(warnings, StarterWarning(lane.ID))
 		}
 	}
 
@@ -350,10 +365,29 @@ func (e *Engine) Simulate(ctx context.Context, req SimulateRequest) (*PickResult
 	}
 
 	now := e.now()
+	simHarnesses := uniqueHarnessesInLane(lane)
+	starter := len(lane.Fallbacks) == 0
+	if starter {
+		simHarnesses = EnabledHarnesses(simCfg, e.Registry)
+	}
 	catalogs := make(map[string][]harness.ModelSpec)
-	for _, hID := range uniqueHarnessesInLane(lane) {
-		if catCache, cErr := harness.LoadModelCatalog(e.Paths, hID); cErr == nil && catCache != nil && len(catCache.Models) > 0 {
-			catalogs[hID] = catCache.Models
+	starterCatalogs := make(map[string]harness.Catalog)
+	for _, hID := range simHarnesses {
+		adapter, ok := e.getAdapter(hID)
+		if !ok {
+			continue
+		}
+		cat := harness.ResolveCatalog(ctx, e.Paths, adapter, harness.CatalogCached, now)
+		starterCatalogs[hID] = cat
+		if cat.Complete {
+			catalogs[hID] = cat.Models
+		}
+	}
+	var warnings []string
+	if starter {
+		lane.Fallbacks = StarterFallbacks(lane.ID, simHarnesses, starterCatalogs)
+		if len(lane.Fallbacks) > 0 {
+			warnings = append(warnings, StarterWarning(lane.ID))
 		}
 	}
 
@@ -385,7 +419,7 @@ func (e *Engine) Simulate(ctx context.Context, req SimulateRequest) (*PickResult
 		catalogs,
 		snapshots,
 		nil,
-		nil,
+		warnings,
 	)
 }
 
@@ -460,6 +494,13 @@ func (e *Engine) selectCandidateInternal(
 	warnings = append(warnings, baseWarnings...)
 	if strings.TrimSpace(clsRes.FallbackReason) != "" {
 		warnings = append(warnings, formatClassifierFallbackWarning(cfg.Classifier, clsRes.FallbackReason))
+	}
+
+	if len(lane.Fallbacks) == 0 {
+		return &selectOutcome{
+			skipped:  skipped,
+			warnings: dedupeStrings(warnings),
+		}, emptyLaneError(lane.ID, len(allowHarness)+len(excludeHarness) > 0)
 	}
 
 	var firstEligible *candidateChoice

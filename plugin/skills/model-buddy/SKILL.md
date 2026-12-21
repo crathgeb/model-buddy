@@ -50,7 +50,7 @@ model-buddy pick --lane hard --critical --reserve --json
 model-buddy pick --prompt "Write unit tests" --tags tests,api --reserve --json
 
 # Restrict to allowed harnesses or exclude specific harnesses / harness:model pairs
-model-buddy pick --prompt "Refactor auth handler" --harness antigravity --exclude antigravity:claude-sonnet-5-5 --reserve --json
+model-buddy pick --prompt "Refactor auth handler" --harness antigravity --exclude "antigravity:<model-id>" --reserve --json
 
 # Emit ready-to-pass CLI flags
 model-buddy pick --prompt "Fix typo in README" --format flags
@@ -86,7 +86,7 @@ Releasing promptly frees in-flight quota headroom for the next task instead of w
   - `0` — Success.
   - `1` — Runtime or filesystem/I/O error (including unreadable config due to permissions or sandbox restrictions).
   - `2` — Invalid flags, unknown lane or harness, or invalid config YAML/schema.
-  - `3` — No eligible fallback candidate (all candidates disabled, filtered out, or missing from catalog). Check `model-buddy status --json` or relax `--harness` / `--exclude` filters.
+  - `3` — No eligible fallback candidate (all candidates disabled, filtered out, or missing from catalog, or no models chosen and none discovered). Check `model-buddy status --json` or relax `--harness` / `--exclude` filters.
 
 ## Full reference
 

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -25,6 +26,43 @@ type updateState struct {
 	source     update.Source
 	restart    func(exe string, unlock func() error)
 	busy       atomic.Bool
+
+	// Detects a newer binary installed underneath this running server.
+	installedMu      sync.Mutex
+	installedStamp   fileStamp
+	installedVersion string
+}
+
+type fileStamp struct {
+	size    int64
+	modTime time.Time
+}
+
+func stampFile(path string) (fileStamp, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileStamp{}, false
+	}
+	return fileStamp{size: info.Size(), modTime: info.ModTime()}, true
+}
+
+// installedBinaryVersion returns the version of the binary now on disk. It runs
+// that binary only when the file has changed since the last look.
+func (s *Server) installedBinaryVersion(ctx context.Context) string {
+	s.upd.installedMu.Lock()
+	defer s.upd.installedMu.Unlock()
+	stamp, ok := stampFile(s.upd.executable)
+	if !ok || stamp == s.upd.installedStamp {
+		return s.upd.installedVersion
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	v, err := update.RunBinaryVersion(ctx, s.upd.executable)
+	if err != nil {
+		return s.upd.installedVersion
+	}
+	s.upd.installedStamp, s.upd.installedVersion = stamp, v
+	return v
 }
 
 func (s *Server) initUpdate(opts Options) {
@@ -40,14 +78,15 @@ func (s *Server) initUpdate(opts Options) {
 	if exe == "" {
 		exe, _ = os.Executable()
 	}
-	s.upd = updateState{
-		version:    v,
-		commit:     opts.Commit,
-		buildDate:  opts.BuildDate,
-		executable: exe,
-		source:     src,
-		restart:    opts.Restart,
-	}
+	s.upd.version = v
+	s.upd.commit = opts.Commit
+	s.upd.buildDate = opts.BuildDate
+	s.upd.executable = exe
+	s.upd.source = src
+	s.upd.restart = opts.Restart
+	// At startup the binary on disk is the one now running.
+	s.upd.installedVersion = v
+	s.upd.installedStamp, _ = stampFile(exe)
 }
 
 // VersionResponse is returned by GET /api/version.
@@ -55,6 +94,10 @@ type VersionResponse struct {
 	Version   string `json:"version"`
 	Commit    string `json:"commit"`
 	BuildDate string `json:"build_date"`
+	// InstalledVersion is the version of the binary on disk. RestartRequired is
+	// true when it is newer than this running server.
+	InstalledVersion string `json:"installed_version"`
+	RestartRequired  bool   `json:"restart_required"`
 }
 
 // UpdateRequest is the body of POST /api/update.
@@ -69,10 +112,13 @@ type UpdateResponse struct {
 }
 
 func (s *Server) handleGetVersion(w http.ResponseWriter, r *http.Request) {
+	installed := s.installedBinaryVersion(r.Context())
 	writeJSON(w, http.StatusOK, VersionResponse{
-		Version:   s.upd.version,
-		Commit:    s.upd.commit,
-		BuildDate: s.upd.buildDate,
+		Version:          s.upd.version,
+		Commit:           s.upd.commit,
+		BuildDate:        s.upd.buildDate,
+		InstalledVersion: installed,
+		RestartRequired:  update.VersionBefore(s.upd.version, installed),
 	})
 }
 

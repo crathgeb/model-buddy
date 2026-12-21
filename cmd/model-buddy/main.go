@@ -424,6 +424,7 @@ type statusHarnessView struct {
 	SourceLabel  string            `json:"source_label"`
 	DiscoveryCmd string            `json:"discovery_cmd"`
 	ModelCount   int               `json:"model_count"`
+	ModelsStale  bool              `json:"models_stale"`
 	Pools        []quota.PoolState `json:"pools"`
 	Warnings     []string          `json:"warnings"`
 }
@@ -481,6 +482,7 @@ func runStatus(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 	}
 
 	catalogs := make(map[string][]harness.ModelSpec)
+	starterCatalogs := make(map[string]harness.Catalog)
 
 	for _, adapter := range reg.All() {
 		hID := adapter.ID()
@@ -497,30 +499,22 @@ func runStatus(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 		}
 
 		// Load or refresh model catalog.
-		var models []harness.ModelSpec
-		if refresh && enabled {
-			discovered, _, dErr := adapter.DiscoverModels(ctx)
-			if dErr != nil {
-				hv.Warnings = append(hv.Warnings, fmt.Sprintf("%s model discovery failed: %v", hID, dErr))
-				if cached, cErr := harness.LoadModelCatalog(deps.paths, hID); cErr == nil && cached != nil {
-					models = cached.Models
-				}
-			} else {
-				models = discovered
-			}
-		} else {
-			if cached, cErr := harness.LoadModelCatalog(deps.paths, hID); cErr == nil && cached != nil {
-				models = cached.Models
-			} else if hID == harness.ClaudeHarnessID {
-				// Local-only discovery is instant for Claude Code.
-				if discovered, _, dErr := adapter.DiscoverModels(ctx); dErr == nil {
-					models = discovered
-				}
+		mode := harness.CatalogCached
+		if enabled {
+			mode = harness.CatalogAuto
+			if refresh {
+				mode = harness.CatalogRefresh
 			}
 		}
-		hv.ModelCount = len(models)
-		if len(models) > 0 {
-			catalogs[hID] = models
+		cat := harness.ResolveCatalog(ctx, deps.paths, adapter, mode, now)
+		hv.ModelCount = len(cat.Models)
+		hv.ModelsStale = cat.Stale
+		hv.Warnings = append(hv.Warnings, cat.Warnings...)
+		if enabled {
+			starterCatalogs[hID] = cat
+		}
+		if cat.Complete {
+			catalogs[hID] = cat.Models
 		}
 
 		// Fetch quota snapshots.
@@ -555,6 +549,19 @@ func runStatus(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 	driftWarnings := engine.CheckCatalogDrift(cfg, catalogs)
 	out.Warnings = append(out.Warnings, driftWarnings...)
 
+	// Lanes without saved models run on starter fallbacks, or not at all.
+	filled, _ := engine.FillStarterLanes(cfg, engine.EnabledHarnesses(cfg, reg), starterCatalogs)
+	for i, lane := range cfg.Lanes {
+		if len(lane.Fallbacks) > 0 {
+			continue
+		}
+		if len(filled.Lanes[i].Fallbacks) > 0 {
+			out.Warnings = append(out.Warnings, engine.StarterWarning(lane.ID))
+		} else {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("lane %q has no models: none are saved and none could be discovered", lane.ID))
+		}
+	}
+
 	if jsonOut {
 		if err := writeJSON(stdout, out); err != nil {
 			emitError(stdout, stderr, true, err)
@@ -570,7 +577,11 @@ func runStatus(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 		if !hv.Enabled {
 			state = "disabled"
 		}
-		fmt.Fprintf(stdout, "\n%s (%s) [%s] — %d models\n", hv.Name, hv.ID, state, hv.ModelCount)
+		staleModels := ""
+		if hv.ModelsStale {
+			staleModels = " [stale]"
+		}
+		fmt.Fprintf(stdout, "\n%s (%s) [%s] — %d models%s\n", hv.Name, hv.ID, state, hv.ModelCount, staleModels)
 		for _, p := range hv.Pools {
 			staleMark := ""
 			if p.Stale {
@@ -1025,7 +1036,13 @@ func runInternalRefresh(args []string, stderr io.Writer, deps cliDeps) int {
 		return exitUsage
 	}
 
-	if _, err := adapter.FetchQuota(context.Background()); err != nil {
+	ctx := context.Background()
+	_, err = adapter.FetchQuota(ctx)
+	// Also renew the model catalog when it is old.
+	for _, w := range harness.ResolveCatalog(ctx, deps.paths, adapter, harness.CatalogAuto, deps.now().UTC()).Warnings {
+		fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
+	if err != nil {
 		fmt.Fprintf(stderr, "error: refresh %s quota: %v\n", harnessID, err)
 		return exitRuntime
 	}

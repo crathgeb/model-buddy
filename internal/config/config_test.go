@@ -61,6 +61,38 @@ func TestDefaultConfigAndLaneTTLs(t *testing.T) {
 	}
 }
 
+func TestDefaultConfigNamesNoModels(t *testing.T) {
+	cfg := Default()
+	if cfg.Classifier.LLM.Harness != "" || cfg.Classifier.LLM.Model != "" || cfg.Classifier.LLM.Effort != "" {
+		t.Errorf("default LLM classifier must have no model, got %+v", cfg.Classifier.LLM)
+	}
+	for _, l := range cfg.Lanes {
+		if len(l.Fallbacks) != 0 {
+			t.Errorf("default lane %q must have no models, got %+v", l.ID, l.Fallbacks)
+		}
+	}
+	for id, hc := range cfg.Harnesses {
+		if len(hc.ExtraModels) != 0 {
+			t.Errorf("default harness %q must have no extra_models, got %v", id, hc.ExtraModels)
+		}
+	}
+
+	// "No models chosen yet" survives a save and load.
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for _, l := range loaded.Lanes {
+		if l.Fallbacks == nil || len(l.Fallbacks) != 0 {
+			t.Errorf("lane %q fallbacks = %#v, want empty list", l.ID, l.Fallbacks)
+		}
+	}
+}
+
 func TestLoadMissingReturnsDefault(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nonexistent", "config.yaml")
 	cfg, err := Load(missing)
@@ -161,16 +193,12 @@ func TestValidationRejectsInvalidConfigs(t *testing.T) {
 			mutate: func(c *Config) { c.Lanes[0].ReserveTTL = "-5m" },
 		},
 		{
-			name:   "empty fallbacks",
-			mutate: func(c *Config) { c.Lanes[0].Fallbacks = nil },
-		},
-		{
 			name:   "empty fallback harness",
-			mutate: func(c *Config) { c.Lanes[0].Fallbacks[0].Harness = "" },
+			mutate: func(c *Config) { c.Lanes[0].Fallbacks = []Fallback{{Model: "m"}} },
 		},
 		{
 			name:   "empty fallback model",
-			mutate: func(c *Config) { c.Lanes[0].Fallbacks[0].Model = "  " },
+			mutate: func(c *Config) { c.Lanes[0].Fallbacks = []Fallback{{Harness: "h", Model: "  "}} },
 		},
 	}
 

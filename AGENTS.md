@@ -19,7 +19,8 @@
 │   ├── quota/                 # Option C pacing evaluator, PoolState calculation, stale-data fail-open policy
 │   ├── classifier/            # Classifier interface: fast_rules, system_one (/v1/systemone), harness_llm
 │   ├── sysone/                # System One 3-model registry (kev, openjev, jev-api), real installers, PID daemons, health checks
-│   ├── engine/                # Core Pick() & Simulate() pipelines, catalog drift validation, explanation builder
+│   ├── engine/                # Core Pick() & Simulate() pipelines, starting lanes, catalog drift validation, explanation builder
+│   ├── guard/                 # Test-only: fails if shipped source names a model
 │   └── ui/                    # Localhost net/http API + embed.FS assets (internal/ui/assets/{index.html,app.css,app.js})
 ├── plugin/                    # CLI-only installable agent plugin & model-buddy skill
 ├── docs/
@@ -52,7 +53,8 @@ Read these before making design or implementation changes:
   - Uses real installers, PID-managed detached daemons (`start.sh`, `stop.sh`, `server.pid`, `server.log`), honest health checks, and the canonical **TypeSafe `/v1/systemone` wire protocol** (`state`, `model`, `questions.lane.choice` → `answers.lane.choice`, with legacy fallback) at `timeout_ms: 6000` default.
 - **Core engineering invariants:**
   - Keep everything in a single Go binary with zero external runtime requirements for core CLI, Fast Rules, and embedded UI (CLI-first; MCP server deferred).
-  - Pull models, effort levels, and per-pool quota snapshots dynamically from each harness adapter rather than hardcoding static model lists.
+  - **Never hardcode models.** No model IDs, aliases (including Claude's), effort lists, or rankings in shipped source, not even as a fallback. Models change regularly, so they come only from live discovery, observed usage, or the user's own config. Do not infer effort levels from model names; unknown stays unknown. When discovery fails, show saved real models marked stale or an empty state, with a warning. `internal/guard` enforces this; do not add exceptions to it. Details: docs/spec.md §3.3 and §4.6. Test fixtures and the static mockup may name models.
+  - Get models through `harness.ResolveCatalog`, and per-pool quota snapshots from each harness adapter.
   - Treat Routing Lane classification tags as the single source of truth across Fast Rules, System One, and Harness LLM classifiers.
   - Ensure non-deterministic classifiers (System One, Harness LLM) always degrade cleanly to Fast Rules on timeout, malformed output, or unavailability.
   - Follow XDG-compliant paths: config at `~/.config/model-buddy/config.yaml`, cache/state at `~/.local/state/model-buddy/` (atomic write-fsync-rename, `flock`-protected in-flight reservations and bounded `audit.jsonl` request audit log; `Simulate()` never writes to `audit.jsonl`).

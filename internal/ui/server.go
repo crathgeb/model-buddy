@@ -31,7 +31,9 @@ const (
 	DefaultHost    = "127.0.0.1"
 	DefaultPort    = 4317
 	maxRequestBody = 1 << 20 // 1 MiB
-	discoverBudget = 5 * time.Second
+	// discoverRetryAfter stops the 3s telemetry poll from re-running discovery
+	// that has just failed.
+	discoverRetryAfter = time.Minute
 )
 
 //go:embed assets/*
@@ -78,6 +80,14 @@ type Server struct {
 
 	mu      sync.Mutex
 	handler http.Handler
+
+	catalogMu       sync.Mutex
+	catalogFailures map[string]catalogFailure
+}
+
+type catalogFailure struct {
+	at  time.Time
+	cat harness.Catalog
 }
 
 // ConfigResponse is returned by GET /api/config.
@@ -85,13 +95,17 @@ type ConfigResponse struct {
 	Config     *config.Config `json:"config"`
 	ConfigPath string         `json:"config_path"`
 	YAML       string         `json:"yaml"`
+	// StarterLanes lists lanes that have no saved models and were filled from
+	// discovery for display. They are saved only if the user saves.
+	StarterLanes []string `json:"starter_lanes"`
 }
 
 // SaveConfigResponse is returned by PUT /api/config.
 type SaveConfigResponse struct {
-	OK     bool           `json:"ok"`
-	Config *config.Config `json:"config"`
-	YAML   string         `json:"yaml"`
+	OK           bool           `json:"ok"`
+	Config       *config.Config `json:"config"`
+	YAML         string         `json:"yaml"`
+	StarterLanes []string       `json:"starter_lanes"`
 }
 
 // HarnessSetupView describes optional interactive telemetry setup for a harness.
@@ -113,6 +127,7 @@ type HarnessView struct {
 	LastSynced   string              `json:"last_synced"`
 	Pools        []quota.PoolState   `json:"pools"`
 	Models       []harness.ModelSpec `json:"models"`
+	ModelsStale  bool                `json:"models_stale"`
 	Warnings     []string            `json:"warnings"`
 	Setup        *HarnessSetupView   `json:"setup,omitempty"`
 }
@@ -219,6 +234,7 @@ func NewServer(opts Options) (*Server, error) {
 		registryFactory: regFactory,
 		sysOne:          sysOneMgr,
 		nowFn:           nowFn,
+		catalogFailures: map[string]catalogFailure{},
 	}
 	s.initUpdate(opts)
 	s.port.Store(int64(opts.Port))
@@ -418,6 +434,47 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// resolveCatalog wraps harness.ResolveCatalog for the long-running server. It
+// runs one discovery at a time, so parallel page-load requests share a result,
+// and reuses a recent failure instead of retrying on every poll.
+func (s *Server) resolveCatalog(ctx context.Context, adapter harness.HarnessAdapter, forceRefresh bool) harness.Catalog {
+	s.catalogMu.Lock()
+	defer s.catalogMu.Unlock()
+
+	id := adapter.ID()
+	now := s.now()
+	mode := harness.CatalogAuto
+	if forceRefresh {
+		mode = harness.CatalogRefresh
+	} else if f, ok := s.catalogFailures[id]; ok && now.Sub(f.at) < discoverRetryAfter {
+		return f.cat
+	}
+	cat := harness.ResolveCatalog(ctx, s.paths, adapter, mode, now)
+	delete(s.catalogFailures, id)
+	if len(cat.Warnings) > 0 && ctx.Err() == nil {
+		s.catalogFailures[id] = catalogFailure{at: now, cat: cat}
+	}
+	return cat
+}
+
+// fillStarterLanes fills lanes that have no saved models, for display only.
+func (s *Server) fillStarterLanes(ctx context.Context, cfg *config.Config) (*config.Config, []string) {
+	if !engine.NeedsStarter(cfg.Lanes) {
+		return cfg, []string{}
+	}
+	inflight := store.NewInflightStore(s.paths)
+	inflight.Now = s.nowFn
+	reg := s.registryFactory(s.paths, inflight, cfg)
+	order := engine.EnabledHarnesses(cfg, reg)
+	catalogs := make(map[string]harness.Catalog, len(order))
+	for _, id := range order {
+		if adapter, ok := reg.Get(id); ok {
+			catalogs[id] = s.resolveCatalog(ctx, adapter, false)
+		}
+	}
+	return engine.FillStarterLanes(cfg, order, catalogs)
+}
+
 func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	cfg, err := config.Load(s.configPath)
@@ -426,6 +483,7 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	cfg, starterLanes := s.fillStarterLanes(r.Context(), cfg)
 	yamlBytes, err := config.MarshalYAML(cfg)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -435,6 +493,8 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 		Config:     cfg,
 		ConfigPath: s.configPath,
 		YAML:       string(yamlBytes),
+
+		StarterLanes: starterLanes,
 	})
 }
 
@@ -457,15 +517,17 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	yamlBytes, err := config.MarshalYAML(&cfg)
+	view, starterLanes := s.fillStarterLanes(r.Context(), &cfg)
+	yamlBytes, err := config.MarshalYAML(view)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, SaveConfigResponse{
-		OK:     true,
-		Config: &cfg,
-		YAML:   string(yamlBytes),
+		OK:           true,
+		Config:       view,
+		YAML:         string(yamlBytes),
+		StarterLanes: starterLanes,
 	})
 }
 
@@ -990,44 +1052,18 @@ func (s *Server) buildHarnessView(
 		pools = append(pools, quota.Evaluate(snap, now, activeRes))
 	}
 
-	// 2. Load or discover model catalog.
-	var models []harness.ModelSpec
-	if forceRefresh {
-		discovered, _, dErr := adapter.DiscoverModels(ctx)
-		if dErr != nil {
-			warnings = append(warnings, fmt.Sprintf("%s model discovery failed: %v", hID, dErr))
-			if cached, cErr := harness.LoadModelCatalog(s.paths, hID); cErr == nil && cached != nil {
-				models = cached.Models
-				recordSync(cached.FetchedAt)
-			}
-		} else {
-			models = discovered
-			recordSync(now)
-		}
-	} else {
-		if cached, cErr := harness.LoadModelCatalog(s.paths, hID); cErr == nil && cached != nil && len(cached.Models) > 0 {
-			models = cached.Models
-			recordSync(cached.FetchedAt)
-		} else {
-			dCtx, cancel := context.WithTimeout(ctx, discoverBudget)
-			discovered, _, dErr := adapter.DiscoverModels(dCtx)
-			cancel()
-			if dErr != nil {
-				warnings = append(warnings, fmt.Sprintf("%s model discovery failed: %v", hID, dErr))
-			} else {
-				models = discovered
-				recordSync(now)
-			}
-		}
-	}
+	// 2. Resolve the model catalog.
+	cat := s.resolveCatalog(ctx, adapter, forceRefresh)
+	warnings = append(warnings, cat.Warnings...)
+	recordSync(cat.FetchedAt)
+	models := cat.Models
 	if models == nil {
 		models = []harness.ModelSpec{}
 	}
 
-	// 3. Live-catalog model drift warnings for this harness.
-	if len(models) > 0 {
-		driftWarnings := engine.CheckCatalogDrift(cfg, map[string][]harness.ModelSpec{hID: models})
-		warnings = append(warnings, driftWarnings...)
+	// 3. Missing-model warnings. Only a complete catalog can prove absence.
+	if cat.Complete {
+		warnings = append(warnings, engine.CheckCatalogDrift(cfg, map[string][]harness.ModelSpec{hID: models})...)
 	}
 
 	syncedStr := ""
@@ -1063,6 +1099,7 @@ func (s *Server) buildHarnessView(
 		LastSynced:   syncedStr,
 		Pools:        pools,
 		Models:       models,
+		ModelsStale:  cat.Stale,
 		Warnings:     dedupeStrings(warnings),
 		Setup:        setupView,
 	}
